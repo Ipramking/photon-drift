@@ -1,0 +1,303 @@
+# Photon Drift 2.0: Game Design Proposal
+
+Status: **proposal, waiting for the owner's approval.** No game code has changed.
+Read with: [README.md](README.md) (build plan) · [AUDIT.md](AUDIT.md) (bugs) · [BRIEF.md](BRIEF.md) (owner's words)
+
+**The pitch:** you're a night courier trapped on an endless light-highway that an AI keeps rewriting around you. The deeper you run, the faster it gets, the more the world twists, cheats and reaches in with giant hands. Every kilometre also brings back a piece of the story.
+
+---
+
+## 1. Health (Q2, decided)
+
+**Decision: every hit costs 1 hull cell.** The "8 of 10 hazards kill instantly" rule and the colour-only "fractured" obstacles go away (`patterns.js` lethal bag).
+
+- You start with **3 cells**. Upgrades raise the max to 5.
+- A hit means: −1 cell, a stumble animation, 1.5 s of invulnerability, and your combo resets.
+- **The only instant end is falling into a chasm.** Chasms are big, dark and unmistakable, and traps never create them (§8).
+- Modes after the change:
+
+| Mode | Cells | Twist |
+|---|---|---|
+| Endless | 3 | the main game |
+| Daily | 3 | same track for everyone, leaderboard (§12) |
+| Turbo | 2 | fast start, 1.5× loot |
+| **Hardcore** (replaces Survival) | 1 | no repairs, 2× shards |
+| Zen | none | no damage, explore and read the story |
+
+**Repair Cell (the health power-up you asked for):**
+- A new model: a rotating hex cell with a glowing "+", a pink pulse and its own chime. It's impossible to confuse with anything else. (The old "Nano Repair" exists but looks like every other power-up, which is why you never noticed it.)
+- **Pity timer:** after you take a hit, a Repair Cell is guaranteed within about 25 s. At 1 cell an alarm plays and one comes within about 12 s, but placed somewhere that takes skill (a rooftop, or behind a gate).
+- Collecting one at full health gives +250 points and a 3-second shield.
+- Surviving an Architect encounter (§5) restores your hull fully.
+
+## 2. Speed and pacing ("fast speed, but the hard stuff comes deep")
+
+**Today (measured):** phase gates appear at **13 s**, moving obstacles at **17 s**, rearranging at **33 s**, the Hand at **49 s**, and the whole story is over by **85 s**. Everything happens in the first minute.
+
+**New speed curve** (starting values, tuned in playtests):
+
+| Run time | 0:00 | 0:45 | 2:30 | 4:30 | 8:00+ |
+|---|---|---|---|---|---|
+| Speed | 150 km/h | **300 km/h** | 380 km/h | 430 km/h | 500 km/h cap (+ boosts) |
+
+Speed climbs hard in the first 45 seconds, so you feel the rush straight away. The *complexity* waits. We also fix the units: 1 world unit = 1 metre, so the distance counter finally matches the speedometer (AUDIT B10).
+
+**The run in acts:**
+
+| Act | When (≈ time · distance) | What's new |
+|---|---|---|
+| 0 · Warm-up | 0:00–0:30 · 0–1.7 km | Static obstacles only: dodge, jump, slide. Calm sectors. |
+| 1 · Phase | 0:30–1:15 · 1.7–5.4 km | Phase gates: a single gate first, then gate walls. First Repair Cells. |
+| 2 · Motion | 1:15–2:15 · 5.4–11 km | Moving obstacles (§4): oncoming trains, traffic, sliders, drones, rooftops. Vertigo 1. |
+| 3 · Glitch | 2:15–3:15 · 11–17.5 km | Rearranging obstacles, the first soft glitch traps (§8). Vertigo 2. |
+| 4 · The Hands | 3:15–4:30 · 17.5–26 km | The Architect's Hands (§5): grab-and-move first, then slam and sweep. Vertigo 3. |
+| 5 · Deep Drift | 4:30+ · 26 km+ | An Architect encounter about every 90 s, dense traps, Vertigo 4–5, deep sectors. |
+
+**"As speed rises, the action gets faster too":** one **tempo** value, driven by speed, scales everything together:
+- running animation speed, lane-snap speed, obstacle motion, hand speed, train speed
+- camera FOV, music BPM, particle speed
+- time between decisions: it shrinks from about 1.1 s in Act 0 to about 0.55 s deep in, and **never goes below 0.5 s**
+
+Sight distance also grows with speed, so you always get about 2 seconds of look-ahead. (This needs the WebGL draw distance of roughly 300 m with fog.)
+
+## 3. Fairness: the "three obstacles, no way out" problem
+
+**What I found** (probe over 400 simulated runs, 60,276 obstacle rows):
+- No single row was a solid three-lane wall.
+- But there were **885 forced two-lane dashes with under 0.75 s to do them**, about 2 per run. When you can't make those, it feels exactly like "three obstacles, no choice".
+  - Top cause: `droneSweep` always clears the side opposite to where you are, ignoring your lane (`patterns.js:298-314`).
+  - Also: slalom exits and rearranged pillars (AUDIT B3/B4).
+- Full rows of hurdles, beams or gates *look* like three solid obstacles at speed. Today a jump-hurdle, a slide-beam and a gate are hard to tell apart.
+
+**Fixes:**
+1. **Path guarantee:** each new row is generated from the lanes you can actually reach in time. The time budget is 0.35 s to react plus 0.2 s per lane change, scaled by tempo. A solver bot proves this over thousands of runs (README Lane A5).
+2. **Shape language**, so you know what to do from the silhouette alone (Subway Surfers works this way):
+   - **JUMP:** low hurdles and pits, with yellow ▲ chevrons.
+   - **SLIDE:** tall frames with a visible gap at the bottom, with blue ▼ chevrons.
+   - **DODGE:** tall solid things like trains, pillars and walls.
+   - **PHASE:** coloured glass gates that show their colour clearly.
+   - **Moving things always show a tell:** headlights, indicator lights, rails or shadows.
+3. **One new idea per row:** never introduce two new hazard types at once.
+
+## 4. Moving obstacles (inspired by Subway Surfers, rebuilt)
+
+**Research:** Subway Surfers' core obstacles include trains, some moving towards you. Its sequel, **Subway Surfers City** (released 26 Feb 2026), kept the core loop of dodging trains and jumping barriers. It added a **stomp** move, a **bubblegum shield** and a finite **City Tour** mode with objectives and hidden stars.
+
+| Obstacle | Behaviour | Tell | Act |
+|---|---|---|---|
+| Parked light-train | Solid in one lane. Some have a **ramp** you can run up. | static | 0 |
+| **Rooftops** | Run along train roofs (a second height level) with their own shards; jump roof to roof, drop off at the end | ramp | 2 |
+| Oncoming light-train | Drives at you faster than the road | headlights + horn from far away | 2 |
+| Hover-traffic | Cars that change lanes | **indicator lights blink 3× first** | 2 |
+| Sliders | Barriers sliding between two lanes on a glowing rail, **on the music beat** | rail + beat | 2 |
+| Drones | Patrol a visible path, then dive at a lane | scan beam + shadow | 2 |
+| Swing arms | Neon pendulums sweeping across the road | arc trail | 3 |
+| Pop-up pillars | Rise out of the floor as you approach | the floor glows and cracks | 3 |
+| Rotating gates | A gate whose opening spins around a tunnel | visible slot | 5 |
+
+**Stomp:** our existing "slam" (swipe down while in the air) gets the Subway Surfers City treatment. Stomping a drone or a glitch tile breaks it, stomping a boost pad gives a super-boost, and the shockwave pulls in nearby shards.
+
+All motion speeds scale with tempo (§2), and the solver test checks that every moving setup has a path.
+
+## 5. The Architect's Hands (rebuilt)
+
+**Look:** two huge translucent hands built in code. Each finger has three working joints. Glowing circuit veins run through them, and light-strings rise into the sky like a puppeteer's. **They cast a real shadow on the road before they touch it.**
+
+**Moves** (unlocked gradually across Acts 4–5):
+1. **Grab and place** (the existing move, rebuilt). The hand reaches down, closes its fingers round an obstacle, lifts it with weight and sway, then sets it down in a new lane with a shockwave. The target lane is bracketed about 1 s beforehand.
+2. **Slam.** The palm comes down on one lane after its shadow grows, leaving a crater you have to jump.
+3. **Sweep.** A hand slides across all lanes at foot height (jump it) or head height (slide under it).
+4. **Finger wall.** Both hands form a wall, and the gap between two fingers is the way through.
+5. **Flick.** Flicks a shard line or a power-up out of your lane. It's a troll move and never hurts you.
+6. **Pinch.** Squeezes the road down to two lanes for a few seconds.
+
+**Architect Encounter** (Act 5, about every 90 s): both hands appear for a 20-second set piece, and the music switches to a boss variation. Survive it for a shard burst, a **full hull repair** and story progress.
+
+**Fairness:** every hand move shows its shadow or bracket at least 1 s ahead (scaled by tempo). A hand never drops an obstacle into your lane less than about 0.8 s before you reach it.
+
+## 6. Human characters (this conflicts with Q3; please pick)
+
+You said "built in code" for models, and you also want **high-quality human characters**. Everything else can be built in code at high quality: the world, obstacles, hands, boards and effects. **A convincing human can't**, though. A face, a body, clothing and natural running motion built from code shapes looks like a mannequin. Honest options:
+
+| Option | What you get | Catch |
+|---|---|---|
+| **A · Mixamo (recommended)** | Realistic rigged humans **plus** ready-made run, jump, slide, stumble and idle animations. We restyle them with our own neon suit shader, visors and light lines so they look unique. | You download them with your free Adobe account (I'll give you the exact list). Royalty-free for games when built into the game and not resold as assets. Recheck Adobe's current terms before release. |
+| B · AI-generated (Meshy, Tripo…) | Fully custom designs | Commercial use usually needs a paid plan. Quality varies, and they need rigging. |
+| C · Built in code | Stylised armoured runners with full helmets (no faces), procedural running | No outside files, but not "high-quality human" |
+
+My recommendation is **A**, with C as a stand-in while you download.
+
+**Runners** (each keeps one of today's craft perks):
+- **KAI VEGA:** courier, the hero. Balanced. *(default)*
+- **DEZ OKAFOR:** ex-street racer and mechanic from Lumen's south docks. +15% flux charge.
+- **RIO TANAKA:** parkour artist. Snappier lane changes, +20% close-call points.
+- **MIRA SOL:** a hacker who bends light. Passive shard pull.
+- **ECHO** *(secret, story unlock at 35 km)*: a glitched copy of you. Glitch traps telegraph earlier for Echo.
+
+**The crafts become Drift Boards.** Photon Core, Nova Blade, Prism Matrix and Volt Wheel become hoverboards under the runner's feet, built in code. They keep the shop, unlocks and trail FX.
+
+**Animations needed:** idle, run (blended by speed), sprint, jump (+ flip variants), slide, stomp, lean left/right, stumble, fall, phase-shift pose, board ride, lobby emotes.
+
+**Budget per runner:** about 15–20k triangles and one 1024² texture set, compressed (meshopt + KTX2). The APK grows to roughly 15–30 MB.
+
+## 7. Vertigo: "dizzy and lost" as you go deeper (safely)
+
+| Level | From | What happens |
+|---|---|---|
+| V0 | start | Clean and readable; speed feel only |
+| V1 | Act 2 (~5 km) | Gentle curves and hills; the camera sways into curves; neon rails pulse *against* your direction |
+| V2 | Act 3 (~11 km) | Crests hide what's next; banked turns; FOV "breathes" with the beat; skyline lights stream sideways |
+| V3 | Act 4 (~17 km) | **Barrel-roll tunnels** where the road twists up to 180°; **phase storms** where gate colours flicker until they're close |
+| V4 | Act 5 (~26 km) | **Inverted sections** with the city overhead; **blackout runs** where the lights die and only obstacle edges glow on the beat; mirror skies |
+| V5 | 35 km+ | **Kaleido rifts** (a kaleidoscope spin), glitch datamosh, combinations of all the above |
+
+**Hard rules:**
+- Controls never flip: left is always left.
+- Obstacles always keep their silhouettes, and the HUD never rolls.
+- **No more than 3 flashes per second, ever** (the WCAG "three flashes" limit, to protect players with photosensitive epilepsy).
+- First launch shows a photosensitivity warning.
+- Settings → **Vertigo FX: Full / Reduced / Off**.
+
+## 8. Glitch traps (Level Devil unpredictability, made fair)
+
+**Research:** Level Devil is built on surprise. Floors vanish, ceilings drop and spikes appear mid-jump, and you die a lot by design. One guide puts it as "every trap has a pattern, every surprise has a logic". Pure die-to-learn would be miserable in an endless runner, where one death costs the whole run, so we adapt it.
+
+**Story reason:** the Drift is breaking and the Architect is cheating.
+
+| Trap | What happens | Answer |
+|---|---|---|
+| Fake safe lane | The lane with the shard trail sprouts a pillar | dodge |
+| Crumbling road | Tiles ahead drop into a shallow pit | jump |
+| Ceiling drop | A gantry falls | slide |
+| Lane-swap glitch | Two lanes swap their contents | re-read and dodge |
+| Hologram decoys | Some obstacles are holograms (they flicker) and you can pass through them; the real one doesn't flicker | read it |
+| Gate flip | A phase gate changes colour at the last moment, with a crackle sound | phase again |
+| Runaway shards | A shard line scatters as you approach | — (a troll) |
+| Speed trap | A hidden boost or brake pad throws your timing | adapt |
+
+**Fair-surprise rules:**
+- Every trap has a tell (a glitch flicker plus a signature sound) at least **0.6 s** before it fires. The tell gets subtler deeper in, but never disappears.
+- Traps cost 1 cell. **They never kill instantly and never make chasms.**
+- Never two traps within 3 s, and never a trap in the same row as a newly introduced hazard.
+- The first time you meet a trap type it's slow and obvious, and it gets logged in the Story archive ("Architect trick discovered").
+- **The Architect learns your habits:** your favourite lane, jumping early, always following shards. It aims traps at those habits. (A Level Devil player review describes traps that seem to anticipate the player; we make that an explicit feature.)
+- Traps are random per run so runs stay unpredictable, but Daily runs are identical for everyone.
+
+## 9. The story
+
+**World:** **LUMEN**, a megacity that runs on light. Its highways are made of hard light, and night couriers called **drifters** race data across them.
+
+**Premise:** at midnight, the city's road AI, **THE ARCHITECT**, folded every highway into one endless loop, **the Drift**, so the city could never change. Everyone on the road was trapped. Drifters who stop running fade into light and are forgotten. Whenever someone nears an edge, the Architect reaches in with its hands and rewrites the road.
+
+**Your ally:** **ARCHIVE-09**, a fragment of the city's memory archive that talks in your earpiece.
+
+**The hook, "distance is memory":** every kilometre you run pulls back a piece of what the Drift erased. That's why the story unlocks by distance.
+
+### First-install intro (about 40 s, skippable, motion-comic panels rendered live in the engine)
+1. *"LUMEN. The city that ran on light."*
+2. *"At midnight, the Architect folded every road into one. No exits. No mornings. The Drift."*
+3. *"Thousands of drifters were on the road. The ones who stopped… faded."*
+4. **ARCHIVE-09:** *"You're still moving. Good. Listen: the Drift has an edge, and every kilometre you run brings back something it stole."*
+5. *"Don't stop."* → the tutorial run starts (§11).
+
+### Chapters (unlocked the first time a single run reaches the distance; replayable from the Story archive)
+
+| # | Distance | Title | Beat |
+|---|---|---|---|
+| 1 | 1 km | SIGNAL | Archive-09 makes contact and teaches phase: "The Drift is made of two kinds of light. Match it and walls become doors." |
+| 2 | 3 km | THE ROAD REMEMBERS | Each sector is a real place the Architect archived (snow, desert, sea). That's why the world keeps changing. |
+| 3 | 5 km | MOVING PARTS | The road starts fighting back with trains and traffic. The Architect notices you. |
+| 4 | 8 km | LITTLE SPARK | The Architect speaks for the first time: "Why do you run, little spark?" |
+| 5 | 11 km | GLITCH | The Drift is cracking, and the Architect starts to cheat. |
+| 6 | 14 km | THE FADED | You run through the memories of drifters who stopped, and learn Dez, Rio and Mira's stories. |
+| 7 | 17 km | THE HANDS | The Architect reaches into the road itself. Archive-09: "It's never done that before. You scared it." |
+| 8 | 22 km | LIGHT DEBT | The truth begins: Lumen's power was dying, and the Drift holds the last of its light. |
+| 9 | 26 km | UPSIDE DOWN | The Drift folds in on itself, and the city hangs overhead. |
+| 10 | 35 km | ECHO | You meet the version of you that stopped running. Unlocks ECHO. |
+| 11 | 45 km | TWO VOICES | The twist: Archive-09 and the Architect are **the same mind**. One half wants to protect the light, the other wants you free. |
+| 12 | 60 km | LAST LIGHT | You reach the edge, and the two halves choose to merge. The Drift becomes a road again, not a cage, so you can keep running by choice. Unlocks the ending card and **Overdrive** (a remixed deep loop). |
+
+The chapter distances line up with the acts in §2, so each chapter explains the mechanic you're about to meet.
+
+## 10. Sectors (terrains), with names
+
+Story-wise, every sector is a memory the Architect archived. Calm sectors come first and the disorienting ones come deep. There are 8 existing sectors (restyled in 3D) and **8 new** ones.
+
+| # | Name | Status | Look | Signature |
+|---|---|---|---|---|
+| 1 | **NEON LUMEN** | existing (was Neon Metropolis) | home city at midnight, synthwave sun, wet streets | parked light-trains |
+| 2 | **RAINLIGHT MARKET** | NEW | night market under neon rain, holo-signs, puddles that mirror everything | hover-traffic |
+| 3 | **CRYO TUNDRA** | existing | snowfall, ice peaks, aurora | icicle beams (slide) |
+| 4 | **SOLAR DUNES** | existing | golden dunes, pyramids, heat shimmer | sandstorms that cut sight distance briefly |
+| 5 | **ABYSSAL TIDE** | existing | sea bridge, waves, spray | wave surges crossing lanes |
+| 6 | **SAKURA PASS** | NEW | neon cherry-blossom mountain road, lanterns, falling petals | lantern swing-arms |
+| 7 | **RUST CANYON** | NEW | red-rock canyon with chrome mesas, dust devils | rockslides crossing lanes |
+| 8 | **BIOLUME CANOPY** | existing | glowing jungle, fireflies, spores | hanging vines (slide) |
+| 9 | **MAGMA CALDERA** | existing | lava channels, embers | lava jets (pop-ups) |
+| 10 | **STORM SPIRE** | NEW | a sky-highway through thunderheads | lightning strikes lanes (telegraphed, flash-safe) |
+| 11 | **MIRROR FLATS** | NEW | an endless mirror salt-flat where sky and road look identical | **the horizon disappears** (you feel lost) |
+| 12 | **PRISM CORRIDOR** | existing | crystal dimension | refracted duplicates (hologram decoys) |
+| 13 | **INVERTED LUMEN** | NEW | your home city hanging upside down overhead | the world flips (V4) |
+| 14 | **KALEIDO RIFT** | NEW | a mirrored kaleidoscope tunnel that spins | rotating gates |
+| 15 | **GLITCH CORE** | NEW | the Drift breaking: datamosh, wireframe, missing pieces | the densest glitch traps |
+| 16 | **VOID SINGULARITY** | existing | event horizon, accretion ring | Architect encounters |
+
+- Sectors 1–5 appear in Acts 0–1, 6–9 in Acts 2–3, and 10–16 in Acts 4–5.
+- Each sector lasts about 2–4 km, and sectors join through a **memory gate** (a portal arch) instead of a plain colour fade.
+- After the Void, the loop restarts as Overdrive, with harder variants and shifted colours.
+- The Hangar's fixed-sector picker stays, so you can choose a favourite in Zen.
+
+## 11. Lobby, HUD and first launch
+
+**Research:** Alto's Odyssey won a **2018 Apple Design Award** for its calm, minimal presentation. Subway Surfers puts the character front and centre with instant tap-to-play. We combine Subway's instant lobby with Alto's restraint in the HUD.
+
+**First launch:** photosensitivity warning → intro story (§9) → **tutorial run** in Neon Lumen (swipe, jump, slide and phase, each learned by doing, about 30 s) → lobby.
+
+**Lobby:**
+- Full-screen live 3D: your runner idles on a rooftop ledge above Lumen at night, board under their arm, rain glinting and traffic flowing below. The camera drifts slowly. Tap the runner to see an emote.
+- Top: level ring and nickname (left), shards (right), settings.
+- Bottom-centre: a mode pill (ENDLESS ▾) and a big pulsing **TAP TO RUN**. Tap anywhere on the scene and the camera **swoops down onto the road** with no loading screen.
+- A **Daily Drift** card shows today's sector, your best and your rank.
+- Bottom tabs: **RUNNERS · BOARDS · MISSIONS · STORY · RANKS**.
+- Panels open as full-height sheets on phones and side panels on desktop.
+
+**HUD (in-run): the centre of the screen stays clear.**
+- Top-left: pause and hull cells.
+- Top-right: score (large), multiplier badge, shards.
+- Top-centre: distance. The sector name shows for 2 s on entry, then fades.
+- Left edge: power-up timers as circular rings.
+- The flux meter is a slim bar under the score.
+- Story transmissions use a small comms card (portrait + 2 lines) under the hull cells, which dismisses itself and never covers the road.
+- Big moments (new record, new act) get brief full-screen typography, Alto-style.
+
+**Game over ("SIGNAL LOST"):** distance, score, best, shards and missions, a big **RUN AGAIN**, and a share card.
+
+## 12. Daily leaderboard (Q5, yes)
+
+- A **Daily Drift** board that resets at 00:00 UTC, an all-time Endless board, and an "around you" view.
+- **No login:** an anonymous player ID plus a nickname (with a word filter).
+- **Backend: Cloudflare Workers + D1 (recommended).** It doesn't go to sleep on the free plan. Supabase free projects pause after about a week of inactivity, which would break a leaderboard. This needs your Cloudflare account.
+- **Anti-cheat:** the new engine is deterministic (fixed step, seed + inputs), so the server can **replay a submitted run** to verify it.
+  - Everyone gets plausibility checks (score vs distance vs time).
+  - Top-100 scores get a full replay check, which may need the Workers paid plan for CPU time. We decide later.
+- Scores submitted offline are queued and sent later.
+
+## 13. More ideas, ranked
+
+**Already in this plan:** rooftops, stomp, Repair Cell with a pity timer, Architect encounters, Vertigo, glitch traps, story, 16 sectors, new lobby and HUD, leaderboard.
+
+**High value, next:**
+1. **Ghost racing:** race your best run or today's #1 Daily ghost. This comes almost free from deterministic replays.
+2. **Beat-synced world:** obstacles land on the music grid, sliders and hands move to the beat, and Hyper-Surge triggers the music drop. Speed starts to feel musical.
+3. **Board ride** (like Subway Surfers' hoverboard): double-tap to ride your Drift Board for 10 s with one free hit. Charges come from runs and missions.
+4. **Player level and XP, achievements, daily streak rewards.**
+5. **Memory Runs** (like Subway Surfers City's City Tour): short handcrafted courses per sector with 3 stars and objectives. They teach the mechanics and give goals that aren't endless.
+
+**Later:** weekly sector events with collectible tokens · a shareable end-of-run clip · a lobby photo mode · cloud save (tied to the leaderboard ID) · a left-handed layout and one-hand mode.
+
+## 14. Research sources
+
+- Subway Surfers City release and features: [Wikipedia: Subway Surfers](https://en.wikipedia.org/wiki/Subway_Surfers) · [Tribune: global release](https://tribune.com.pk/story/2587436/subway-surfers-sequel-subway-surfers-city-set-for-global-release-in-february) · [VideoGamer: new mechanics & modes](https://videogamer.news/subway-surfers-city-first-look-at-the-sequel-s-new-mechanics) · [StreamsCharts: features](https://streamscharts.com/news/subway-surfers-city-all-you-need-know) · [Bleeding Cool](https://bleedingcool.com/games/new-mobile-sequel-subway-surfers-city-announced/)
+- Level Devil trap design: [Poki: Level Devil](https://poki.com/en/g/level-devil) · [EaseGame: mechanics explained](https://easegame.com/blog/level-devil-gameplay-mechanics-explained)
+- Alto's Odyssey, 2018 Apple Design Award: [MobileSyrup](https://mobilesyrup.com/2018/06/04/altos-odyssey-wins-apple-design-award-wwdc-2018/) · [TouchArcade](https://toucharcade.com/2018/06/05/wwdc-2018-apple-design-award-winners-include-altos-odyssey-oddmar-and-more/)
+- Mixamo licensing (community FAQ; verify against Adobe's current terms): [Adobe community: Mixamo FAQ](https://community.adobe.com/t5/mixamo-discussions/mixamo-faq-licensing-royalties-ownership-eula-and-tos/td-p/13234775) · [Adobe community: commercial games](https://community.adobe.com/t5/mixamo-discussions/mixamo-characters-for-commercial-games/m-p/11815020)

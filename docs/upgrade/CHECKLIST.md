@@ -1,0 +1,107 @@
+# Photon Drift Upgrade: Checklist
+
+How to use it: each part moves through **Start → Done → Audited**. "Audited" means someone other than the builder checked it against the gate.
+Mark the boxes as `[ ]` not started, `[~]` in progress, `[x]` done. Put your initials or AI name and the date next to anything you tick.
+The milestone column shows when each part is due (see README → Milestones).
+
+## Lane 0 · Foundation
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| 0.1 `git init` + baseline commit | M1 | [x] | [x] | [ ] | `a0af378`; `build-out/`, `local.properties` and `.shots/` ignored *(Claude, 2026-11-26)* |
+| 0.2 Vite dev/build/preview | M1 | [ ] | [ ] | [ ] | `npm run build` gives a `dist/` that plays offline |
+| 0.3 Playwright as a devDependency | M1 | [ ] | [ ] | [ ] | the tests run without `C:/Users/Ifrenzy/pw-verify` |
+| 0.4 APK build reads `dist/` | M1 | [ ] | [ ] | [ ] | the APK boots and plays on a phone |
+| 0.5 `?debug=1` perf overlay | M1 | [ ] | [ ] | [ ] | fps, frame graph, draw calls, render scale, tempo |
+
+## Lane A · Engine correctness
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| A1 Fixed 120 Hz step + interpolation + honest units | M1 | [ ] | [ ] | [ ] | same seed and inputs give the same result at 30 and 144 fps; km and km/h agree |
+| A2 Swept collision (obstacles + shards) | M1 | [ ] | [ ] | [ ] | tunnelling probe 40/40 at 20/30/60/144 fps, with boost |
+| A3 RNG split + UTC daily key | M1 | [ ] | [ ] | [ ] | daily track identical with and without inputs, in any timezone |
+| A4 Path-guarantee generator (B3, B4, B11) | M1 | [ ] | [ ] | [ ] | walls probe: 0 forced dashes under the tempo budget |
+| A5 Solver bot test | M1 | [ ] | [ ] | [ ] | 2,000 runs × every act survivable at ≥ 0.35 s reaction |
+| A6 Zero-allocation hot path | M1 | [ ] | [ ] | [ ] | flat heap over 60 s; no GC pause > 8 ms |
+| A7 Progress safety (B5) | M1 | [ ] | [ ] | [ ] | quit from pause, Back and app kill all keep shards and story |
+| A8 Frame-loop guard (B6) | M1 | [ ] | [ ] | [ ] | an injected error shows a toast and returns to the lobby |
+
+## Lane G · Gameplay and content
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| G1 Health redesign + Repair Cell + pity timer + modes | M1 | [ ] | [ ] | [ ] | every hit −1; chasm is the only instant end; repair arrives ≤ 25 s after a hit |
+| G2 Speed curve + act timeline + tempo scalar | M1 | [ ] | [ ] | [ ] | timeline test: no act content before its distance |
+| G3 Shape language (jump / slide / dodge / phase) | M1 | [ ] | [ ] | [ ] | 5 testers name the right move from a still frame |
+| G4 Moving obstacles + rooftops + stomp | M5 | [ ] | [ ] | [ ] | every mover shows its tell; solver passes |
+| G5 Architect's Hands (6 moves) + Encounters | M5 | [ ] | [ ] | [ ] | shadow or bracket ≥ 1 s ahead; full repair on surviving |
+| G6 Glitch traps ×8 + fair rules + habit learning | M5 | [ ] | [ ] | [ ] | tell ≥ 0.6 s; never kill instantly; Daily still identical |
+| G7 Vertigo V0–V5 + setting + flash limit | M5 | [ ] | [ ] | [ ] | ≤ 3 flashes/s in every sector; Off fully disables it |
+| G8 16 sectors (8 new) + memory gates | M5 | [ ] | [ ] | [ ] | a screenshot of each; calm → deep ordering |
+
+## Lane B · Renderer 2.0 (WebGL / Three.js)
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| B1 Scene, camera, interpolation, Lite fallback | M2 | [ ] | [ ] | [ ] | playable end to end; Lite still works |
+| B2 Shader road + sky + 300 m draw distance | M2 | [ ] | [ ] | [ ] | crisp at native resolution; about 2 s of look-ahead at top speed |
+| B3 Obstacle meshes (G3 shapes) + gate shatter | M2 | [ ] | [ ] | [ ] | instanced; readable at 500 km/h |
+| B4 Sector environments ×16 + weather + gates | M5 | [ ] | [ ] | [ ] | owner OKs the screenshots |
+| B5 Hands + Vertigo road and camera deformation | M5 | [ ] | [ ] | [ ] | rolls and inversions keep the HUD steady |
+| B6 Particles, trails, Drift Boards | M3 | [ ] | [ ] | [ ] | no opaque trail bar in portrait |
+| B7 Post FX tiers (bloom etc.) | M2 | [ ] | [ ] | [ ] | half-res bloom fits a mid-range phone's budget |
+| B8 AUTO quality + dynamic resolution + context loss | M2 | [ ] | [ ] | [ ] | holds 60 mid / 30+ low; recovers from a forced context loss |
+
+## Lane H · Human characters
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| H0 Owner picks option A, B or C | M3 | [ ] | [ ] | [ ] | decision recorded in GAME-DESIGN §6 |
+| H1 Asset pipeline (glTF, meshopt, KTX2) | M3 | [ ] | [ ] | [ ] | each runner ≤ 20k tris and within the APK budget |
+| H2 Animation state machine | M3 | [ ] | [ ] | [ ] | run blends by speed; no foot sliding at 150 or 500 km/h |
+| H3 Neon suit shader + 5 runners + perks | M3 | [ ] | [ ] | [ ] | the phase colour shows on the suit; perks carried over |
+
+## Lane E · Front door
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| E1 First launch: warning → intro → tutorial | M4 | [ ] | [ ] | [ ] | a new player learns all moves in ≤ 30 s; intro skippable |
+| E2 3D rooftop lobby + tap-to-run swoop | M4 | [ ] | [ ] | [ ] | no loading screen between the lobby and the run |
+| E3 Minimal HUD + comms card + game-over | M4 | [ ] | [ ] | [ ] | the centre 60% of the screen stays clear; checked at 360×740 and 1280×800 |
+| E4 Local font + reduced motion from the OS | M4 | [ ] | [ ] | [ ] | zero network requests at runtime |
+
+## Lane S · Story
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| S1 Intro motion-comic (5 panels) | M4 | [ ] | [ ] | [ ] | the owner approves the text and look |
+| S2 12 chapters + Story archive pages | M6 | [ ] | [ ] | [ ] | each unlocks once, at its distance, and persists |
+| S3 Bios, ECHO unlock, ending + Overdrive | M6 | [ ] | [ ] | [ ] | unlocks survive an app restart |
+
+## Lane I · Leaderboard
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| I0 Owner OKs Cloudflare + account | M6 | [ ] | [ ] | [ ] | no deploy before this |
+| I1 Workers + D1 API, anonymous ID, nickname filter | M6 | [ ] | [ ] | [ ] | daily, all-time and around-you boards |
+| I2 Plausibility checks + top-100 replay verification | M6 | [ ] | [ ] | [ ] | a tampered score is rejected |
+| I3 Offline submit queue | M6 | [ ] | [ ] | [ ] | a score set offline appears after reconnecting |
+
+## Lane C · Mobile and Android
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| C1.1 Throttle rendering when paused or hidden | M1 | [ ] | [ ] | [ ] | idle CPU drops on the pause screen |
+| C1.2 Suspend and resume the AudioContext | M1 | [ ] | [ ] | [ ] | `suspended` in the background |
+| C1.3 `pauseTimers`/`resumeTimers` | M1 | [ ] | [ ] | [ ] | no timers firing while backgrounded |
+| C1.4 Haptic patterns with amplitude | M1 | [ ] | [ ] | [ ] | the crash plays 3 pulses on a real phone |
+| C1.5 Same-direction chained swipes | M1 | [ ] | [ ] | [ ] | left-left without lifting moves 2 lanes |
+| C2.1 Real-phone tuning of AUTO quality | M7 | [ ] | [ ] | [ ] | targets in README met |
+| C2.2 Gradle wrapper, version bump, icon, splash, signed sideload APK | M7 | [ ] | [ ] | [ ] | builds clean; installs on a phone |
+| C2.3 PWA icons + service worker | M7 | [ ] | [ ] | [ ] | installable and playable offline |
+
+## Lane D · Audio
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| D1 Pre-rendered soundtracks + stem cross-fades | M6 | [ ] | [ ] | [ ] | no dropouts during forced 150 ms stalls |
+| D2 Boss music + beat grid for gameplay | M6 | [ ] | [ ] | [ ] | sliders and hands land on the beat |
+| D3 SFX pool, ducking, new sounds | M6 | [ ] | [ ] | [ ] | no clipping under shatter or boost spam |
+
+## Lane F · Verification
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| F1 Unit tests (determinism, swept, solver, RNG, timeline) | every | [ ] | [ ] | [ ] | `npm test` green |
+| F2 Playwright WebGL + Lite smoke + screenshots | every | [ ] | [ ] | [ ] | 0 console errors, desktop and phone |
+| F3 Real-phone perf log | every | [ ] | [ ] | [ ] | `docs/upgrade/PERF.md` updated each milestone |

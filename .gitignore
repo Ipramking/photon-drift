@@ -9,3 +9,4 @@ android-app/app/build/
 *.jks
 .env
 .env.*
+assets-src/mixamo/

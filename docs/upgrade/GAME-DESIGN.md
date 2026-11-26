@@ -1,6 +1,6 @@
 # Photon Drift 2.0: Game Design Proposal
 
-Status: **proposal, waiting for the owner's approval.** No game code has changed.
+Status: **approved by the owner on 2026-11-26** (with the owner's own act timeline, §2). Building milestone M1.
 Read with: [README.md](README.md) (build plan) · [AUDIT.md](AUDIT.md) (bugs) · [BRIEF.md](BRIEF.md) (owner's words)
 
 **The pitch:** you're a night courier trapped on an endless light-highway that an AI keeps rewriting around you. The deeper you run, the faster it gets, the more the world twists, cheats and reaches in with giant hands. Every kilometre also brings back a piece of the story.
@@ -34,24 +34,27 @@ Read with: [README.md](README.md) (build plan) · [AUDIT.md](AUDIT.md) (bugs) ·
 
 **Today (measured):** phase gates appear at **13 s**, moving obstacles at **17 s**, rearranging at **33 s**, the Hand at **49 s**, and the whole story is over by **85 s**. Everything happens in the first minute.
 
-**New speed curve** (starting values, tuned in playtests):
+**New speed curve (owner-approved 2026-11-26; starting values, tuned in playtests):**
 
-| Run time | 0:00 | 0:45 | 2:30 | 4:30 | 8:00+ |
-|---|---|---|---|---|---|
-| Speed | 150 km/h | **300 km/h** | 380 km/h | 430 km/h | 500 km/h cap (+ boosts) |
+| Run time | 0:00 | 0:45 | 4:00 | 10:00 | 16:00 | 20:00 | 30:00 | 35:00+ |
+|---|---|---|---|---|---|---|---|---|
+| Speed (km/h) | 150 | **300** | 340 | 390 | 430 | 455 | 490 | 500 cap (+ boosts) |
 
-Speed climbs hard in the first 45 seconds, so you feel the rush straight away. The *complexity* waits. We also fix the units: 1 world unit = 1 metre, so the distance counter finally matches the speedometer (AUDIT B10).
+Speed climbs hard in the first 45 seconds, so you feel the rush straight away, then keeps climbing for the whole run. The *complexity* waits much longer. We also fix the units: 1 world unit = 1 metre, so the distance counter finally matches the speedometer (AUDIT B10).
 
-**The run in acts:**
+**The run in acts (owner's timeline, 2026-11-26).** Acts are triggered by *distance*, set so a normal run reaches them at these times. That keeps Daily runs identical for everyone.
 
-| Act | When (≈ time · distance) | What's new |
+| Act | Starts at (≈ distance) | What's new |
 |---|---|---|
-| 0 · Warm-up | 0:00–0:30 · 0–1.7 km | Static obstacles only: dodge, jump, slide. Calm sectors. |
-| 1 · Phase | 0:30–1:15 · 1.7–5.4 km | Phase gates: a single gate first, then gate walls. First Repair Cells. |
-| 2 · Motion | 1:15–2:15 · 5.4–11 km | Moving obstacles (§4): oncoming trains, traffic, sliders, drones, rooftops. Vertigo 1. |
-| 3 · Glitch | 2:15–3:15 · 11–17.5 km | Rearranging obstacles, the first soft glitch traps (§8). Vertigo 2. |
-| 4 · The Hands | 3:15–4:30 · 17.5–26 km | The Architect's Hands (§5): grab-and-move first, then slam and sweep. Vertigo 3. |
-| 5 · Deep Drift | 4:30+ · 26 km+ | An Architect encounter about every 90 s, dense traps, Vertigo 4–5, deep sectors. |
+| 0 · Warm-up | 0:00 | Static obstacles only: pillars, hurdles, slide beams, boost pads. Pits from about 1:30. Calm sectors. |
+| 1 · Phase | **4:00** (≈ 20 km) | Colour gates: a single gate, then split choices (5:30), full walls (7:00), double walls (8:30). |
+| 2 · Motion | **10:00** (≈ 57 km) | Moving obstacles (§4): sliders and drones first, then trains, traffic and swing arms. Rearranging obstacles from 13:00. Vertigo 1. |
+| 3 · Glitch | **16:00** (≈ 98 km) | Glitch traps (§8). Vertigo 2. |
+| 4 · The Hands | **20:00** (≈ 127 km) | The Architect's Hands (§5): grab-and-move first, then slam, sweep and the rest. Vertigo 3. |
+| 5 · Deep Drift | **30:00** (≈ 206 km) | The deepest effects: Vertigo 4, deep sectors, Architect encounters. |
+| 6 · Chaos | **35:00** (≈ 247 km) | **Everything mixed at random**: any pattern, mover, trap, hand move or sector can appear. Vertigo 5. |
+
+**Trade-off (accepted by the owner):** most runs will end before 4:00, so the warm-up has to be fun on its own. That means fast speed, sector changes every ~2 minutes, varied static shapes, and (from M5) parked trains with ramps and rooftops, which are static and so allowed early. Memory Runs (§13) let players replay acts they've already reached.
 
 **"As speed rises, the action gets faster too":** one **tempo** value, driven by speed, scales everything together:
 - running animation speed, lane-snap speed, obstacle motion, hand speed, train speed
@@ -115,7 +118,9 @@ All motion speeds scale with tempo (§2), and the solver test checks that every 
 
 **Fairness:** every hand move shows its shadow or bracket at least 1 s ahead (scaled by tempo). A hand never drops an obstacle into your lane less than about 0.8 s before you reach it.
 
-## 6. Human characters (this conflicts with Q3; please pick)
+## 6. Human characters (owner chose **A · Mixamo**, 2026-11-26)
+
+Download list: [MIXAMO-DOWNLOADS.md](MIXAMO-DOWNLOADS.md).
 
 You said "built in code" for models, and you also want **high-quality human characters**. Everything else can be built in code at high quality: the world, obstacles, hands, boards and effects. **A convincing human can't**, though. A face, a body, clothing and natural running motion built from code shapes looks like a mannequin. Honest options:
 
@@ -145,11 +150,11 @@ My recommendation is **A**, with C as a stand-in while you download.
 | Level | From | What happens |
 |---|---|---|
 | V0 | start | Clean and readable; speed feel only |
-| V1 | Act 2 (~5 km) | Gentle curves and hills; the camera sways into curves; neon rails pulse *against* your direction |
-| V2 | Act 3 (~11 km) | Crests hide what's next; banked turns; FOV "breathes" with the beat; skyline lights stream sideways |
-| V3 | Act 4 (~17 km) | **Barrel-roll tunnels** where the road twists up to 180°; **phase storms** where gate colours flicker until they're close |
-| V4 | Act 5 (~26 km) | **Inverted sections** with the city overhead; **blackout runs** where the lights die and only obstacle edges glow on the beat; mirror skies |
-| V5 | 35 km+ | **Kaleido rifts** (a kaleidoscope spin), glitch datamosh, combinations of all the above |
+| V1 | 10:00 | Gentle curves and hills; the camera sways into curves; neon rails pulse *against* your direction |
+| V2 | 16:00 | Crests hide what's next; banked turns; FOV "breathes" with the beat; skyline lights stream sideways |
+| V3 | 20:00 | **Barrel-roll tunnels** where the road twists up to 180°; **phase storms** where gate colours flicker until they're close |
+| V4 | 30:00 | **Inverted sections** with the city overhead; **blackout runs** where the lights die and only obstacle edges glow on the beat; mirror skies |
+| V5 | 35:00 | **Kaleido rifts** (a kaleidoscope spin), glitch datamosh, all of the above mixed at random |
 
 **Hard rules:**
 - Controls never flip: left is always left.
@@ -200,24 +205,27 @@ My recommendation is **A**, with C as a stand-in while you download.
 4. **ARCHIVE-09:** *"You're still moving. Good. Listen: the Drift has an edge, and every kilometre you run brings back something it stole."*
 5. *"Don't stop."* → the tutorial run starts (§11).
 
-### Chapters (unlocked the first time a single run reaches the distance; replayable from the Story archive)
+### Chapters (unlocked the first time a single run gets this deep; replayable from the Story archive)
 
-| # | Distance | Title | Beat |
+Chapters trigger by distance, set to land at these run times on the §2 curve.
+
+| # | Run time | Title | Beat |
 |---|---|---|---|
-| 1 | 1 km | SIGNAL | Archive-09 makes contact and teaches phase: "The Drift is made of two kinds of light. Match it and walls become doors." |
-| 2 | 3 km | THE ROAD REMEMBERS | Each sector is a real place the Architect archived (snow, desert, sea). That's why the world keeps changing. |
-| 3 | 5 km | MOVING PARTS | The road starts fighting back with trains and traffic. The Architect notices you. |
-| 4 | 8 km | LITTLE SPARK | The Architect speaks for the first time: "Why do you run, little spark?" |
-| 5 | 11 km | GLITCH | The Drift is cracking, and the Architect starts to cheat. |
-| 6 | 14 km | THE FADED | You run through the memories of drifters who stopped, and learn Dez, Rio and Mira's stories. |
-| 7 | 17 km | THE HANDS | The Architect reaches into the road itself. Archive-09: "It's never done that before. You scared it." |
-| 8 | 22 km | LIGHT DEBT | The truth begins: Lumen's power was dying, and the Drift holds the last of its light. |
-| 9 | 26 km | UPSIDE DOWN | The Drift folds in on itself, and the city hangs overhead. |
-| 10 | 35 km | ECHO | You meet the version of you that stopped running. Unlocks ECHO. |
-| 11 | 45 km | TWO VOICES | The twist: Archive-09 and the Architect are **the same mind**. One half wants to protect the light, the other wants you free. |
-| 12 | 60 km | LAST LIGHT | You reach the edge, and the two halves choose to merge. The Drift becomes a road again, not a cage, so you can keep running by choice. Unlocks the ending card and **Overdrive** (a remixed deep loop). |
+| 1 | 0:30 | SIGNAL | Archive-09 makes contact: "You're the only light still moving. Stay that way." |
+| 2 | 2:00 | THE ROAD REMEMBERS | Each sector is a real place the Architect archived (snow, desert, sea). That's why the world keeps changing. |
+| 3 | 3:45 | TWO KINDS OF LIGHT | Just before the first gates: "The Drift is made of two kinds of light. Match it and walls become doors." |
+| 4 | 7:00 | LITTLE SPARK | The Architect speaks for the first time: "Why do you run, little spark?" |
+| 5 | 10:00 | MOVING PARTS | The road starts fighting back with sliders, drones, trains and traffic. The Architect has noticed you. |
+| 6 | 13:00 | THE FADED | You run through the memories of drifters who stopped, and learn Dez, Rio and Mira's stories. |
+| 7 | 16:00 | GLITCH | The Drift is cracking, and the Architect starts to cheat. |
+| 8 | 20:00 | THE HANDS | The Architect reaches into the road itself. Archive-09: "It's never done that before. You scared it." |
+| 9 | 25:00 | LIGHT DEBT | The truth begins: Lumen's power was dying, and the Drift holds the last of its light. |
+| 10 | 30:00 | UPSIDE DOWN | The Drift folds in on itself, and the city hangs overhead. |
+| 11 | 35:00 | ECHO | Everything breaks loose. You meet the version of you that stopped running. Unlocks ECHO. |
+| 12 | 40:00 | TWO VOICES | The twist: Archive-09 and the Architect are **the same mind**. One half wants to protect the light, the other wants you free. |
+| 13 | 45:00 | LAST LIGHT | You reach the edge, and the two halves choose to merge. The Drift becomes a road again, not a cage, so you can keep running by choice. Unlocks the ending card and **Overdrive**. |
 
-The chapter distances line up with the acts in §2, so each chapter explains the mechanic you're about to meet.
+Each chapter lands just before or at the act it explains.
 
 ## 10. Sectors (terrains), with names
 
@@ -242,9 +250,9 @@ Story-wise, every sector is a memory the Architect archived. Calm sectors come f
 | 15 | **GLITCH CORE** | NEW | the Drift breaking: datamosh, wireframe, missing pieces | the densest glitch traps |
 | 16 | **VOID SINGULARITY** | existing | event horizon, accretion ring | Architect encounters |
 
-- Sectors 1–5 appear in Acts 0–1, 6–9 in Acts 2–3, and 10–16 in Acts 4–5.
-- Each sector lasts about 2–4 km, and sectors join through a **memory gate** (a portal arch) instead of a plain colour fade.
-- After the Void, the loop restarts as Overdrive, with harder variants and shifted colours.
+- Calm sectors 1–5 rotate from 0:00 to 10:00, mid sectors 6–9 from 10:00 to 20:00, and deep sectors 10–16 from 20:00 to 35:00. **From 35:00 any sector can appear.**
+- Each sector lasts about 2 minutes of running, and sectors join through a **memory gate** (a portal arch) instead of a plain colour fade.
+- After the ending, Overdrive remixes the deep loop with harder variants and shifted colours.
 - The Hangar's fixed-sector picker stays, so you can choose a favourite in Zen.
 
 ## 11. Lobby, HUD and first launch
@@ -272,7 +280,7 @@ Story-wise, every sector is a memory the Architect archived. Calm sectors come f
 
 **Game over ("SIGNAL LOST"):** distance, score, best, shards and missions, a big **RUN AGAIN**, and a share card.
 
-## 12. Daily leaderboard (Q5, yes)
+## 12. Daily leaderboard (Q5, yes; owner OK'd Cloudflare, 2026-11-26)
 
 - A **Daily Drift** board that resets at 00:00 UTC, an all-time Endless board, and an "around you" view.
 - **No login:** an anonymous player ID plus a nickname (with a word filter).
@@ -282,18 +290,22 @@ Story-wise, every sector is a memory the Architect archived. Calm sectors come f
   - Top-100 scores get a full replay check, which may need the Workers paid plan for CPU time. We decide later.
 - Scores submitted offline are queued and sent later.
 
-## 13. More ideas, ranked
+## 13. Extra features (owner: "add all of them", 2026-11-26)
 
-**Already in this plan:** rooftops, stomp, Repair Cell with a pity timer, Architect encounters, Vertigo, glitch traps, story, 16 sectors, new lobby and HUD, leaderboard.
+All of these are now in scope. The README milestones show when each lands.
 
-**High value, next:**
-1. **Ghost racing:** race your best run or today's #1 Daily ghost. This comes almost free from deterministic replays.
-2. **Beat-synced world:** obstacles land on the music grid, sliders and hands move to the beat, and Hyper-Surge triggers the music drop. Speed starts to feel musical.
-3. **Board ride** (like Subway Surfers' hoverboard): double-tap to ride your Drift Board for 10 s with one free hit. Charges come from runs and missions.
-4. **Player level and XP, achievements, daily streak rewards.**
-5. **Memory Runs** (like Subway Surfers City's City Tour): short handcrafted courses per sector with 3 stars and objectives. They teach the mechanics and give goals that aren't endless.
-
-**Later:** weekly sector events with collectible tokens · a shareable end-of-run clip · a lobby photo mode · cloud save (tied to the leaderboard ID) · a left-handed layout and one-hand mode.
+| Feature | What it is | Milestone |
+|---|---|---|
+| **Ghost racing** | Race a see-through ghost of your best run or today's #1 Daily run. Comes from deterministic replays. | M6 |
+| **Beat-synced world** | Obstacles land on the music grid, sliders and hands move to the beat, and Hyper-Surge triggers the drop | M6 |
+| **Board ride** | Like the Subway Surfers hoverboard: double-tap to ride your Drift Board for 10 s with one free hit. Charges come from runs and missions. | M3 |
+| **Player level, XP, achievements, daily streak** | Every run gives XP; levels unlock cosmetics; achievements; login-streak rewards | M4 |
+| **Memory Runs** | Like Subway Surfers City's City Tour: short handcrafted courses per sector with 3 stars and objectives. Acts you've reached can be replayed here. | M8 |
+| **Weekly sector events** | A featured sector each week with collectible tokens and a reward track | M8 |
+| **Shareable run clip** | The last 10 s recorded from the game canvas, plus a result card, shared through the Android share sheet | M8 |
+| **Lobby photo mode** | Pose your runner, change the camera and sector, save a picture | M8 |
+| **Cloud save** | Progress tied to your leaderboard ID, restorable on a new phone with a recovery code | M6 |
+| **Left-handed layout + one-hand mode** | Mirrored buttons; a one-thumb control scheme | M4 |
 
 ## 14. Research sources
 

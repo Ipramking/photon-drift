@@ -1,14 +1,11 @@
 # Photon Drift: Max-Quality Upgrade Plan
 
-Status: **PLAN ONLY.** The baseline is committed locally (`a0af378`, not pushed) and no game code has changed.
+Status: **GO given 2026-11-26. Building M1 "Fair & Fast".** Commits stay local (baseline `a0af378`); nothing is pushed.
 
-Owner decisions so far: WebGL **yes** · HP design **delegated** (decided in GAME-DESIGN §1) · models **built in code** · Play Store **not yet** · Daily leaderboard **yes**.
-
-Waiting on the owner for:
-- the characters option (GAME-DESIGN §6)
-- a Cloudflare account for the leaderboard
-- story and sector names OK
-- **"go"**
+Owner decisions:
+- WebGL **yes** · HP design **delegated** (GAME-DESIGN §1) · models **built in code**, except humans: **Mixamo** · Play Store **not yet** · Daily leaderboard **yes, on Cloudflare** · story and names **approved**.
+- **Act timeline set by the owner:** gates 4:00 · moving obstacles 10:00 · traps 16:00 · Hands 20:00 · deepest effects 30:00 · everything mixed at random from 35:00.
+- **All extra ideas are in scope** (GAME-DESIGN §13).
 
 Docs:
 - [GAME-DESIGN.md](GAME-DESIGN.md): *what* we're building (health, pacing, obstacles, hands, vertigo, traps, story, sectors, lobby/HUD, leaderboard)
@@ -28,7 +25,7 @@ Turn Photon Drift from a "fake 3D Canvas" runner into a real-3D, bloom-lit runne
 | Low-end Android (2019, 3 GB RAM) | unmeasured | steady 30+ fps on AUTO quality, no hitch > 50 ms |
 | Obstacles skipped (tunnelling) | ~50% at 30 fps | **0 at any fps** (20–144) |
 | Forced two-lane dash under 0.75 s | ~2 per run | **0** (solver-proven) |
-| First phase gate / moving obstacle / Hand | 13 s / 17 s / 49 s | ~30 s / ~75 s / ~3:15 |
+| First gate / moving obstacle / trap / Hand / chaos | 13 s / 17 s / none / 49 s / none | 4:00 / 10:00 / 16:00 / 20:00 / 35:00 |
 | Render resolution on a 3× phone | ~42% native | 75–100% native (dynamic) |
 | GC spikes during play | worst frame 133 ms | none > 8 ms |
 | APK size | 150 KB | < 30 MB (characters included) |
@@ -75,7 +72,7 @@ Every lane keeps both the desktop and phone layouts working, and every lane ends
 - B7 · Post FX tiers: half-res bloom, vignette, chromatic and speed blur.
 - B8 · AUTO quality, dynamic resolution and WebGL context-loss recovery.
 
-### Lane H · Human characters (GAME-DESIGN §6, waiting on the owner's A/B/C choice)
+### Lane H · Human characters (GAME-DESIGN §6, owner chose Mixamo; download list in MIXAMO-DOWNLOADS.md)
 - Asset pipeline: glTF → meshopt + KTX2 compression, a 15–20k triangle budget, one shared skeleton.
 - Animation state machine: run blended by speed, jump, slide, stomp, lean, stumble, fall, board ride, lobby idle and emotes.
 - The neon suit shader (phase colour on the suit lines) and the 5 runners with their perks.
@@ -118,11 +115,12 @@ Every lane keeps both the desktop and phone layouts working, and every lane ends
 |---|---|---|---|
 | M1 | **Fair & Fast** | 0, A, G1–G3, C1 | The current-look game with the new speed curve, gradual acts, HP plus the Repair Cell, and no more unfair rows or tunnelling |
 | M2 | **New Look** | B1–B3, B7–B8 | The WebGL world, new obstacles, bloom and AUTO quality, with a Lite fallback |
-| M3 | **Runners** | H, B6 | Human runners on Drift Boards with full animations |
-| M4 | **Front Door** | E, S (intro only) | The new lobby and HUD, the first-launch intro and the tutorial |
+| M3 | **Runners** | H, B6 | Human runners on Drift Boards with full animations, plus the board ride (double-tap) |
+| M4 | **Front Door** | E, S (intro only) | The new lobby and HUD, the first-launch intro and tutorial, player level/XP, achievements, daily streak, left-handed and one-hand layouts |
 | M5 | **Living Drift** | G4–G8, B4–B5 | Trains and rooftops, the Hands, traps, Vertigo, 16 sectors |
-| M6 | **Story & Ranks** | S, I, D | 12 chapters, the leaderboard (after your OK), pre-rendered music |
+| M6 | **Story & Ranks** | S, I, D | 13 chapters, leaderboard + cloud save (deployed only after your OK), ghost racing, beat-synced world, pre-rendered music |
 | M7 | **Polish** | C2, F | Real-phone tuning, signed sideload APK, PWA |
+| M8 | **Live & Extras** | X | Memory Runs, weekly sector events, shareable run clip, lobby photo mode |
 
 M1 goes first, so the game feels right before it looks new.
 
@@ -133,9 +131,10 @@ M1 goes first, so the game feels right before it looks new.
 - Save v4 migration that keeps shards, unlocks and best scores.
 - Commits stay local; **nothing is pushed or deployed without an explicit OK.**
 
-## Open questions for the owner
+## Open questions
 
-1. **Characters:** A Mixamo (recommended) · B AI-generated · C built in code (GAME-DESIGN §6).
-2. **Leaderboard backend:** is Cloudflare Workers + D1 OK, and do you have or want a Cloudflare account?
-3. **Story and names:** happy with the story (§9), runner names (§6) and sector names (§10), or anything you want changed?
-4. **Go:** start M1 "Fair & Fast"?
+All answered on 2026-11-26. Mixamo for characters, Cloudflare for the leaderboard, story and names approved, go.
+
+Still needed later, from the owner:
+- The Mixamo downloads before M3.
+- An explicit OK before the first Cloudflare deploy in M6.

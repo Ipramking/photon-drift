@@ -1,3 +1,5 @@
+> **Superseded (2026-11-26):** this describes the 1.0 build. Photon Drift 2.0 lives in docs/upgrade/: README (plan, milestones), GAME-DESIGN, AUDIT, CHECKLIST, PERF. Milestone M1 "Fair & Fast" is done (APK v2.0.0-m1).
+
 # Photon Drift — Living World & Story Edition State
 
 ## Done & Verified

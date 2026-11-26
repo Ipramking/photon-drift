@@ -1,0 +1,491 @@
+// GLSL for Renderer 2.0. Written in GLSL1 style; three.js upgrades it to GLSL 3.00 on
+// WebGL2. Engine space: x right, y up, z forward. Three space flips z (zThree = -zEngine).
+// Scene shaders end with three's tonemapping/colorspace chunks so they're correct both
+// when drawing into the HDR scene target (no-ops there) and straight to the screen.
+
+export const COMMON = /* glsl */ `
+float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float noise2(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * noise2(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+`;
+
+// Fragment-only helpers (fwidth is not available in vertex shaders).
+export const FRAG_COMMON = /* glsl */ `
+${COMMON}
+vec3 applyFog(vec3 col, vec3 fogCol, float dist, float farZ) { return mix(col, fogCol, smoothstep(farZ * 0.5, farZ, dist)); }
+`;
+
+// ---------------------------------------------------------------- sky dome
+export const SKY_VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vDir = wp.xyz - cameraPosition;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+  gl_Position.z = gl_Position.w; // always at the far plane
+}`;
+
+export const SKY_FRAG = /* glsl */ `
+uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uFog;
+uniform vec3 uSunTop; uniform vec3 uSunBottom; uniform vec3 uCity; uniform vec3 uSil;
+uniform float uTime; uniform float uSilA; uniform float uSilB; uniform float uBlend; uniform float uStars;
+varying vec3 vDir;
+${FRAG_COMMON}
+float silhouette(float kind, float az) {
+  // 0 city, 1 mountains, 2 dunes, 3 waves, 4 volcano, 5 canopy, 6 crystals, 7 void
+  if (kind < 0.5) { float b = floor(az * 46.0); float h = 0.012 + hash11(b) * 0.05; return h * (0.35 + 0.65 * smoothstep(0.05, 0.4, abs(az))); }
+  if (kind < 1.5) return 0.02 + 0.07 * abs(sin(az * 7.0 + 1.3)) * (0.6 + 0.4 * noise2(vec2(az * 9.0, 2.0)));
+  if (kind < 2.5) return 0.012 + 0.03 * (0.5 + 0.5 * sin(az * 5.0)) + 0.008 * sin(az * 17.0);
+  if (kind < 3.5) return 0.006 + 0.008 * sin(az * 30.0 + uTime * 1.5);
+  if (kind < 4.5) return 0.015 + 0.09 * smoothstep(0.35, 0.0, abs(az - 0.55)) + 0.03 * noise2(vec2(az * 12.0, 1.0));
+  if (kind < 5.5) return 0.03 + 0.03 * noise2(vec2(az * 22.0, 3.0));
+  if (kind < 6.5) return 0.01 + 0.08 * pow(abs(fract(az * 9.0) - 0.5) * 2.0, 3.0);
+  return 0.004;
+}
+void main() {
+  vec3 d = normalize(vDir);
+  float e = d.y;
+  float az = atan(d.x, -d.z);
+  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.22, e));
+  col = mix(col, uTop, smoothstep(0.22, 0.65, e));
+  // stars
+  if (e > 0.04) {
+    vec2 g = vec2(az * 120.0, e * 140.0);
+    vec2 cell = floor(g);
+    float h = hash21(cell);
+    if (h > 0.985) {
+      vec2 f = fract(g) - 0.5;
+      float tw = 0.6 + 0.4 * sin(uTime * (2.0 + h * 5.0) + h * 40.0);
+      col += vec3(1.0) * smoothstep(0.18, 0.0, length(f)) * tw * uStars * smoothstep(0.04, 0.2, e);
+    }
+  }
+  // synthwave sun with scanlines
+  vec2 sp = vec2(az, e - 0.075);
+  float r = length(sp * vec2(1.0, 1.0));
+  float disc = smoothstep(0.155, 0.15, r);
+  float band = sp.y < 0.0 ? step(0.55 + sp.y * 4.5, fract(sp.y * 34.0)) : 1.0;
+  vec3 sunCol = mix(uSunBottom, uSunTop, clamp(sp.y / 0.15 * 0.5 + 0.5, 0.0, 1.0));
+  col = mix(col, sunCol * 1.25, disc * band);
+  col += uSunBottom * exp(-r * 9.0) * 0.32 + uSunTop * exp(-r * 22.0) * 0.18;
+  // horizon silhouettes (sector-dependent), blended across sectors
+  float hs = mix(silhouette(uSilA, az), silhouette(uSilB, az), uBlend);
+  if (e < hs && e > -0.02) {
+    col = uSil;
+    if (uSilA < 0.5 && uBlend < 0.5) {
+      vec2 w = vec2(az * 420.0, e * 420.0);
+      float lit = step(0.72, hash21(floor(w))) * step(0.25, fract(w.x)) * step(0.3, fract(w.y));
+      col += uCity * lit * 0.9;
+    }
+  }
+  col += uCity * exp(-abs(e) * 60.0) * 0.35; // horizon haze glow
+  if (e < -0.02) col = uFog;
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- track deck
+export const TRACK_VERT = /* glsl */ `
+varying vec3 vEng;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vEng = vec3(wp.x, wp.y, -wp.z);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+export const TRACK_FRAG = /* glsl */ `
+uniform vec3 uDeckNear; uniform vec3 uDeckFar; uniform vec3 uGrid; uniform vec3 uRail; uniform vec3 uFog; uniform vec3 uSheen;
+uniform float uScroll; uniform float uFar; uniform float uTime; uniform float uHalfWidth; uniform float uLaneWidth;
+varying vec3 vEng;
+${FRAG_COMMON}
+void main() {
+  float z = vEng.z; float x = vEng.x;
+  vec3 col = mix(uDeckNear, uDeckFar, smoothstep(0.0, uFar * 0.7, z));
+  float gz = (z + uScroll) / 6.2;
+  float lineZ = 1.0 - smoothstep(0.0, fwidth(gz) * 1.5, min(fract(gz), 1.0 - fract(gz)));
+  float nearFade = 1.0 - smoothstep(uFar * 0.25, uFar * 0.9, z);
+  col += uGrid * lineZ * (0.16 + 0.34 * nearFade);
+  float lane = abs(abs(x) - uLaneWidth * 0.5);
+  col += uRail * (1.0 - smoothstep(0.0, 0.035 + fwidth(x) * 1.5, lane)) * 0.55;
+  float rail = abs(abs(x) - uHalfWidth);
+  col += uRail * (exp(-rail * rail * 260.0) * 2.0 + exp(-rail * 5.0) * 0.12);
+  col += uSheen * (1.0 - smoothstep(0.0, 2.4, abs(x))) * 0.12 * (0.7 + 0.3 * sin(z * 0.08 - uTime * 2.0));
+  col = applyFog(col, uFog, z, uFar);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- side terrain
+export const TERRAIN_VERT = /* glsl */ `
+uniform float uScroll; uniform float uTime; uniform float uSide; uniform float uKindA; uniform float uKindB; uniform float uBlend; uniform float uInner;
+varying vec3 vEng; varying float vH;
+${COMMON}
+float terrainH(float kind, vec2 p, float edge) {
+  float ridge = 1.0 - abs(noise2(p * 0.045) * 2.0 - 1.0);
+  if (kind < 0.5) return edge * (ridge * ridge * 9.0 + fbm(p * 0.08) * 4.0);                     // neon city hills
+  if (kind < 1.5) return edge * (pow(ridge, 1.6) * 16.0 + fbm(p * 0.1) * 3.0);                  // snow peaks
+  if (kind < 2.5) return edge * (3.5 + 3.0 * sin(p.x * 0.08 + p.y * 0.05) * sin(p.y * 0.04));    // dunes
+  if (kind < 3.5) return edge * (0.8 + 0.9 * sin(p.y * 0.22 + uTime * 2.6 + p.x * 0.3) + 0.5 * sin(p.x * 0.5 - uTime * 1.7)); // waves
+  if (kind < 4.5) return edge * (ridge * 7.0 + fbm(p * 0.12) * 3.0) - 0.4;                       // lava ridges
+  if (kind < 5.5) return edge * (fbm(p * 0.07) * 8.0 + 1.0);                                      // jungle hills
+  if (kind < 6.5) return edge * (pow(abs(fract(p.x * 0.09 + p.y * 0.031) - 0.5) * 2.0, 2.0) * 12.0); // crystals
+  return edge * 0.6 * sin(p.y * 0.05 + uTime * 0.6);                                            // void
+}
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  float ax = abs(wp.x) - uInner;
+  float edge = smoothstep(0.0, 9.0, ax);
+  vec2 p = vec2(ax, -wp.z + uScroll);
+  float h = mix(terrainH(uKindA, p, edge), terrainH(uKindB, p, edge), uBlend);
+  wp.y += h;
+  vH = h;
+  vEng = vec3(wp.x, wp.y, -wp.z);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+export const TERRAIN_FRAG = /* glsl */ `
+uniform vec3 uFill; uniform vec3 uStroke; uniform vec3 uFog; uniform vec3 uCap; uniform vec3 uGlow;
+uniform float uScroll; uniform float uFar; uniform float uCapH; uniform float uValleyGlow;
+varying vec3 vEng; varying float vH;
+${FRAG_COMMON}
+void main() {
+  vec2 g = vec2(vEng.x / 2.6, (vEng.z + uScroll) / 2.6);
+  vec2 fw = fwidth(g) * 1.2;
+  vec2 gl = 1.0 - smoothstep(vec2(0.0), fw, min(fract(g), 1.0 - fract(g)));
+  float line = max(gl.x, gl.y);
+  vec3 col = uFill * (0.55 + 0.06 * vH);
+  if (uCapH > 0.1) col = mix(col, uCap, smoothstep(uCapH, uCapH + 2.0, vH));
+  col += uStroke * line * (0.62 + 0.05 * vH) * smoothstep(0.0, 3.0, abs(vEng.x) - 5.7 + 1.0);
+  col += uGlow * uValleyGlow * smoothstep(1.2, -0.4, vH) * 1.6;
+  col = applyFog(col, uFog, vEng.z, uFar);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- neon boxes (instanced obstacles)
+// Per instance: iPos (centre, engine space), iSize, iFill, iEdge, iData (x = pattern, y = glow, z = mirror alpha)
+export const BOX_VERT = /* glsl */ `
+attribute vec3 iPos; attribute vec3 iSize; attribute vec3 iFill; attribute vec3 iEdge; attribute vec3 iData;
+uniform float uMirror;
+varying vec3 vLocal; varying vec3 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec3 vData; varying vec3 vNormalE; varying vec3 vEng;
+void main() {
+  vLocal = position; vSize = iSize; vFill = iFill; vEdge = iEdge; vData = iData;
+  vNormalE = vec3(normal.x, normal.y, -normal.z);
+  vec3 p = vec3(position.x, position.y, -position.z) * iSize + iPos; // engine space
+  if (uMirror > 0.5) p.y = -p.y;
+  vEng = p;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p.x, p.y, -p.z, 1.0);
+}`;
+
+export const BOX_FRAG = /* glsl */ `
+uniform vec3 uFog; uniform float uFar; uniform float uMirror; uniform float uTime; uniform float uHalfWidth;
+varying vec3 vLocal; varying vec3 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec3 vData; varying vec3 vNormalE; varying vec3 vEng;
+${FRAG_COMMON}
+float chevrons(vec2 uv, float w, float dir) {
+  // three chevrons across the face; dir = 1 up, -1 down
+  float best = 0.0;
+  for (int k = -1; k <= 1; k++) {
+    float cx = float(k) * 0.3;
+    float dx = abs(uv.x - cx);
+    float y = dir > 0.0 ? uv.y - (0.62 - dx * 1.1) : uv.y - (0.38 + dx * 1.1);
+    best = max(best, step(dx, 0.12) * (1.0 - smoothstep(w * 0.6, w, abs(y))));
+  }
+  return best;
+}
+void main() {
+  if (uMirror > 0.5 && (abs(vEng.x) > uHalfWidth || vEng.y < -3.5)) discard;
+  vec3 a = abs(vLocal);
+  vec3 n = abs(vNormalE);
+  // distance (m) to the nearest edge of the current face
+  vec3 dm = (0.5 - a) * vSize;
+  float d = n.x > 0.5 ? min(dm.y, dm.z) : n.y > 0.5 ? min(dm.x, dm.z) : min(dm.x, dm.y);
+  float edge = 1.0 - smoothstep(0.035, 0.085, d);
+  float halo = exp(-d * 9.0) * 0.45;
+  float light = 0.55 + 0.45 * max(dot(normalize(vNormalE), normalize(vec3(0.3, 0.8, -0.5))), 0.0);
+  vec3 col = vFill * light;
+  float front = step(0.5, -vNormalE.z);
+  vec2 uv = vec2(vLocal.x, vLocal.y + 0.5);
+  float pattern = vData.x;
+  float mark = 0.0;
+  if (pattern > 0.5 && pattern < 1.5) mark = chevrons(uv, 0.05, 1.0) * front;                 // jump
+  else if (pattern > 1.5 && pattern < 2.5) mark = chevrons(uv, 0.05, -1.0) * front;           // slide
+  else if (pattern > 2.5 && pattern < 3.5) mark = front * (1.0 - smoothstep(0.03, 0.06, abs(vLocal.x))) * step(0.12, uv.y) * step(uv.y, 0.88); // dodge spine
+  col += vEdge * (edge * 2.6 + halo) * vData.y;
+  col += mix(vEdge, vec3(1.0), 0.55) * mark * 1.8;
+  if (pattern > 2.5 && pattern < 3.5) col += vEdge * step(0.47, vLocal.y) * 0.9; // glowing cap
+  col = applyFog(col, uFog, vEng.z, uFar);
+  float alpha = 1.0;
+  if (uMirror > 0.5) { alpha = vData.z * (1.0 - smoothstep(0.0, 3.0, -vEng.y)); col *= alpha; }
+  gl_FragColor = vec4(col, alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- phase gates (glass, instanced)
+export const GATE_FRAG = /* glsl */ `
+uniform vec3 uFog; uniform float uFar; uniform float uTime;
+varying vec3 vLocal; varying vec3 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec3 vData; varying vec3 vNormalE; varying vec3 vEng;
+void main() {
+  vec3 a = abs(vLocal);
+  vec3 n = abs(vNormalE);
+  vec3 dm = (0.5 - a) * vSize;
+  float d = n.x > 0.5 ? min(dm.y, dm.z) : n.y > 0.5 ? min(dm.x, dm.z) : min(dm.x, dm.y);
+  float edge = 1.0 - smoothstep(0.04, 0.1, d);
+  float matched = vData.y;
+  vec2 uv = vec2(vLocal.x, vLocal.y);
+  float diamond = abs(abs(uv.x) * 1.6 + abs(uv.y) * 2.2 - 0.32);
+  float emblem = (1.0 - smoothstep(0.015, 0.04, diamond)) * step(0.5, -vNormalE.z);
+  float scan = 0.5 + 0.5 * sin(vLocal.y * 40.0 - uTime * 6.0);
+  vec3 col = vFill * (0.35 + 0.25 * scan) + vEdge * edge * (2.2 + matched * 1.5) + mix(vEdge, vec3(1.0), 0.6) * emblem * (1.4 + matched);
+  float alpha = clamp(0.28 + edge * 0.7 + emblem * 0.6, 0.0, 1.0);
+  float fog = smoothstep(uFar * 0.5, uFar, vEng.z);
+  gl_FragColor = vec4(col * (1.0 - fog), alpha * (1.0 - fog));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- floor decals: chasms + boost pads
+export const DECAL_VERT = /* glsl */ `
+attribute vec3 iPos; attribute vec3 iSize; attribute vec3 iColor; attribute float iKind;
+varying vec2 vUv; varying vec3 vColor; varying float vKind; varying vec3 vEng; varying vec2 vSizeXZ;
+void main() {
+  vUv = uv; vColor = iColor; vKind = iKind; vSizeXZ = iSize.xz;
+  vec3 p = vec3(position.x * iSize.x, 0.0, position.y * iSize.z) + iPos;
+  vEng = p;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p.x, p.y, -p.z, 1.0);
+}`;
+
+export const DECAL_FRAG = /* glsl */ `
+uniform vec3 uFog; uniform float uFar; uniform float uTime;
+varying vec2 vUv; varying vec3 vColor; varying float vKind; varying vec3 vEng; varying vec2 vSizeXZ;
+void main() {
+  vec2 c = vUv - 0.5;
+  vec2 m = (0.5 - abs(c)) * vSizeXZ; // metres to the edge
+  float edgeD = min(m.x, m.y);
+  vec3 col; float alpha;
+  if (vKind < 0.5) {
+    // chasm: a deep void with hot lips and jump chevrons on the near lip
+    float depth = smoothstep(0.0, 1.2, edgeD);
+    col = mix(vec3(0.05, 0.0, 0.03), vec3(0.0), depth) + vColor * (1.0 - smoothstep(0.03, 0.14, edgeD)) * 3.0;
+    float nearLip = 1.0 - smoothstep(0.0, 0.9, (vUv.y) * vSizeXZ.y);
+    float chev = 1.0 - smoothstep(0.05, 0.1, abs(fract(vEng.x * 1.2) - 0.5 + (vUv.y * vSizeXZ.y - 0.45) * 0.8));
+    col += vec3(1.0, 0.85, 0.3) * chev * nearLip * step(0.1, edgeD) * 1.6;
+    alpha = 1.0;
+  } else {
+    // boost pad: chevrons streaming forward
+    float t = fract(vUv.y * vSizeXZ.y * 0.45 - uTime * 2.2);
+    float chev = 1.0 - smoothstep(0.08, 0.16, abs(t - 0.5 - abs(c.x) * 0.9));
+    col = vColor * (0.25 + chev * 2.4) + vec3(1.0) * (1.0 - smoothstep(0.02, 0.06, edgeD)) * 1.5;
+    alpha = 0.55 + chev * 0.45;
+  }
+  float fog = smoothstep(uFar * 0.5, uFar, vEng.z);
+  gl_FragColor = vec4(col * (1.0 - fog), alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- fresnel glow (craft parts, shards, shield, hand)
+export const FRESNEL_VERT = /* glsl */ `
+varying vec3 vN; varying vec3 vV; varying vec3 vWorld;
+void main() {
+  #ifdef USE_INSTANCING
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+  #else
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vN = normalize(mat3(modelMatrix) * normal);
+  #endif
+  vWorld = wp.xyz;
+  vV = normalize(cameraPosition - wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+export const FRESNEL_FRAG = /* glsl */ `
+uniform vec3 uCore; uniform vec3 uRim; uniform float uPower; uniform float uOpacity; uniform float uRimBoost; uniform float uIridescent; uniform float uTime;
+varying vec3 vN; varying vec3 vV; varying vec3 vWorld;
+void main() {
+  float f = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), uPower);
+  vec3 rim = uRim;
+  if (uIridescent > 0.5) {
+    float h = f * 2.4 + uTime * 0.25 + vWorld.y * 0.6;
+    rim = 0.55 + 0.45 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67)));
+    rim *= 1.6;
+  }
+  vec3 col = mix(uCore, rim * uRimBoost, f);
+  gl_FragColor = vec4(col, uOpacity * (0.35 + 0.65 * f));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- particles + weather (points)
+export const POINTS_VERT = /* glsl */ `
+attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+uniform float uScale;
+varying vec3 vColor; varying float vAlpha;
+void main() {
+  vColor = aColor; vAlpha = aAlpha;
+  vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
+  gl_PointSize = clamp(aSize * uScale / max(0.5, -mv.z), 1.0, 96.0);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+export const POINTS_FRAG = /* glsl */ `
+varying vec3 vColor; varying float vAlpha;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float r = length(c);
+  float a = smoothstep(0.5, 0.0, r) * vAlpha;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(vColor * a * 2.2, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+export const WEATHER_VERT = /* glsl */ `
+attribute vec4 aSeed;
+uniform float uTime; uniform float uKind; uniform float uScale; uniform float uSpeed; uniform vec3 uCam;
+varying float vAlpha; varying float vKind;
+void main() {
+  // box around the camera: x ±20, y 0..16, z (engine) 0..90
+  vec3 p = aSeed.xyz;
+  float t = uTime;
+  vec3 pos;
+  if (uKind < 1.5) { pos = vec3(p.x + sin(t * 0.7 + aSeed.w * 6.0) * 0.8, mod(p.y - t * (1.4 + aSeed.w), 16.0), mod(p.z - t * uSpeed * 0.5, 90.0)); }            // snow
+  else if (uKind < 2.5) { pos = vec3(mod(p.x + t * 9.0, 40.0) - 20.0, p.y * 0.25, mod(p.z - t * uSpeed * 0.7, 90.0)); }                                       // sand
+  else if (uKind < 3.5) { pos = vec3(p.x, p.y * 0.18, mod(p.z - t * uSpeed * 1.1, 90.0)); }                                                                    // spray
+  else if (uKind < 4.5) { pos = vec3(p.x + sin(t + aSeed.w * 9.0), mod(p.y + t * (1.8 + aSeed.w * 2.0), 16.0), mod(p.z - t * uSpeed * 0.5, 90.0)); }         // embers
+  else if (uKind < 5.5) { pos = vec3(p.x + sin(t * 0.5 + aSeed.w * 7.0) * 1.5, p.y + sin(t * 0.8 + aSeed.w * 3.0), mod(p.z - t * uSpeed * 0.45, 90.0)); }   // spores
+  else if (uKind < 6.5) { pos = vec3(p.x, p.y, mod(p.z - t * uSpeed * 0.6, 90.0)); }                                                                          // sparks
+  else { pos = vec3(p.x * 1.4, p.y * 1.2, mod(p.z - t * uSpeed * 2.4, 90.0)); }                                                                               // warp
+  pos.x += uCam.x;
+  vAlpha = smoothstep(90.0, 60.0, pos.z) * smoothstep(0.0, 6.0, pos.z);
+  vKind = uKind;
+  vec4 mv = viewMatrix * vec4(pos.x, pos.y, -pos.z, 1.0);
+  float size = uKind > 6.5 ? 2.4 : uKind < 1.5 ? 1.6 : 1.1;
+  gl_PointSize = clamp(size * uScale / max(0.5, -mv.z), 1.0, 40.0);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+export const WEATHER_FRAG = /* glsl */ `
+uniform vec3 uColor; uniform float uOpacity;
+varying float vAlpha; varying float vKind;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float a = smoothstep(0.5, 0.05, length(c)) * vAlpha * uOpacity;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(uColor * a * 1.6, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- trail ribbon
+export const TRAIL_VERT = /* glsl */ `
+attribute float aT; attribute float aSide; attribute vec3 aColor;
+varying float vT; varying float vSide; varying vec3 vColor; varying float vZ;
+void main() {
+  vT = aT; vSide = aSide; vColor = aColor; vZ = -position.z;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+}`;
+
+export const TRAIL_FRAG = /* glsl */ `
+uniform float uStyle; uniform float uTime;
+varying float vT; varying float vSide; varying vec3 vColor; varying float vZ;
+void main() {
+  float core = 1.0 - abs(vSide);
+  // Short wake that dies out ~3 m behind the craft, never a bar down the screen.
+  float a = pow(vT, 2.2) * smoothstep(0.0, 0.6, core) * smoothstep(-3.0, -0.3, vZ);
+  if (uStyle > 0.5 && uStyle < 1.5) a *= step(0.45, fract(vT * 9.0 - uTime * 3.0)); // pulse dashes
+  if (a < 0.005) discard;
+  gl_FragColor = vec4(vColor * a * 1.5, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// ---------------------------------------------------------------- post-processing (full-screen)
+export const FULLSCREEN_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+export const BRIGHT_FRAG = /* glsl */ `
+uniform sampler2D tInput; uniform vec2 uTexel; uniform float uThreshold;
+varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(tInput, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tInput, vUv + uTexel * vec2(1.0, -1.0)).rgb
+         + texture2D(tInput, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tInput, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+  c *= 0.25;
+  float l = max(c.r, max(c.g, c.b));
+  float soft = clamp(l - uThreshold + 0.25, 0.0, 0.5);
+  soft = soft * soft / 1.0;
+  float w = max(soft, l - uThreshold) / max(l, 1e-4);
+  gl_FragColor = vec4(min(c * w, vec3(12.0)), 1.0);
+}`;
+
+export const DOWN_FRAG = /* glsl */ `
+uniform sampler2D tInput; uniform vec2 uTexel;
+varying vec2 vUv;
+void main() {
+  vec3 s = texture2D(tInput, vUv).rgb * 4.0;
+  s += texture2D(tInput, vUv - uTexel).rgb;
+  s += texture2D(tInput, vUv + uTexel).rgb;
+  s += texture2D(tInput, vUv + vec2(uTexel.x, -uTexel.y)).rgb;
+  s += texture2D(tInput, vUv - vec2(uTexel.x, -uTexel.y)).rgb;
+  gl_FragColor = vec4(s / 8.0, 1.0);
+}`;
+
+export const UP_FRAG = /* glsl */ `
+uniform sampler2D tInput; uniform sampler2D tAdd; uniform vec2 uTexel; uniform float uAddWeight;
+varying vec2 vUv;
+void main() {
+  vec2 h = uTexel * 0.5;
+  vec3 s = texture2D(tInput, vUv + vec2(-h.x * 2.0, 0.0)).rgb;
+  s += texture2D(tInput, vUv + vec2(-h.x, h.y)).rgb * 2.0;
+  s += texture2D(tInput, vUv + vec2(0.0, h.y * 2.0)).rgb;
+  s += texture2D(tInput, vUv + vec2(h.x, h.y)).rgb * 2.0;
+  s += texture2D(tInput, vUv + vec2(h.x * 2.0, 0.0)).rgb;
+  s += texture2D(tInput, vUv + vec2(h.x, -h.y)).rgb * 2.0;
+  s += texture2D(tInput, vUv + vec2(0.0, -h.y * 2.0)).rgb;
+  s += texture2D(tInput, vUv + vec2(-h.x, -h.y)).rgb * 2.0;
+  gl_FragColor = vec4(s / 12.0 + texture2D(tAdd, vUv).rgb * uAddWeight, 1.0);
+}`;
+
+export const COMPOSITE_FRAG = /* glsl */ `
+uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uBloom; uniform float uHasBloom;
+uniform float uAberration; uniform float uVignette; uniform float uSpeedLines; uniform float uTime; uniform vec2 uCenter;
+uniform vec3 uFlashColor; uniform float uFlash; uniform float uChrono; uniform float uAspect;
+varying vec2 vUv;
+${FRAG_COMMON}
+void main() {
+  vec2 dir = vUv - uCenter;
+  vec3 col;
+  if (uAberration > 0.001) {
+    vec2 off = dir * uAberration;
+    col = vec3(texture2D(tScene, vUv + off).r, texture2D(tScene, vUv).g, texture2D(tScene, vUv - off).b);
+  } else {
+    col = texture2D(tScene, vUv).rgb;
+  }
+  if (uHasBloom > 0.5) col += texture2D(tBloom, vUv).rgb * uBloom;
+  if (uSpeedLines > 0.01) {
+    vec2 d = dir * vec2(uAspect, 1.0);
+    float ang = atan(d.y, d.x);
+    float rad = length(d);
+    float lane = floor(ang * 38.0);
+    float h = hash11(lane);
+    float streak = step(0.72, h) * smoothstep(0.25, 0.75, rad) * step(0.5, fract(rad * 1.4 - uTime * (2.4 + h * 2.0) + h * 7.0));
+    col += vec3(0.75, 0.95, 1.0) * streak * uSpeedLines * 0.35;
+  }
+  col = mix(col, col * vec3(0.55, 0.85, 1.25) + vec3(0.0, 0.03, 0.08), uChrono);
+  col = mix(col, uFlashColor * 1.4, uFlash);
+  float vig = smoothstep(1.15, 0.35, length(dir * vec2(uAspect * 0.85, 1.0)));
+  col *= mix(1.0, vig, uVignette);
+  // tiny dither against banding
+  col += (hash21(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;

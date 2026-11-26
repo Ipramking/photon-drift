@@ -11,6 +11,7 @@ import {
 } from './config.js';
 import { GameEngine } from './engine.js';
 import { NeonRenderer } from './renderer.js';
+import { Renderer3D } from './render3d/Renderer3D.js';
 import { SynthAudio } from './audio.js';
 import { HapticsManager } from './haptics.js';
 import { attachInputController } from './input.js';
@@ -127,7 +128,45 @@ let activeDrawer = null; // null | 'hangar' | 'missions' | 'settings'
 let activeSubTab = 'craft';
 
 const engine = new GameEngine();
-const renderer = new NeonRenderer(el.canvas);
+const HAS_WEBGL2 = Renderer3D.isSupported();
+
+/** 3D (WebGL2) renderer unless the player picked LITE or the device can't do WebGL2. */
+function wantsRenderer3D(qualityId) {
+  const q = QUALITY_PRESETS[qualityId] || QUALITY_PRESETS.auto;
+  return HAS_WEBGL2 && q.renderer !== '2d';
+}
+
+function createRenderer(qualityId) {
+  if (wantsRenderer3D(qualityId)) {
+    try {
+      return new Renderer3D(el.canvas);
+    } catch (err) {
+      console.warn('[photon-drift] WebGL renderer failed, using Lite', err);
+      swapCanvas();
+    }
+  }
+  return new NeonRenderer(el.canvas);
+}
+
+/** A canvas keeps its first context type, so switching 2D <-> 3D needs a fresh one. */
+function swapCanvas() {
+  const fresh = el.canvas.cloneNode(false);
+  el.canvas.replaceWith(fresh);
+  el.canvas = fresh;
+}
+
+let renderer = createRenderer(save.quality);
+
+function ensureRendererFor(qualityId) {
+  const want3d = wantsRenderer3D(qualityId);
+  const is3d = renderer.kind === '3d';
+  if (want3d === is3d) return;
+  if (renderer.dispose) renderer.dispose();
+  swapCanvas();
+  renderer = createRenderer(qualityId);
+  renderer.resize(window.innerWidth, window.innerHeight);
+  forceRender = true;
+}
 const audio = new SynthAudio({
   muted: save.muted,
   musicEnabled: save.musicEnabled,
@@ -175,7 +214,8 @@ function updateDebugOverlay(now, frameDt, steps, snap) {
 }
 
 function applyAllPreferences() {
-  const q = QUALITY_PRESETS[save.quality] || QUALITY_PRESETS.ultra;
+  const q = QUALITY_PRESETS[save.quality] || QUALITY_PRESETS.auto;
+  ensureRendererFor(q.id);
   renderer.setQuality(q.id);
   renderer.setReducedMotion(save.reducedMotion);
   engine.setMaxParticles(q.maxParticles);
@@ -204,7 +244,7 @@ function applyAllPreferences() {
 function syncHomeUI() {
   const craft = CRAFTS[save.selectedCraft] || CRAFTS.core;
   const pal = PHASE_PALETTES[save.selectedPalette] || PHASE_PALETTES.cyber;
-  const q = QUALITY_PRESETS[save.quality] || QUALITY_PRESETS.ultra;
+  const q = QUALITY_PRESETS[save.quality] || QUALITY_PRESETS.auto;
 
   el.homeShards.textContent = formatInt(save.shardsWallet);
   el.drawerShards.textContent = formatInt(save.shardsWallet);
@@ -479,11 +519,15 @@ function renderSettingsPanel() {
   const rows = [
     {
       title: 'GRAPHICS QUALITY',
-      desc: 'Ultra HD enables mirror floor reflections, 3D mountains & arches',
+      desc: HAS_WEBGL2
+        ? 'AUTO keeps the game smooth by adjusting resolution. LITE 2D is the old flat renderer.'
+        : 'This device has no WebGL2, so the LITE 2D renderer is used.',
       options: [
-        { id: 'ultra', label: 'ULTRA HD' },
+        { id: 'auto', label: 'AUTO' },
+        { id: 'ultra', label: 'ULTRA' },
         { id: 'high', label: 'HIGH' },
         { id: 'eco', label: 'BATTERY' },
+        { id: 'lite', label: 'LITE 2D' },
       ],
       value: save.quality,
       onChange: (val) => {
@@ -1214,7 +1258,8 @@ function handleResize() {
 window.addEventListener('resize', handleResize);
 handleResize();
 
-attachInputController({ canvas: el.canvas, onAction: handleAction });
+// Input listens on the stage (the canvas parent) so swapping canvases keeps controls working.
+attachInputController({ canvas: el.canvas.parentElement || el.canvas, onAction: handleAction });
 
 bankPendingRunFromLastSession();
 applyAllPreferences();
@@ -1229,6 +1274,8 @@ window.__PHOTON_STATE__ = () => ({
   shardsWallet: save.shardsWallet,
   bestDistance: save.bestDistance,
   totalRuns: save.totalRuns,
+  renderer: renderer.kind === '3d' ? '3d' : '2d',
+  renderScale: renderer.renderScale || 1,
 });
 
 // --- Main loop: fixed-step simulation, interpolated rendering, throttled when idle ---

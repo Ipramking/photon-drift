@@ -78,6 +78,7 @@ async function verify() {
     assert.equal(banked, true);
     snap = await page.evaluate(() => window.__PHOTON_STATE__());
     assert.equal(snap.state, 'title');
+    assert.equal(snap.renderer, '3d', 'desktop should use the WebGL renderer');
     assert.ok(snap.bestDistance > 0, 'quitting from pause should bank the run');
 
     // ENDLESS: three hull cells.
@@ -92,6 +93,19 @@ async function verify() {
     await page.keyboard.press('ShiftLeft');
     await page.waitForTimeout(350);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-endless-gameplay.png') });
+
+    // WebGL context loss + restore must not break the game (README Lane B8).
+    await page.evaluate(() => {
+      const gl = document.querySelector('#game-canvas').getContext('webgl2');
+      const ext = gl && gl.getExtension('WEBGL_lose_context');
+      if (!ext) return;
+      ext.loseContext();
+      setTimeout(() => ext.restoreContext(), 400);
+    });
+    await page.waitForTimeout(1500);
+    snap = await page.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(snap.renderer, '3d');
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-after-context-restore.png') });
 
     // Pause -> Resume countdown
     await page.keyboard.press('Escape');
@@ -131,6 +145,25 @@ async function verify() {
     await mPage.waitForTimeout(160);
     await mPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-desert-home.png') });
 
+    // LITE 2D fallback and back to AUTO 3D.
+    await mPage.tap('#btn-open-settings');
+    await mPage.waitForTimeout(140);
+    await mPage.tap('[data-setting-option="GRAPHICS QUALITY:lite"]');
+    await mPage.waitForTimeout(250);
+    let ms = await mPage.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(ms.renderer, '2d', 'LITE 2D should switch to the Canvas renderer');
+    await mPage.tap('#btn-close-drawer');
+    await mPage.waitForTimeout(300);
+    await mPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-lite-home.png') });
+    await mPage.tap('#btn-open-settings');
+    await mPage.waitForTimeout(140);
+    await mPage.tap('[data-setting-option="GRAPHICS QUALITY:auto"]');
+    await mPage.waitForTimeout(250);
+    ms = await mPage.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(ms.renderer, '3d', 'AUTO should switch back to WebGL');
+    await mPage.tap('#btn-close-drawer');
+    await mPage.waitForTimeout(140);
+
     // Enable Mobile Arcade Buttons and launch Endless mode (3 HP, 8/10 Lethal)
     await mPage.tap('#btn-open-settings');
     await mPage.waitForTimeout(140);
@@ -151,8 +184,14 @@ async function verify() {
     for (const [minute, actId] of [[4.2, 'phase'], [20.5, 'hands'], [36, 'chaos']]) {
       await mPage.goto(`${baseUrl}/?debug=1&start=${minute}`, { waitUntil: 'networkidle' });
       await mPage.waitForTimeout(250);
+      await mPage.tap('[data-mode="zen"]'); // no damage, so the run survives long enough to look at
       await mPage.tap('#btn-start');
       await mPage.waitForTimeout(2600);
+      if (actId === 'hands') {
+        // wait for the Architect's Hand to actually be on screen
+        await mPage.waitForFunction(() => window.__PHOTON_STATE__().phantomHandCount > 0, null, { timeout: 30000 }).catch(() => {});
+        await mPage.waitForTimeout(900);
+      }
       const s = await mPage.evaluate(() => window.__PHOTON_STATE__());
       assert.equal(s.actId, actId, `start=${minute} should land in act ${actId}`);
       assert.ok(await mPage.locator('.debug-overlay').isVisible(), 'debug overlay visible');

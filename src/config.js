@@ -517,39 +517,41 @@ export const POWERUP_SPECS = {
   repair: { id: 'repair', label: 'NANO REPAIR', color: '#ff4d8d' },
 };
 
+// Graphics tiers. 3D fields drive Renderer 2.0 (WebGL); maxDpr/reflections/mountains/
+// arches/weather drive the Lite Canvas renderer (fallback when WebGL2 is missing).
 export const QUALITY_PRESETS = {
+  auto: {
+    id: 'auto', name: 'AUTO', renderer: '3d',
+    dprCap: 2.0, scale: 0.85, scaleMin: 0.5, scaleMax: 1.0, dynamic: true,
+    bloom: true, bloomLevels: 4, msaa: 0, mirror: true, weatherCount: 420,
+    maxDpr: 1.25, reflections: true, mountains: true, arches: true, weather: true, shadowGlow: false,
+    maxParticles: 160,
+  },
   ultra: {
-    id: 'ultra',
-    name: 'ULTRA HD',
-    maxDpr: 1.5,
-    reflections: true,
-    mountains: true,
-    arches: true,
-    weather: true,
-    shadowGlow: false,
-    maxParticles: 96,
+    id: 'ultra', name: 'ULTRA HD', renderer: '3d',
+    dprCap: 2.0, scale: 1.0, dynamic: false,
+    bloom: true, bloomLevels: 5, msaa: 4, mirror: true, weatherCount: 720,
+    maxDpr: 1.5, reflections: true, mountains: true, arches: true, weather: true, shadowGlow: false,
+    maxParticles: 220,
   },
   high: {
-    id: 'high',
-    name: 'HIGH',
-    maxDpr: 1.25,
-    reflections: true,
-    mountains: true,
-    arches: true,
-    weather: true,
-    shadowGlow: false,
-    maxParticles: 64,
+    id: 'high', name: 'HIGH', renderer: '3d',
+    dprCap: 1.75, scale: 0.85, dynamic: false,
+    bloom: true, bloomLevels: 4, msaa: 0, mirror: true, weatherCount: 420,
+    maxDpr: 1.25, reflections: true, mountains: true, arches: true, weather: true, shadowGlow: false,
+    maxParticles: 140,
   },
   eco: {
-    id: 'eco',
-    name: 'BATTERY',
-    maxDpr: 1.0,
-    reflections: false,
-    mountains: false,
-    arches: false,
-    weather: false,
-    shadowGlow: false,
-    maxParticles: 36,
+    id: 'eco', name: 'BATTERY', renderer: '3d',
+    dprCap: 1.5, scale: 0.7, dynamic: false,
+    bloom: false, bloomLevels: 0, msaa: 0, mirror: false, weatherCount: 0,
+    maxDpr: 1.0, reflections: false, mountains: false, arches: false, weather: false, shadowGlow: false,
+    maxParticles: 60,
+  },
+  lite: {
+    id: 'lite', name: 'LITE 2D', renderer: '2d',
+    maxDpr: 1.0, reflections: false, mountains: true, arches: true, weather: false, shadowGlow: false,
+    maxParticles: 48,
   },
 };
 

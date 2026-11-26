@@ -1,20 +1,23 @@
 {
   "name": "photon-drift",
-  "version": "2.0.0-m1",
+  "version": "2.0.0-m2",
   "description": "Neon endless runner with dual-polarity phase shattering, procedural synthwave audio, and 3D-perspective Canvas graphics.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "node server.mjs",
+    "start": "vite build && node server.mjs",
     "test": "node --test tests/engine.test.mjs",
-    "test:browser": "node tests/verify-browser.mjs",
-    "bench": "node tests/bench-mobile.mjs",
+    "test:browser": "vite build && node tests/verify-browser.mjs",
+    "bench": "vite build && node tests/bench-mobile.mjs",
     "apk": "npm run build && node android-app/build-apk.mjs"
   },
   "devDependencies": {
     "playwright": "1.61.1",
     "vite": "7.3.8"
+  },
+  "dependencies": {
+    "three": "0.187.0"
   }
 }

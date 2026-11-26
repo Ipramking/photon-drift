@@ -1,6 +1,6 @@
 # Photon Drift: Max-Quality Upgrade Plan
 
-Status: **GO given 2026-11-26. Building M1 "Fair & Fast".** Commits stay local (baseline `a0af378`); nothing is pushed.
+Status: **M1 "Fair & Fast" and M2 "New Look" done (APK v2.0.0-m2).** Next: M3 "Runners" (needs the Mixamo downloads). Commits stay local (baseline `a0af378`); nothing is pushed.
 
 Owner decisions:
 - WebGL **yes** · HP design **delegated** (GAME-DESIGN §1) · models **built in code**, except humans: **Mixamo** · Play Store **not yet** · Daily leaderboard **yes, on Cloudflare** · story and names **approved**.

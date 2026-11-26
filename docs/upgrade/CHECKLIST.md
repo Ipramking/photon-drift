@@ -40,14 +40,14 @@ The milestone column shows when each part is due (see README → Milestones).
 ## Lane B · Renderer 2.0 (WebGL / Three.js)
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| B1 Scene, camera, interpolation, Lite fallback | M2 | [ ] | [ ] | [ ] | playable end to end; Lite still works |
-| B2 Shader road + sky + 300 m draw distance | M2 | [ ] | [ ] | [ ] | crisp at native resolution; about 2 s of look-ahead at top speed |
-| B3 Obstacle meshes (G3 shapes) + gate shatter | M2 | [ ] | [ ] | [ ] | instanced; readable at 500 km/h |
-| B4 Sector environments ×16 + weather + gates | M5 | [ ] | [ ] | [ ] | owner OKs the screenshots |
+| B1 Scene, camera, interpolation, Lite fallback | M2 | [x] | [x] | [ ] | playable end to end; Lite still works | *(Claude, 2026-11-26)*
+| B2 Shader road + sky + 300 m draw distance | M2 | [x] | [x] | [ ] | crisp at native resolution; about 2 s of look-ahead at top speed | *(Claude, 2026-11-26)*
+| B3 Obstacle meshes (G3 shapes) + gate shatter | M2 | [x] | [~] | [ ] | instanced; readable at 500 km/h | *(instanced shapes done; gates burst into particles, solid shard pieces come in M5)*
+| B4 Sector environments ×16 + weather + gates | M5 | [x] | [~] | [ ] | owner OKs the screenshots | *(8 existing sectors in 3D with terrain + weather; 8 new ones in M5)*
 | B5 Hands + Vertigo road and camera deformation | M5 | [ ] | [ ] | [ ] | rolls and inversions keep the HUD steady |
-| B6 Particles, trails, Drift Boards | M3 | [ ] | [ ] | [ ] | no opaque trail bar in portrait |
-| B7 Post FX tiers (bloom etc.) | M2 | [ ] | [ ] | [ ] | half-res bloom fits a mid-range phone's budget |
-| B8 AUTO quality + dynamic resolution + context loss | M2 | [ ] | [ ] | [ ] | holds 60 mid / 30+ low; recovers from a forced context loss |
+| B6 Particles, trails, Drift Boards | M3 | [x] | [~] | [ ] | no opaque trail bar in portrait | *(GPU particles, rings and trail wake done; Drift Boards in M3)*
+| B7 Post FX tiers (bloom etc.) | M2 | [x] | [x] | [ ] | half-res bloom fits a mid-range phone's budget | *(Claude, 2026-11-26)*
+| B8 AUTO quality + dynamic resolution + context loss | M2 | [x] | [x] | [ ] | holds 60 mid / 30+ low; recovers from a forced context loss | *(context-loss test passes; real-phone tuning in C2.1)*
 
 ## Lane H · Human characters
 | Part | M | Start | Done | Audited | Gate |

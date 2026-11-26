@@ -3,7 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
+// Serves the production build (npm run build). The source imports npm packages
+// (three), so it must go through Vite: use `npm run dev` while developing.
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 const PORT = Number.parseInt(process.env.PORT ?? '4173', 10);
 const HOST = process.env.HOST ?? '127.0.0.1';
 

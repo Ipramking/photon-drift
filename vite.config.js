@@ -10,6 +10,8 @@ export default defineConfig({
     target: 'es2020',
     assetsInlineLimit: 0,
     sourcemap: false,
+    // One offline bundle for the APK; three.js makes it ~0.8 MB (≈0.2 MB gzipped).
+    chunkSizeWarningLimit: 1000,
   },
   server: { host: '127.0.0.1', port: 5173 },
   preview: { host: '127.0.0.1', port: 4173 },

@@ -52,7 +52,8 @@ export function createDefaultSave() {
     soundtrack: 'neonRush',
     hapticsEnabled: true,
     reducedMotion: false,
-    quality: 'high',
+    quality: 'auto',
+    qualityVersion: 2,
     controlScheme: 'swipe',
   };
 }
@@ -121,7 +122,9 @@ export function loadSave() {
       soundtrack: ['neonRush', 'solarEuphoria', 'hyperdrift'].includes(p.soundtrack) ? p.soundtrack : 'neonRush',
       hapticsEnabled: p.hapticsEnabled !== undefined ? Boolean(p.hapticsEnabled) : true,
       reducedMotion: Boolean(p.reducedMotion),
-      quality: QUALITY_PRESETS[p.quality] ? p.quality : 'high',
+      // 2.0 moved to the WebGL renderer: older saves start on AUTO once.
+      quality: p.qualityVersion === 2 && QUALITY_PRESETS[p.quality] ? p.quality : 'auto',
+      qualityVersion: 2,
       controlScheme: p.controlScheme === 'buttons' ? 'buttons' : 'swipe',
     };
   } catch {

@@ -1408,3 +1408,28 @@ body {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* --- 2.0: score popups for the WebGL renderer (positioned per frame by Renderer3D) --- */
+.popup3d-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.popup3d {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font: 800 15px/1 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-shadow: 0 0 10px currentColor, 1px 1px 0 #060312;
+  will-change: transform, opacity;
+}
+
+#game-canvas {
+  position: relative;
+  z-index: 0;
+}

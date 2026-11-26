@@ -8,9 +8,11 @@
 |---|---|---|---|---|---|---|
 | 1.0 baseline | 2026-11-26 | 28.8 ms | 34.7 | 66.7 ms | 133.4 ms | +0.64 MB |
 | 2.0-M1 "Fair & Fast" | 2026-11-26 | 20.2 ms | 49.4 | 33.7 ms | 83.4 ms | +0.59 MB |
+| 2.0-M2 "New Look" (WebGL, AUTO, 0.95 MP: ~2x the pixels) | 2026-11-26 | 17.3 ms | 57.9 | 16.9 ms | 66.7 ms | +1.04 MB |
 
 ## Real phones (fill in per milestone, with `?debug=1` overlay or Chrome remote debugging)
 
 | Build | Phone | Quality | Avg fps | p95 | Worst | Notes |
 |---|---|---|---|---|---|---|
 | 2.0-M1 | — | — | — | — | — | waiting on the owner's phone test |
+| 2.0-M2 | — | AUTO | — | — | — | waiting on the owner's phone test |

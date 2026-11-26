@@ -463,6 +463,21 @@ export const GAME_MODES = {
     allowRepair: true,
     maxHealth: 3,
   },
+  // First-launch tutorial: hidden from the mode picker, no damage, fixed 150 km/h.
+  tutorial: {
+    id: 'tutorial',
+    name: 'TUTORIAL',
+    badge: 'LEARN',
+    desc: 'Learn the moves',
+    hidden: true,
+    startSpeedBonus: 0,
+    fixedSpeed: true,
+    scoreMult: 0.5,
+    shardMult: 0,
+    noCrash: true,
+    allowRepair: false,
+    maxHealth: 3,
+  },
   daily: {
     id: 'daily',
     name: 'DAILY',

@@ -16,7 +16,7 @@ import {
   nominalSpeedAtDistance,
 } from './config.js';
 import { createRng } from './rng.js';
-import { generateWave, resetPatternIds } from './patterns.js';
+import { TUTORIAL_STEPS, buildTutorialWave, generateWave, resetPatternIds } from './patterns.js';
 import { STORY_CHAPTERS, getNextTriggeredChapter } from './story.js';
 
 const TRAIL_LENGTH = 48;
@@ -189,6 +189,7 @@ export class GameEngine {
       hullHits: 0,
       repairs: 0,
       handEventsSeen: 0,
+      bestCleanSeconds: 0,
       biomesVisited: 1,
       peakSpeedKmh: Math.round(this.speed * PHYSICS.speedToKmh),
       runSeconds: 0,
@@ -219,6 +220,12 @@ export class GameEngine {
     this.lastTickDz = 0;
     this.renderZShift = 0;
     this.debugRun = false;
+    this.cleanSeconds = 0;
+    // Tutorial state (mode 'tutorial')
+    this.tutorialPrompt = null;
+    this.tutorialStepIndex = -1;
+    this.tutorialComplete = false;
+    this.tutorialScriptDone = false;
   }
 
   /**
@@ -522,14 +529,15 @@ export class GameEngine {
     }
 
     this.stats.runSeconds += dt;
+    this.cleanSeconds += dt;
+    if (this.cleanSeconds > this.stats.bestCleanSeconds) this.stats.bestCleanSeconds = this.cleanSeconds;
     const modeSpec = this.getModeSpec();
     const craft = this.getCraftSpec();
 
     // Speed follows the nominal curve (fast to 300 km/h, then a slow climb to 500).
-    const targetBaseSpeed = Math.max(
-      PHYSICS.baseSpeed - 6,
-      nominalSpeedAtDistance(this.distance) + modeSpec.startSpeedBonus
-    );
+    const targetBaseSpeed = modeSpec.fixedSpeed
+      ? PHYSICS.baseSpeed
+      : Math.max(PHYSICS.baseSpeed - 6, nominalSpeedAtDistance(this.distance) + modeSpec.startSpeedBonus);
     const surgeBonus = p.hyperSurgeTimer > 0 ? PHYSICS.hyperSurgeSpeedBonus : 0;
     const padBonus = p.boostTimer > 0 ? PHYSICS.boostPadSpeedBonus : 0;
     const targetSpeed = targetBaseSpeed + surgeBonus + padBonus;
@@ -666,6 +674,30 @@ export class GameEngine {
     this._updateObstacles(dt, dz);
     this._updatePhantomHands(dt, dz);
     this._stepParticlesAndPopups(dt);
+    if (modeSpec.id === 'tutorial') this._updateTutorial();
+  }
+
+  /** Shows the prompt for the next scripted wave and ends the tutorial after the last one. */
+  _updateTutorial() {
+    let nearest = null;
+    for (const o of this.obstacles) {
+      if (typeof o.tutorialStep !== 'number' || o.z < -1.5 || o.z > 95) continue;
+      if (!nearest || o.z < nearest.z) nearest = o;
+    }
+    if (nearest) {
+      if (nearest.tutorialStep !== this.tutorialStepIndex) {
+        this.tutorialStepIndex = nearest.tutorialStep;
+        this.tutorialPrompt = TUTORIAL_STEPS[nearest.tutorialStep];
+        this._emit('tutorialStep', { step: nearest.tutorialStep });
+      }
+    } else if (this.tutorialScriptDone && !this.tutorialComplete) {
+      const anyLeft = this.obstacles.some((o) => typeof o.tutorialStep === 'number');
+      if (!anyLeft) {
+        this.tutorialComplete = true;
+        this.tutorialPrompt = null;
+        this._emit('tutorialComplete');
+      }
+    }
   }
 
   _pushTrail(x, y, phase, dz) {
@@ -721,7 +753,22 @@ export class GameEngine {
     while (this.nextWaveAbs - this.distance < this.viewZ) {
       const absZ = this.nextWaveAbs;
       const baseZ = absZ - this.distance;
-      const speed = Math.max(PHYSICS.baseSpeed - 6, nominalSpeedAtDistance(absZ) + modeSpec.startSpeedBonus);
+      const speed = modeSpec.fixedSpeed
+        ? PHYSICS.baseSpeed
+        : Math.max(PHYSICS.baseSpeed - 6, nominalSpeedAtDistance(absZ) + modeSpec.startSpeedBonus);
+      if (modeSpec.id === 'tutorial') {
+        const tWave = buildTutorialWave(this.waveIndex, baseZ, speed);
+        if (!tWave) {
+          this.tutorialScriptDone = true;
+          this.nextWaveAbs = Infinity;
+          break;
+        }
+        for (const o of tWave.obstacles) this.obstacles.push(o);
+        for (const c of tWave.collectibles) this.collectibles.push(c);
+        this.nextWaveAbs += tWave.length;
+        this.waveIndex++;
+        continue;
+      }
       const wave = generateWave({
         rng: this.rng,
         baseZ,
@@ -1068,6 +1115,7 @@ export class GameEngine {
 
     // 4. Grace invulnerability.
     if (p.invulnTimer > 0) return;
+    this.cleanSeconds = 0;
 
     // 5. Aegis Shield absorbs the hit (and bounces you out of a chasm).
     if (p.shield) {
@@ -1361,6 +1409,8 @@ export class GameEngine {
     s.obstacleCount = this.obstacles.length;
     s.phantomHandCount = this.phantomHands.length;
     s.stats = this.stats;
+    s.tutorialPrompt = this.tutorialPrompt;
+    s.tutorialComplete = this.tutorialComplete;
     return s;
   }
 }

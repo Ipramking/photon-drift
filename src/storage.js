@@ -10,6 +10,15 @@ import {
 } from './config.js';
 import { createInitialMissions, applyRunToMissions } from './missions.js';
 import { STORY_IDS } from './story.js';
+import { ACHIEVEMENTS, applyProgression } from './progression.js';
+
+function osPrefersReducedMotion() {
+  try {
+    return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
 
 const STORAGE_KEY = 'photon_drift_save_v3';
 const LEGACY_KEYS = ['photon_drift_save_v2', 'photon_drift_save_v1'];
@@ -51,10 +60,21 @@ export function createDefaultSave() {
     sfxEnabled: true,
     soundtrack: 'neonRush',
     hapticsEnabled: true,
-    reducedMotion: false,
+    reducedMotion: osPrefersReducedMotion(),
     quality: 'auto',
     qualityVersion: 2,
     controlScheme: 'swipe',
+    controlLayout: 'standard', // 'standard' | 'left' | 'one'
+    vertigoFx: 'full', // 'full' | 'reduced' | 'off' (milestone M5)
+
+    // Progression (M4)
+    nickname: 'DRIFTER',
+    xp: 0,
+    level: 1,
+    lifetimeShards: 0,
+    streak: { count: 0, lastDay: null },
+    achievements: {},
+    flags: { warningSeen: false, introSeen: false, tutorialDone: false },
   };
 }
 
@@ -126,6 +146,27 @@ export function loadSave() {
       quality: p.qualityVersion === 2 && QUALITY_PRESETS[p.quality] ? p.quality : 'auto',
       qualityVersion: 2,
       controlScheme: p.controlScheme === 'buttons' ? 'buttons' : 'swipe',
+      controlLayout: ['standard', 'left', 'one'].includes(p.controlLayout) ? p.controlLayout : 'standard',
+      vertigoFx: ['full', 'reduced', 'off'].includes(p.vertigoFx) ? p.vertigoFx : 'full',
+      reducedMotion: p.reducedMotion !== undefined ? Boolean(p.reducedMotion) : def.reducedMotion,
+
+      nickname: typeof p.nickname === 'string' && p.nickname.trim() ? p.nickname.trim().slice(0, 16).toUpperCase() : 'DRIFTER',
+      xp: Number.isFinite(p.xp) ? Math.max(0, Math.floor(p.xp)) : 0,
+      level: Number.isFinite(p.level) ? Math.max(1, Math.floor(p.level)) : 1,
+      lifetimeShards: Number.isFinite(p.lifetimeShards) ? Math.max(0, Math.floor(p.lifetimeShards)) : 0,
+      streak: {
+        count: Number.isFinite(p.streak?.count) ? Math.max(0, Math.floor(p.streak.count)) : 0,
+        lastDay: typeof p.streak?.lastDay === 'string' ? p.streak.lastDay : null,
+      },
+      achievements: p.achievements && typeof p.achievements === 'object'
+        ? Object.fromEntries(Object.entries(p.achievements).filter(([id]) => ACHIEVEMENTS.some((a) => a.id === id)))
+        : {},
+      flags: {
+        // Players who already played 1.x skip the first-launch intro and tutorial.
+        warningSeen: Boolean(p.flags?.warningSeen),
+        introSeen: Boolean(p.flags?.introSeen) || (Number(p.totalRuns) > 0 && !p.flags),
+        tutorialDone: Boolean(p.flags?.tutorialDone) || (Number(p.totalRuns) > 0 && !p.flags),
+      },
     };
   } catch {
     return def;
@@ -193,6 +234,24 @@ export function purchaseUpgrade(save, upgradeId) {
 }
 
 export function recordRunResult(save, snap) {
+  if (snap.mode === 'tutorial') {
+    // The tutorial teaches; it doesn't bank shards, missions or records.
+    const next = { ...save, flags: { ...(save.flags || {}), tutorialDone: true } };
+    persistSave(next);
+    return {
+      save: next,
+      isNewBest: false,
+      runShards: 0,
+      missionBonusShards: 0,
+      totalShardsEarned: 0,
+      completedMissions: [],
+      xpGained: 0,
+      levelUps: [],
+      newAchievements: [],
+      streakBonus: 0,
+      bonusShards: 0,
+    };
+  }
   const modeSpec = GAME_MODES[snap.mode] || GAME_MODES.endless;
   const runScore = Math.floor(snap.score);
   const runDistance = Math.floor(snap.distance);
@@ -238,14 +297,25 @@ export function recordRunResult(save, snap) {
     missions: missionEval.missions,
     completedMissionIds: missionEval.completedHistory,
   };
-  persistSave(updated);
+
+  // Levels, streak and achievements (M4).
+  const prog = applyProgression(updated, { ...snap, distance: runDistance, score: runScore }, today, totalShardsEarned);
+  const finalSave = { ...prog.save, shardsWallet: prog.save.shardsWallet + prog.bonusShards };
+  persistSave(finalSave);
 
   return {
-    save: updated,
+    save: finalSave,
     isNewBest,
     runShards,
     missionBonusShards: missionEval.bonusShards,
-    totalShardsEarned,
+    totalShardsEarned: totalShardsEarned + prog.bonusShards,
     completedMissions: missionEval.completedNow,
+    xpGained: prog.xpGained,
+    levelBefore: prog.levelBefore,
+    levelAfter: prog.levelAfter,
+    levelUps: prog.levelUps,
+    newAchievements: prog.newAchievements,
+    streakBonus: prog.streakBonus,
+    bonusShards: prog.bonusShards,
   };
 }

@@ -476,6 +476,69 @@ function applyModifier(rng, built, ctx, absZ, speed, chaos) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// First-launch tutorial (GAME-DESIGN §11): seven scripted waves, each teaching one move.
+// ---------------------------------------------------------------------------
+export const TUTORIAL_STEPS = [
+  { touch: 'SWIPE LEFT OR RIGHT TO DODGE', buttons: 'TAP ← OR → TO DODGE', keys: 'PRESS ← OR → TO DODGE' },
+  { touch: 'DODGE AGAIN — FIND THE GAP', buttons: 'DODGE AGAIN — FIND THE GAP', keys: 'DODGE AGAIN — FIND THE GAP' },
+  { touch: 'YELLOW ▲ MEANS JUMP — SWIPE UP', buttons: 'YELLOW ▲ MEANS JUMP — TAP ↑', keys: 'YELLOW ▲ MEANS JUMP — PRESS ↑ OR SPACE' },
+  { touch: 'BLUE ▼ MEANS SLIDE — SWIPE DOWN', buttons: 'BLUE ▼ MEANS SLIDE — TAP ↓', keys: 'BLUE ▼ MEANS SLIDE — PRESS ↓' },
+  { touch: 'GRAB SHARDS ◆ AND HIT GREEN BOOST PADS', buttons: 'GRAB SHARDS ◆ AND HIT GREEN BOOST PADS', keys: 'GRAB SHARDS ◆ AND HIT GREEN BOOST PADS' },
+  { touch: 'TAP ANYWHERE TO SWITCH COLOUR — MATCH THE GATE', buttons: 'TAP PHASE TO SWITCH COLOUR — MATCH THE GATE', keys: 'PRESS SHIFT TO SWITCH COLOUR — MATCH THE GATE' },
+  { touch: 'NEVER FALL INTO A CHASM — TAKE THE BRIDGE', buttons: 'NEVER FALL INTO A CHASM — TAKE THE BRIDGE', keys: 'NEVER FALL INTO A CHASM — TAKE THE BRIDGE' },
+];
+
+/** Scripted tutorial wave number index, or null when the script is over. */
+export function buildTutorialWave(index, baseZ, speed) {
+  if (index >= TUTORIAL_STEPS.length) return null;
+  const obstacles = [];
+  const collectibles = [];
+  const tag = (o) => {
+    o.tutorialStep = index;
+    return o;
+  };
+  switch (index) {
+    case 0:
+      obstacles.push(tag(makeObstacle('pillar', 0, baseZ)));
+      addShardLine(collectibles, -1, baseZ - 6, 4, 3.0);
+      break;
+    case 1:
+      obstacles.push(tag(makeObstacle('pillar', -1, baseZ)), tag(makeObstacle('pillar', 0, baseZ)));
+      addShardLine(collectibles, 1, baseZ - 6, 4, 3.0);
+      break;
+    case 2:
+      for (const l of LANES) obstacles.push(tag(makeObstacle('barrier', l, baseZ)));
+      break;
+    case 3:
+      for (const l of LANES) obstacles.push(tag(makeObstacle('beam', l, baseZ)));
+      break;
+    case 4:
+      obstacles.push(tag(makeObstacle('boostPad', 0, baseZ)));
+      addShardLine(collectibles, 0, baseZ - 14, 6, 2.6);
+      break;
+    case 5:
+      for (const l of LANES) obstacles.push(tag(makeObstacle('phaseGate', l, baseZ, { phase: PHASE.MAGENTA })));
+      break;
+    case 6:
+      obstacles.push(tag(makeObstacle('gap', -1, baseZ)), tag(makeObstacle('gap', 1, baseZ)));
+      addShardLine(collectibles, 0, baseZ - 6, 4, 3.0);
+      break;
+    default:
+      break;
+  }
+  return {
+    patternId: `tutorial${index}`,
+    obstacles,
+    collectibles,
+    phantomHand: null,
+    length: speed * 2.4,
+    exitLanes: [...LANES],
+    lastRowOffset: 0,
+    rows: [{ offset: 0, solid: [] }],
+  };
+}
+
 /**
  * Generates one wave. Everything it decides depends only on the wave's absolute
  * distance and the world RNG, never on the player's state, so Daily tracks are

@@ -378,3 +378,57 @@ test('missions pay out and rotate', () => {
   assert.ok(res.completedNow.length >= 2);
   assert.ok(res.bonusShards >= 115);
 });
+
+// ------------------------------------------------------- M4: progression + tutorial
+
+import { ACHIEVEMENTS, applyProgression, levelFromXp, nextStreak, xpForRun } from '../src/progression.js';
+
+test('levels: XP curve, level-up rewards and achievement payouts', () => {
+  assert.deepEqual(levelFromXp(0), { level: 1, into: 0, needed: 120 });
+  assert.equal(levelFromXp(120).level, 2);
+  assert.equal(levelFromXp(120 + 180).level, 3);
+  const run = { mode: 'endless', distance: 21000, score: 9000, maxCombo: 30, stats: { shards: 40, phaseBreaks: 12, closeCalls: 5, boostPads: 3, hyperTriggers: 1, repairs: 0, bestCleanSeconds: 120 } };
+  assert.ok(xpForRun(run) > 150);
+  const save = { xp: 0, streak: { count: 0, lastDay: null }, achievements: {}, lifetimeShards: 0, shardsWallet: 0 };
+  const res = applyProgression(save, run, '2026-11-26', 100);
+  const ids = res.newAchievements.map((a) => a.id);
+  for (const id of ['first_run', 'km_10', 'act_phase', 'breaks_10', 'combo_28']) assert.ok(ids.includes(id), `missing ${id}`);
+  assert.ok(!ids.includes('act_motion'), '21 km is before the 10:00 act');
+  assert.ok(res.levelUps.length >= 1);
+  assert.ok(res.bonusShards >= res.newAchievements.reduce((s, a) => s + a.reward, 0));
+  // achievements never pay twice
+  const again = applyProgression(res.save, run, '2026-11-26', 0);
+  assert.equal(again.newAchievements.length, 0);
+  assert.equal(ACHIEVEMENTS.length, 18);
+});
+
+test('daily streak: consecutive UTC days count up, a gap resets, same day pays once', () => {
+  let s = nextStreak({ count: 0, lastDay: null }, '2026-11-26');
+  assert.equal(s.streak.count, 1);
+  assert.equal(s.bonus, 20);
+  s = nextStreak(s.streak, '2026-11-26');
+  assert.equal(s.bonus, 0);
+  s = nextStreak(s.streak, '2026-11-27');
+  assert.equal(s.streak.count, 2);
+  s = nextStreak(s.streak, '2026-11-30');
+  assert.equal(s.streak.count, 1);
+});
+
+test('tutorial: seven scripted steps, no damage, fixed 150 km/h, then completes', () => {
+  const e = new GameEngine(3);
+  e.startRun({ mode: 'tutorial', seed: 3 });
+  const steps = [];
+  let done = false;
+  for (let f = 0; f < 60 * 40 && !done; f++) {
+    e.step(1 / 60);
+    for (const ev of e.consumeEvents()) {
+      if (ev.type === 'tutorialStep') steps.push(ev.step);
+      if (ev.type === 'tutorialComplete') done = true;
+    }
+  }
+  assert.deepEqual(steps, [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(done, true);
+  assert.equal(e.state, 'playing');
+  assert.equal(e.player.health, e.player.maxHealth);
+  assert.equal(e.getSnapshot().speedKmh, 150);
+});

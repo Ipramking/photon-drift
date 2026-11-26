@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#050312" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='38%25' cy='35%25'%3E%3Cstop offset='0%25' stop-color='%23ffffff'/%3E%3Cstop offset='50%25' stop-color='%2300f5ff'/%3E%3Cstop offset='100%25' stop-color='%23ff2bd6'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%23050312'/%3E%3Ccircle cx='32' cy='32' r='18' fill='url(%23g)'/%3E%3Cellipse cx='32' cy='32' rx='26' ry='9' fill='none' stroke='%2300f5ff' stroke-width='2.5' transform='rotate(-22 32 32)'/%3E%3C/svg%3E" />
+    <title>PHOTON DRIFT — HD 3D Neon Runner</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="stage" id="stage">
+      <canvas id="game-canvas" aria-label="Photon Drift 3D game canvas"></canvas>
+
+      <!-- Active Gameplay HUD -->
+      <header class="hud hidden" id="hud" aria-label="Game status">
+        <div class="hud-top">
+          <div class="hud-panel hud-score-panel">
+            <div class="hud-label">SCORE <span class="mode-tag" id="hud-mode-tag">ENDLESS</span></div>
+            <div class="hud-score" id="hud-score">0</div>
+            <div class="hud-subrow">
+              <span class="hud-best">BEST <strong id="hud-best">0</strong></span>
+              <span class="combo-badge hidden" id="hud-combo">x1</span>
+            </div>
+            <div class="health-bar" id="hud-health" aria-label="Hull integrity"></div>
+          </div>
+
+          <div class="hud-panel hud-center-panel">
+            <div class="hud-sector" id="hud-sector">SECTOR 01 // CYAN HORIZON</div>
+            <div class="hud-distance"><span id="hud-distance">0</span><small> m</small></div>
+          </div>
+
+          <div class="hud-panel hud-controls-panel">
+            <div class="hud-speed"><span id="hud-speed">130</span><small> km/h</small></div>
+            <div class="hud-icon-row">
+              <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Mute / Unmute (M)">
+                <span id="mute-label">SFX</span>
+              </button>
+              <button class="icon-btn" id="btn-pause" type="button" aria-label="Pause game" title="Pause (Esc / P)">
+                II
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sector Transition Banner -->
+        <div class="sector-banner hidden" id="sector-banner" role="status" aria-live="polite">
+          <div class="sector-banner-title" id="sector-banner-title">BIOME 01 // NEON METROPOLIS</div>
+          <div class="sector-banner-sub" id="sector-banner-sub">OPTICAL HIGHWAY INITIALIZED</div>
+        </div>
+
+        <!-- Story Transmission Comms Banner -->
+        <div class="story-banner hidden" id="story-banner" role="status" aria-live="polite">
+          <div class="story-speaker" id="story-speaker">SIGNAL // ARCHIVE-09</div>
+          <div class="story-text" id="story-text"></div>
+        </div>
+
+        <!-- 3-2-1 Resume Countdown -->
+        <div class="countdown-badge hidden" id="resume-countdown" aria-live="assertive">3</div>
+
+        <!-- Bottom HUD: Powerups, Optional Touch Arcade Controls, Flux & Phase Pill -->
+        <div class="hud-bottom">
+          <div class="powerup-row" id="powerup-row">
+            <span class="powerup-chip shield hidden" id="chip-shield">AEGIS SHIELD</span>
+            <span class="powerup-chip magnet hidden" id="chip-magnet">MAGNET</span>
+            <span class="powerup-chip chrono hidden" id="chip-chrono">CHRONO</span>
+            <span class="powerup-chip mult hidden" id="chip-mult">2X SCORE</span>
+            <span class="powerup-chip ghost hidden" id="chip-ghost">GHOST</span>
+            <span class="powerup-chip boost hidden" id="chip-boost">BOOST</span>
+          </div>
+
+          <!-- Optional On-Screen Mobile Arcade Buttons (when Control Scheme = Buttons) -->
+          <div class="touch-pad hidden" id="touch-pad" aria-label="On-screen mobile controls">
+            <div class="touch-pad-group">
+              <button class="pad-btn" id="pad-left" type="button" aria-label="Steer left">&larr;</button>
+              <button class="pad-btn" id="pad-right" type="button" aria-label="Steer right">&rarr;</button>
+            </div>
+            <div class="touch-pad-group">
+              <button class="pad-btn" id="pad-duck" type="button" aria-label="Slide or Slam">&darr;</button>
+              <button class="pad-btn pad-jump" id="pad-jump" type="button" aria-label="Jump">&uarr;</button>
+            </div>
+          </div>
+
+          <div class="dock-bar">
+            <div class="flux-wrap">
+              <div class="flux-head">
+                <span id="flux-label">FLUX SURGE</span>
+                <span id="flux-pct">0%</span>
+              </div>
+              <div class="flux-track">
+                <div class="flux-fill" id="flux-fill"></div>
+              </div>
+            </div>
+
+            <button class="phase-btn cyan" id="btn-phase" type="button" aria-label="Switch photon phase">
+              <span class="phase-dot" id="phase-dot"></span>
+              <span class="phase-text">
+                <small>PHASE</small>
+                <strong id="phase-label">CYAN</strong>
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Home Hub Screen (Leaves Center Open For Live 3D Craft Showcase!) -->
+      <section class="home-screen" id="overlay-title" aria-label="Home screen">
+        <div class="home-topbar">
+          <div class="brand-lockup">
+            <div class="eyebrow">HD 3D OPTICAL RUNNER</div>
+            <h1 class="game-title">PHOTON DRIFT</h1>
+          </div>
+          <div class="home-top-actions">
+            <div class="wallet-pill" aria-label="Shard balance">
+              <span class="shard-diamond">&#9670;</span>
+              <strong id="home-shards">0</strong>
+            </div>
+            <button class="icon-btn" id="btn-home-settings" type="button" aria-label="Open settings" title="Settings">
+              SET
+            </button>
+          </div>
+        </div>
+
+        <!-- Floating Live 3D Showcase Strip -->
+        <div class="showcase-strip">
+          <button class="showcase-arrow" id="btn-prev-craft" type="button" aria-label="Previous craft">&lsaquo;</button>
+          <div class="showcase-meta">
+            <div class="showcase-craft-name" id="home-craft-name">PHOTON CORE</div>
+            <div class="showcase-craft-perk" id="home-craft-perk">Balanced handling &amp; gyro stabilization</div>
+          </div>
+          <button class="showcase-arrow" id="btn-next-craft" type="button" aria-label="Next craft">&rsaquo;</button>
+        </div>
+
+        <!-- Bottom Command Deck -->
+        <div class="home-dock">
+          <!-- Mode Picker -->
+          <div class="mode-selector" id="mode-selector" role="radiogroup" aria-label="Game mode">
+            <button class="mode-pill active" data-mode="endless" type="button">
+              <strong>ENDLESS</strong>
+              <span>8/10 Lethal</span>
+            </button>
+            <button class="mode-pill" data-mode="survival" type="button">
+              <strong>SURVIVAL</strong>
+              <span>4 Hull HP</span>
+            </button>
+            <button class="mode-pill" data-mode="turbo" type="button">
+              <strong>TURBO</strong>
+              <span>1.5x Loot</span>
+            </button>
+            <button class="mode-pill" data-mode="zen" type="button">
+              <strong>ZEN</strong>
+              <span>No Crash</span>
+            </button>
+            <button class="mode-pill" data-mode="daily" type="button">
+              <strong>DAILY</strong>
+              <span>Seeded</span>
+            </button>
+          </div>
+
+          <div class="best-strip" id="title-best-strip">
+            <div><span>BEST SCORE</span><strong id="title-best-score">0</strong></div>
+            <div><span>BEST DIST</span><strong id="title-best-dist">0 m</strong></div>
+            <div><span>DAILY BEST</span><strong id="title-daily-best">0</strong></div>
+          </div>
+
+          <button class="btn-primary launch-btn" id="btn-start" type="button">LAUNCH RUN</button>
+
+          <div class="home-nav-row">
+            <button class="nav-tab-btn" id="btn-open-hangar" type="button">
+              <strong>HANGAR</strong>
+              <span id="nav-hangar-sub">Craft · Trail · Color</span>
+            </button>
+            <button class="nav-tab-btn" id="btn-open-missions" type="button">
+              <strong>STORY &amp; TECH</strong>
+              <span id="nav-missions-sub">Missions · Lore</span>
+            </button>
+            <button class="nav-tab-btn" id="btn-open-settings" type="button">
+              <strong>CONTROLS &amp; HD</strong>
+              <span id="nav-settings-sub">Ultra HD · Swipe</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom-Sheet Customization Drawer (Hangar / Missions / Settings) -->
+      <section class="drawer-backdrop hidden" id="drawer-backdrop" aria-label="Customization menu">
+        <div class="drawer-sheet" id="drawer-sheet" role="dialog" aria-modal="true">
+          <div class="drawer-header">
+            <div>
+              <div class="eyebrow" id="drawer-eyebrow">CUSTOMIZE</div>
+              <h2 class="drawer-title" id="drawer-title">HANGAR</h2>
+            </div>
+            <div class="drawer-head-right">
+              <div class="wallet-pill compact">
+                <span class="shard-diamond">&#9670;</span>
+                <strong id="drawer-shards">0</strong>
+              </div>
+              <button class="icon-btn" id="btn-close-drawer" type="button" aria-label="Close drawer">✕</button>
+            </div>
+          </div>
+
+          <!-- Sub-tabs inside Hangar / Missions -->
+          <div class="drawer-tabs hidden" id="drawer-tabs"></div>
+
+          <!-- Scrollable Content Body -->
+          <div class="drawer-body" id="drawer-body"></div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section class="overlay hidden" id="overlay-pause" aria-label="Paused">
+        <div class="glass-card modal-card">
+          <div class="eyebrow">RUN SUSPENDED</div>
+          <h2 class="modal-title">PAUSED</h2>
+          <div class="modal-actions">
+            <button class="btn-primary" id="btn-resume" type="button">RESUME</button>
+            <button class="btn-secondary" id="btn-restart-pause" type="button">RESTART RUN</button>
+            <button class="btn-secondary hidden" id="btn-finish-zen" type="button">FINISH &amp; BANK SHARDS</button>
+            <div class="toggle-row">
+              <button class="btn-ghost" id="btn-toggle-sound" type="button">SOUND: ON</button>
+              <button class="btn-ghost" id="btn-toggle-motion" type="button">REDUCED MOTION: OFF</button>
+            </div>
+            <button class="btn-link" id="btn-title-pause" type="button">RETURN TO HOME</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Overlay -->
+      <section class="overlay hidden" id="overlay-gameover" aria-label="Run summary">
+        <div class="glass-card modal-card gameover-card">
+          <div class="eyebrow" id="gameover-eyebrow">SIGNAL LOST</div>
+          <h2 class="modal-title" id="gameover-title">RUN COMPLETE</h2>
+          <div class="record-pill hidden" id="gameover-record">NEW PERSONAL BEST</div>
+          <div class="payout-pill" id="gameover-payout">+0 SHARDS BANKED</div>
+          <div class="mission-toast-list hidden" id="gameover-missions"></div>
+
+          <div class="stats-grid">
+            <div class="stat-box highlight">
+              <span>SCORE</span>
+              <strong id="go-score">0</strong>
+            </div>
+            <div class="stat-box">
+              <span>BEST</span>
+              <strong id="go-best">0</strong>
+            </div>
+            <div class="stat-box">
+              <span>DISTANCE</span>
+              <strong id="go-distance">0 m</strong>
+            </div>
+            <div class="stat-box">
+              <span>MAX COMBO</span>
+              <strong id="go-combo">0</strong>
+            </div>
+            <div class="stat-box">
+              <span>SHARDS</span>
+              <strong id="go-shards">0</strong>
+            </div>
+            <div class="stat-box">
+              <span>PHASE BREAKS</span>
+              <strong id="go-breaks">0</strong>
+            </div>
+            <div class="stat-box">
+              <span>CLOSE CALLS</span>
+              <strong id="go-close">0</strong>
+            </div>
+            <div class="stat-box">
+              <span>BOOST PADS</span>
+              <strong id="go-boosts">0</strong>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button class="btn-primary" id="btn-retry" type="button">RUN AGAIN</button>
+            <div class="toggle-row">
+              <button class="btn-ghost" id="btn-go-hangar" type="button">HANGAR</button>
+              <button class="btn-ghost" id="btn-title-go" type="button">HOME HUB</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

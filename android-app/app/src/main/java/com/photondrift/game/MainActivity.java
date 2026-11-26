@@ -1,0 +1,289 @@
+package com.photondrift.game;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+public class MainActivity extends Activity {
+    private static final String ASSET_HOST = "appassets.androidplatform.net";
+    private static final String ASSET_PREFIX = "/assets/";
+    private static final String START_URL = "https://" + ASSET_HOST + "/assets/www/index.html";
+
+    private WebView webView;
+    private Vibrator vibrator;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        Window window = getWindow();
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            if (vm != null) {
+                vibrator = vm.getDefaultVibrator();
+            }
+        } else {
+            vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+        }
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#050312"));
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setHorizontalScrollBarEnabled(false);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setLongClickable(false);
+        webView.setOnLongClickListener(v -> true);
+        webView.setHapticFeedbackEnabled(false);
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        webView.addJavascriptInterface(new AndroidNativeBridge(), "AndroidBridge");
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new OfflineAssetWebViewClient());
+
+        setContentView(webView);
+        applyImmersiveMode();
+        registerBackHandler();
+
+        webView.loadUrl(START_URL);
+    }
+
+    private void registerBackHandler() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                new OnBackInvokedCallback() {
+                    @Override
+                    public void onBackInvoked() {
+                        handleHardwareBack();
+                    }
+                }
+            );
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        handleHardwareBack();
+    }
+
+    private void handleHardwareBack() {
+        if (webView == null) {
+            finish();
+            return;
+        }
+        webView.evaluateJavascript(
+            "(function(){ return !!(window.PhotonAndroidBridge && window.PhotonAndroidBridge.onBackPressed()); })()",
+            value -> {
+                if (!"true".equals(value)) {
+                    finish();
+                }
+            }
+        );
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersiveMode();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "(function(){ if (window.PhotonAndroidBridge) window.PhotonAndroidBridge.onPauseLifecycle(); })()",
+                null
+            );
+            webView.onPause();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
+        }
+        applyImmersiveMode();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                controller.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                );
+            }
+        } else {
+            View decorView = getWindow().getDecorView();
+            decorView.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+            );
+        }
+    }
+
+    private final class AndroidNativeBridge {
+        @JavascriptInterface
+        public void vibrate(int durationMs) {
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            int clamped = Math.max(5, Math.min(200, durationMs));
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(clamped, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    @SuppressWarnings("deprecation")
+                    long ms = clamped;
+                    vibrator.vibrate(ms);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
+     * Serves bundled offline APK assets over https://appassets.androidplatform.net/assets/...
+     * so ES modules, localStorage, Canvas 2D, and Web Audio run natively with zero CORS blocks.
+     */
+    private final class OfflineAssetWebViewClient extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (uri != null && ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
+                return false;
+            }
+            return true; // Block external navigation
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (uri == null || !ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
+                return new WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    403,
+                    "Forbidden",
+                    null,
+                    new ByteArrayInputStream("Offline game".getBytes(StandardCharsets.UTF_8))
+                );
+            }
+
+            String path = uri.getPath();
+            if (path == null || !path.startsWith(ASSET_PREFIX)) {
+                return notFound();
+            }
+
+            String assetPath = path.substring(ASSET_PREFIX.length());
+            if (assetPath.contains("..") || assetPath.startsWith("/")) {
+                return notFound();
+            }
+            if (assetPath.endsWith("/")) {
+                assetPath = assetPath + "index.html";
+            }
+
+            try {
+                InputStream stream = getAssets().open(assetPath);
+                String mime = guessMimeType(assetPath);
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Cache-Control", "no-cache");
+                return new WebResourceResponse(mime, "utf-8", 200, "OK", headers, stream);
+            } catch (IOException e) {
+                return notFound();
+            }
+        }
+
+        private WebResourceResponse notFound() {
+            return new WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                404,
+                "Not Found",
+                null,
+                new ByteArrayInputStream("Not Found".getBytes(StandardCharsets.UTF_8))
+            );
+        }
+
+        private String guessMimeType(String path) {
+            String lower = path.toLowerCase(Locale.US);
+            if (lower.endsWith(".html")) return "text/html";
+            if (lower.endsWith(".css")) return "text/css";
+            if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "text/javascript";
+            if (lower.endsWith(".json")) return "application/json";
+            if (lower.endsWith(".svg")) return "image/svg+xml";
+            if (lower.endsWith(".png")) return "image/png";
+            if (lower.endsWith(".ico")) return "image/x-icon";
+            return "application/octet-stream";
+        }
+    }
+}

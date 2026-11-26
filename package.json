@@ -1,0 +1,10 @@
+{
+  "name": "photon-drift",
+  "version": "1.0.0",
+  "description": "Neon endless runner with dual-polarity phase shattering, procedural synthwave audio, and 3D-perspective Canvas graphics.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/engine.test.mjs"
+  }
+}

@@ -1,0 +1,639 @@
+const PENTATONIC_SEMITONES = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
+
+function midiToHz(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+/**
+ * 3 Euphoric, Joyful & High-Thrill 8-Bar (128-Step) Soundtracks.
+ * Optimized for Android WebView: shared persistent filter buses, lean voice count,
+ * explicit node cleanup, zero 60Hz AudioParam queue bloat, and burst-safe scheduling.
+ */
+export const SOUNDTRACKS = {
+  neonRush: {
+    id: 'neonRush',
+    name: 'NEON RUSH',
+    desc: 'Euphoric uplifting synthwave & soaring anthem lead',
+    bpm: 132,
+    chords: [
+      { bass: 41, notes: [53, 57, 60, 64] }, // Fmaj7
+      { bass: 43, notes: [55, 59, 62, 64] }, // G6
+      { bass: 45, notes: [57, 60, 64, 67] }, // Am7
+      { bass: 48, notes: [55, 60, 64, 67] }, // Cmaj
+    ],
+    lead: [
+      76, null, 79, null, null, 76, 72, null, 74, null, 76, null, 79, null, null, null,
+      79, null, 81, null, null, 79, 76, null, 74, null, 72, null, 74, null, 76, null,
+      76, null, 79, null, 84, null, 83, null, 79, null, 76, null, 72, null, 74, null,
+      76, null, null, 79, null, null, 81, null, 79, null, 76, null, 72, null, null, null,
+    ],
+    arpOrder: [0, 1, 2, 3, 2, 3, 1, 2],
+  },
+  solarEuphoria: {
+    id: 'solarEuphoria',
+    name: 'SOLAR JOY',
+    desc: 'Bright festival future-bass & sparkling sunshine chimes',
+    bpm: 136,
+    chords: [
+      { bass: 43, notes: [55, 59, 62, 66] }, // Gmaj7
+      { bass: 45, notes: [57, 61, 64, 69] }, // A
+      { bass: 47, notes: [59, 62, 66, 69] }, // Bm7
+      { bass: 50, notes: [57, 62, 66, 69] }, // D
+    ],
+    lead: [
+      78, null, 81, null, 83, null, 81, null, 78, null, 74, null, 78, null, 81, null,
+      81, null, 85, null, null, 83, 81, null, 78, null, 76, null, 78, null, null, null,
+      74, null, 78, null, 81, null, 86, null, 85, null, 81, null, 78, null, 76, null,
+      78, null, 81, null, 86, null, null, 85, 81, null, 78, null, 74, null, null, null,
+    ],
+    arpOrder: [0, 2, 1, 3, 2, 3, 0, 3],
+  },
+  hyperdrift: {
+    id: 'hyperdrift',
+    name: 'HYPERDRIFT',
+    desc: 'Blazing 142 BPM cyber-racing adrenaline rush',
+    bpm: 142,
+    chords: [
+      { bass: 40, notes: [52, 55, 59, 64] }, // Em
+      { bass: 48, notes: [55, 60, 64, 67] }, // C
+      { bass: 43, notes: [55, 59, 62, 67] }, // G
+      { bass: 45, notes: [54, 57, 62, 66] }, // D/A
+    ],
+    lead: [
+      76, null, 76, 79, null, 83, null, 79, 81, null, 79, null, 76, null, 74, null,
+      76, null, 79, null, 84, null, 83, null, 79, null, 76, null, 79, null, null, null,
+      83, null, 83, 86, null, 83, null, 79, 81, null, 79, null, 76, null, 79, null,
+      81, null, 83, null, 86, null, 88, null, 86, null, 83, null, 81, null, null, null,
+    ],
+    arpOrder: [0, 1, 2, 3, 3, 2, 1, 2],
+  },
+};
+
+export class SynthAudio {
+  constructor({ muted = false, musicEnabled = true, sfxEnabled = true, soundtrack = 'neonRush' } = {}) {
+    this.ctx = null;
+    this.compressor = null;
+    this.masterGain = null;
+    this.musicFilter = null;
+    this.musicGain = null;
+    // Shared persistent synth buses (prevents per-note BiquadFilterNode allocation churn!)
+    this.bassBus = null;
+    this.chordBus = null;
+    this.leadBus = null;
+    this.hatBus = null;
+    this.snareBus = null;
+    this.delayNode = null;
+    this.delayFeedback = null;
+    this.delayWet = null;
+    this.sfxGain = null;
+    this.noiseBuffer = null;
+
+    this.muted = Boolean(muted);
+    this.musicEnabled = Boolean(musicEnabled);
+    this.sfxEnabled = Boolean(sfxEnabled);
+    this.soundtrackId = SOUNDTRACKS[soundtrack] ? soundtrack : 'neonRush';
+
+    this._musicRunning = false;
+    this._mode = 'off';
+    this._stepIndex = 0;
+    this._nextStepTime = 0;
+    this._timerId = null;
+
+    this._speedKmh = 130;
+    this._hyper = false;
+    this._boost = false;
+    this._chrono = false;
+    this._comboMult = 1;
+
+    // Track last AudioParam targets to prevent 60Hz automation queue leaks!
+    this._lastCutoff = -1;
+    this._lastDelayTime = -1;
+    this._lastSfxAt = 0;
+  }
+
+  unlock() {
+    if (typeof window === 'undefined') return;
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -14;
+      this.compressor.knee.value = 18;
+      this.compressor.ratio.value = 6;
+      this.compressor.attack.value = 0.005;
+      this.compressor.release.value = 0.14;
+      this.compressor.connect(this.ctx.destination);
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 0.62;
+      this.masterGain.connect(this.compressor);
+
+      this.musicFilter = this.ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.value = 4800;
+      this.musicFilter.Q.value = 0.7;
+
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = this.musicEnabled ? 0.52 : 0;
+      this.musicFilter.connect(this.musicGain);
+      this.musicGain.connect(this.masterGain);
+
+      // Persistent shared per-instrument tone filters (0 per-note filter allocations!)
+      this.bassBus = this.ctx.createBiquadFilter();
+      this.bassBus.type = 'lowpass';
+      this.bassBus.frequency.value = 680;
+      this.bassBus.Q.value = 2.4;
+      this.bassBus.connect(this.musicFilter);
+
+      this.chordBus = this.ctx.createBiquadFilter();
+      this.chordBus.type = 'lowpass';
+      this.chordBus.frequency.value = 2200;
+      this.chordBus.connect(this.musicFilter);
+
+      this.leadBus = this.ctx.createBiquadFilter();
+      this.leadBus.type = 'lowpass';
+      this.leadBus.frequency.value = 3800;
+      this.leadBus.connect(this.musicFilter);
+
+      this.hatBus = this.ctx.createBiquadFilter();
+      this.hatBus.type = 'highpass';
+      this.hatBus.frequency.value = 6800;
+      this.hatBus.connect(this.musicFilter);
+
+      this.snareBus = this.ctx.createBiquadFilter();
+      this.snareBus.type = 'bandpass';
+      this.snareBus.frequency.value = 1850;
+      this.snareBus.connect(this.musicFilter);
+
+      // Shared dotted-8th echo delay bus
+      this.delayNode = this.ctx.createDelay(1.0);
+      this.delayNode.delayTime.value = 0.22;
+      this.delayFeedback = this.ctx.createGain();
+      this.delayFeedback.gain.value = 0.3;
+      const delayTone = this.ctx.createBiquadFilter();
+      delayTone.type = 'lowpass';
+      delayTone.frequency.value = 2400;
+      this.delayWet = this.ctx.createGain();
+      this.delayWet.gain.value = 0.28;
+
+      this.delayNode.connect(delayTone);
+      delayTone.connect(this.delayFeedback);
+      this.delayFeedback.connect(this.delayNode);
+      delayTone.connect(this.delayWet);
+      this.delayWet.connect(this.musicFilter);
+      this.leadBus.connect(this.delayNode);
+
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = this.sfxEnabled ? 0.72 : 0;
+      this.sfxGain.connect(this.masterGain);
+
+      this._createNoiseBuffer();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  _createNoiseBuffer() {
+    if (!this.ctx) return;
+    const length = Math.floor(this.ctx.sampleRate * 0.45);
+    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buffer;
+  }
+
+  setSoundtrack(trackId) {
+    if (SOUNDTRACKS[trackId]) this.soundtrackId = trackId;
+  }
+
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+    this._syncGains();
+  }
+
+  setMusicEnabled(enabled) {
+    this.musicEnabled = Boolean(enabled);
+    this._syncGains();
+  }
+
+  setSfxEnabled(enabled) {
+    this.sfxEnabled = Boolean(enabled);
+    this._syncGains();
+  }
+
+  _syncGains() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.masterGain) this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.62, t, 0.025);
+    if (this.musicGain) this.musicGain.gain.setTargetAtTime(this.musicEnabled ? 0.52 : 0, t, 0.04);
+    if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? 0.72 : 0, t, 0.025);
+  }
+
+  setMusicState({
+    active,
+    mode = 'play',
+    speedKmh = 130,
+    hyper = false,
+    boost = false,
+    chrono = false,
+    comboMult = 1,
+  }) {
+    this._speedKmh = speedKmh;
+    this._hyper = Boolean(hyper);
+    this._boost = Boolean(boost);
+    this._chrono = Boolean(chrono);
+    this._comboMult = comboMult || 1;
+    const nextMode = active ? mode : 'off';
+    const modeChanged = nextMode !== this._mode;
+    this._mode = nextMode;
+
+    // Only write AudioParam when cutoff shifts significantly (eliminates 60Hz param queue leak!)
+    if (this.ctx && this.musicFilter) {
+      const rushRatio = Math.max(0, Math.min(1, (speedKmh - 130) / 220));
+      const targetCutoff = Math.round(
+        this._chrono
+          ? 980
+          : this._mode === 'menu'
+          ? 2100
+          : 3400 + rushRatio * 4800 + (this._hyper || this._boost ? 1800 : 0)
+      );
+      if (Math.abs(targetCutoff - this._lastCutoff) >= 80) {
+        this._lastCutoff = targetCutoff;
+        this.musicFilter.frequency.setTargetAtTime(targetCutoff, this.ctx.currentTime, 0.14);
+      }
+    }
+
+    if (active && !this._musicRunning) {
+      this.unlock();
+      if (!this.ctx) return;
+      this._musicRunning = true;
+      this._stepIndex = 0;
+      this._nextStepTime = this.ctx.currentTime + 0.06;
+      this._timerId = window.setInterval(() => this._scheduleMusic(), 50);
+    } else if (active && modeChanged && this._mode === 'play') {
+      this._stepIndex = 0;
+    } else if (!active && this._musicRunning) {
+      this._musicRunning = false;
+      if (this._timerId !== null) {
+        window.clearInterval(this._timerId);
+        this._timerId = null;
+      }
+    }
+  }
+
+  _currentBpm() {
+    const track = SOUNDTRACKS[this.soundtrackId] || SOUNDTRACKS.neonRush;
+    if (this._mode === 'menu') return track.bpm * 0.84;
+    const rushBonus = Math.max(0, Math.min(14, ((this._speedKmh - 130) / 220) * 14));
+    const boostBonus = (this._hyper ? 6 : 0) + (this._boost ? 4 : 0);
+    const chronoScale = this._chrono ? 0.78 : 1.0;
+    return (track.bpm + rushBonus + boostBonus) * chronoScale;
+  }
+
+  _scheduleMusic() {
+    if (!this.ctx || !this._musicRunning) return;
+    if (this.ctx.state !== 'running') return;
+
+    const now = this.ctx.currentTime;
+    // Burst guard: if thread stalled (e.g. app resumed), jump cleanly instead of dumping 50 notes!
+    if (this._nextStepTime < now - 0.18) {
+      this._nextStepTime = now + 0.04;
+    }
+
+    const bpm = this._currentBpm();
+    const stepDur = 60 / bpm / 4;
+    const targetDelay = stepDur * 3;
+    if (this.delayNode && Math.abs(targetDelay - this._lastDelayTime) > 0.008) {
+      this._lastDelayTime = targetDelay;
+      this.delayNode.delayTime.setTargetAtTime(targetDelay, now, 0.1);
+    }
+
+    let scheduled = 0;
+    while (this._nextStepTime < now + 0.13 && scheduled < 4) {
+      this._triggerMusicStep(this._stepIndex, this._nextStepTime, stepDur);
+      this._nextStepTime += stepDur;
+      this._stepIndex = (this._stepIndex + 1) % 128;
+      scheduled++;
+    }
+  }
+
+  _triggerMusicStep(step, t, dur) {
+    if (this.muted || !this.musicEnabled || !this.ctx || !this.musicFilter) return;
+
+    const track = SOUNDTRACKS[this.soundtrackId] || SOUNDTRACKS.neonRush;
+    const bar = Math.floor(step / 16);
+    const barStep = step % 16;
+    const chord = track.chords[bar % 4];
+    const isDrop = bar >= 4 || this._hyper || this._boost;
+    const isBuildBar = bar === 3;
+    const rushRatio = Math.max(0, Math.min(1, (this._speedKmh - 130) / 220));
+
+    if (this._mode === 'menu') {
+      if (barStep === 0) {
+        this._playChord(chord.notes, t, dur * 14, 0.06, false);
+      }
+      if (barStep % 4 === 0) {
+        const arpNote = chord.notes[track.arpOrder[(barStep / 4) % track.arpOrder.length]] + 12;
+        this._playVoice('triangle', midiToHz(arpNote), t, dur * 2.2, 0.055, this.leadBus);
+      }
+      return;
+    }
+
+    // 1. Drums
+    const isKick = barStep % 4 === 0 || (isBuildBar && barStep >= 12 && barStep % 2 === 0);
+    if (isKick) {
+      this._playKick(t, isDrop ? 0.56 : 0.46);
+    }
+
+    if (barStep === 4 || barStep === 12) {
+      this._playNoise(t, 0.12, isDrop ? 0.28 : 0.22, this.snareBus);
+    } else if (isBuildBar && barStep >= 8 && barStep % 2 === 0) {
+      this._playNoise(t, 0.09, 0.14 + (barStep - 8) * 0.02, this.snareBus);
+    }
+
+    if (barStep % 4 === 2) {
+      this._playNoise(t, 0.07, isDrop ? 0.11 : 0.08, this.hatBus);
+    } else if (barStep % 2 === 1 && (isDrop || rushRatio > 0.3)) {
+      this._playNoise(t, 0.025, 0.055, this.hatBus);
+    }
+
+    if (step === 64) {
+      this._playNoise(t, 0.4, 0.2, this.hatBus);
+    }
+
+    // 2. Pumping Supersaw Chords (uses shared chordBus — lean 3-note triad!)
+    if (barStep === 0 || (isDrop && barStep === 6) || (isDrop && barStep === 10)) {
+      const chordDur = barStep === 0 ? dur * (isDrop ? 5.6 : 12) : dur * 4.0;
+      this._playChord(chord.notes, t, chordDur, isDrop ? 0.11 : 0.08, true);
+    }
+
+    // 3. Driving Octave Bass (uses shared bassBus)
+    if (barStep % 2 === 0) {
+      const isOffbeatOctave = barStep % 4 === 2;
+      const bassMidi = chord.bass + (isOffbeatOctave ? 12 : 0);
+      this._playVoice('sawtooth', midiToHz(bassMidi), t, dur * 1.8, isDrop ? 0.28 : 0.23, this.bassBus);
+    }
+
+    // 4. Sparkling Uplifting Arp (uses shared leadBus -> echo delay)
+    if (barStep % 2 === 0) {
+      const arpIdx = track.arpOrder[barStep % track.arpOrder.length];
+      const octaveLift = this._hyper || this._comboMult >= 4 ? 24 : 12;
+      const arpMidi = chord.notes[arpIdx % chord.notes.length] + octaveLift;
+      this._playVoice('triangle', midiToHz(arpMidi), t, dur * 1.4, 0.08, this.leadBus);
+    }
+
+    // 5. Soaring Heroic Lead Melody
+    if (bar >= 2 || this._hyper || rushRatio > 0.45) {
+      const leadMidi = track.lead[step % 64];
+      if (leadMidi !== null && leadMidi !== undefined) {
+        const freq = midiToHz(leadMidi + (this._hyper ? 12 : 0));
+        this._playVoice('sawtooth', freq, t, dur * 2.2, isDrop ? 0.12 : 0.095, this.leadBus, 6);
+      }
+    }
+  }
+
+  _playVoice(type, freq, t, dur, volume, dest, detune = 0) {
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (detune) osc.detune.setValueAtTime(detune, t);
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(t);
+    osc.stop(t + dur + 0.015);
+  }
+
+  _playKick(t, volume) {
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(155, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(gain);
+    gain.connect(this.musicFilter);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(t);
+    osc.stop(t + 0.19);
+  }
+
+  _playChord(midiNotes, t, dur, volume, sidechain) {
+    const gain = this.ctx.createGain();
+    if (sidechain) {
+      gain.gain.setValueAtTime(0.008, t);
+      gain.gain.linearRampToValueAtTime(volume, t + 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    } else {
+      gain.gain.setValueAtTime(0.005, t);
+      gain.gain.linearRampToValueAtTime(volume, t + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    }
+    gain.connect(this.chordBus);
+
+    // Lean 3-voice warm saw chord (instead of 8 oscillators + filter per hit!)
+    const voices = midiNotes.slice(0, 3);
+    let remaining = voices.length;
+    for (let i = 0; i < voices.length; i++) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(midiToHz(voices[i]), t);
+      osc.detune.setValueAtTime((i - 1) * 7, t);
+      osc.connect(gain);
+      osc.onended = () => {
+        osc.disconnect();
+        remaining--;
+        if (remaining === 0) gain.disconnect();
+      };
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+  }
+
+  _playNoise(t, duration, volume, dest) {
+    if (!this.noiseBuffer || !this.ctx) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    src.connect(gain);
+    gain.connect(dest);
+    src.onended = () => {
+      src.disconnect();
+      gain.disconnect();
+    };
+    src.start(t);
+    src.stop(t + duration + 0.015);
+  }
+
+  _tone({ type = 'sine', freqStart, freqEnd, duration = 0.14, volume = 0.25, delay = 0 }) {
+    if (this.muted || !this.sfxEnabled || !this.ctx || !this.sfxGain) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, t);
+    if (freqEnd && freqEnd !== freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t + duration);
+    }
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(t);
+    osc.stop(t + duration + 0.015);
+  }
+
+  playUiTap() {
+    this.unlock();
+    this._tone({ type: 'triangle', freqStart: 560, freqEnd: 780, duration: 0.055, volume: 0.13 });
+  }
+
+  playUnlockChime() {
+    this.unlock();
+    this._tone({ type: 'triangle', freqStart: 523, freqEnd: 523, duration: 0.08, volume: 0.2 });
+    this._tone({ type: 'triangle', freqStart: 659, freqEnd: 659, duration: 0.08, volume: 0.2, delay: 0.06 });
+    this._tone({ type: 'triangle', freqStart: 784, freqEnd: 1046, duration: 0.2, volume: 0.22, delay: 0.12 });
+  }
+
+  handleEvents(events) {
+    if (!events || events.length === 0) return;
+    if (this.muted || !this.sfxEnabled || !this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    // Cap SFX bursts per tick so multi-shard magnet pickups never spam 15 overlapping nodes
+    let count = 0;
+
+    for (const ev of events) {
+      if (count >= 3) break;
+      switch (ev.type) {
+        case 'laneShift':
+          this._tone({
+            type: 'triangle',
+            freqStart: ev.delta > 0 ? 310 : 370,
+            freqEnd: ev.delta > 0 ? 480 : 260,
+            duration: 0.07,
+            volume: 0.14,
+          });
+          count++;
+          break;
+        case 'jump':
+          this._tone({ type: 'sine', freqStart: 260, freqEnd: 680, duration: 0.13, volume: 0.22 });
+          count++;
+          break;
+        case 'slam':
+          this._tone({ type: 'sawtooth', freqStart: 420, freqEnd: 95, duration: 0.11, volume: 0.18 });
+          count++;
+          break;
+        case 'slamLand':
+          this._tone({ type: 'sine', freqStart: 130, freqEnd: 38, duration: 0.16, volume: 0.32 });
+          count++;
+          break;
+        case 'duck':
+          this._tone({ type: 'triangle', freqStart: 320, freqEnd: 150, duration: 0.08, volume: 0.15 });
+          count++;
+          break;
+        case 'phaseShift': {
+          const base = ev.phase === 'cyan' ? 540 : 410;
+          this._tone({ type: 'sine', freqStart: base, freqEnd: base * 1.5, duration: 0.1, volume: 0.2 });
+          count++;
+          break;
+        }
+        case 'shard': {
+          if (now - this._lastSfxAt < 0.045) break;
+          this._lastSfxAt = now;
+          const idx = Math.min(PENTATONIC_SEMITONES.length - 1, (ev.combo || 1) % PENTATONIC_SEMITONES.length);
+          const freq = 523.25 * Math.pow(2, PENTATONIC_SEMITONES[idx] / 12);
+          this._tone({ type: 'sine', freqStart: freq, freqEnd: freq * 1.04, duration: 0.1, volume: 0.18 });
+          count++;
+          break;
+        }
+        case 'boostPad':
+          this._tone({ type: 'sawtooth', freqStart: 300, freqEnd: 980, duration: 0.22, volume: 0.2 });
+          count++;
+          break;
+        case 'phaseShatter':
+          this._tone({ type: 'sawtooth', freqStart: 440, freqEnd: 880, duration: 0.15, volume: 0.2 });
+          this._playNoise(now, 0.12, 0.22, this.sfxGain);
+          count++;
+          break;
+        case 'closeCall':
+          this._tone({ type: 'sine', freqStart: 780, freqEnd: 1220, duration: 0.11, volume: 0.17 });
+          count++;
+          break;
+        case 'powerup':
+          this._tone({ type: 'triangle', freqStart: 523, freqEnd: 880, duration: 0.18, volume: 0.22 });
+          count++;
+          break;
+        case 'shieldBreak':
+          this._tone({ type: 'sawtooth', freqStart: 600, freqEnd: 120, duration: 0.24, volume: 0.28 });
+          count++;
+          break;
+        case 'zenBounce':
+          this._tone({ type: 'sine', freqStart: 420, freqEnd: 260, duration: 0.16, volume: 0.2 });
+          count++;
+          break;
+        case 'hyperStart':
+          this._tone({ type: 'sawtooth', freqStart: 220, freqEnd: 880, duration: 0.36, volume: 0.24 });
+          this._playNoise(now, 0.3, 0.2, this.sfxGain);
+          count++;
+          break;
+        case 'surgeBlast':
+          this._tone({ type: 'square', freqStart: 310, freqEnd: 620, duration: 0.09, volume: 0.15 });
+          count++;
+          break;
+        case 'sectorChange':
+          this._tone({ type: 'triangle', freqStart: 330, freqEnd: 660, duration: 0.3, volume: 0.2 });
+          count++;
+          break;
+        case 'countdownTick':
+          this._tone({ type: 'sine', freqStart: 660, freqEnd: 660, duration: 0.08, volume: 0.16 });
+          count++;
+          break;
+        case 'hullDamage':
+          this._tone({ type: 'sawtooth', freqStart: 240, freqEnd: 90, duration: 0.22, volume: 0.28 });
+          count++;
+          break;
+        case 'phantomHandAppear':
+          this._tone({ type: 'sine', freqStart: 140, freqEnd: 420, duration: 0.4, volume: 0.22 });
+          count++;
+          break;
+        case 'rearrangeTelegraph':
+          this._tone({ type: 'triangle', freqStart: 420, freqEnd: 620, duration: 0.1, volume: 0.14 });
+          count++;
+          break;
+        case 'storyTransmission':
+          this._tone({ type: 'sine', freqStart: 880, freqEnd: 1120, duration: 0.09, volume: 0.14 });
+          count++;
+          break;
+        case 'crash':
+          this._tone({ type: 'sawtooth', freqStart: 180, freqEnd: 32, duration: 0.5, volume: 0.36 });
+          this._playNoise(now, 0.3, 0.3, this.sfxGain);
+          count++;
+          break;
+        default:
+          break;
+      }
+    }
+  }
+}

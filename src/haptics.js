@@ -34,9 +34,14 @@ export class HapticsManager {
 
     // Optional native Android WebView bridge if present when packaged
     try {
-      if (typeof window !== 'undefined' && window.AndroidBridge && typeof window.AndroidBridge.vibrate === 'function') {
-        const ms = Array.isArray(pattern) ? pattern[0] : pattern;
-        window.AndroidBridge.vibrate(ms);
+      const bridge = typeof window !== 'undefined' ? window.AndroidBridge : null;
+      if (bridge && Array.isArray(pattern) && typeof bridge.vibratePattern === 'function') {
+        // Full multi-pulse pattern on Android (AUDIT B9), e.g. crash = buzz-pause-buzz.
+        bridge.vibratePattern(pattern.join(','));
+        return;
+      }
+      if (bridge && typeof bridge.vibrate === 'function') {
+        bridge.vibrate(Array.isArray(pattern) ? pattern[0] : pattern);
         return;
       }
       if (typeof navigator.vibrate === 'function') {

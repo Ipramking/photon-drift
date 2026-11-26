@@ -18,7 +18,7 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function resolveSafePath(urlPath) {
+function resolveSafePath(urlPath, root = ROOT) {
   const cleanUrl = (urlPath || '/').split('?')[0].split('#')[0];
   let decoded;
   try {
@@ -27,14 +27,14 @@ function resolveSafePath(urlPath) {
     return null;
   }
   const relative = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
-  const absolute = path.resolve(ROOT, relative);
-  if (absolute !== ROOT && !absolute.startsWith(ROOT + path.sep)) {
+  const absolute = path.resolve(root, relative);
+  if (absolute !== root && !absolute.startsWith(root + path.sep)) {
     return null;
   }
   return absolute;
 }
 
-export function createServer() {
+export function createServer({ root = ROOT } = {}) {
   return http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -42,7 +42,7 @@ export function createServer() {
       return;
     }
 
-    const filePath = resolveSafePath(req.url);
+    const filePath = resolveSafePath(req.url, root);
     if (!filePath) {
       res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Bad Request');

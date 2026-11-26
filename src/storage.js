@@ -9,6 +9,7 @@ import {
   getTodayKey,
 } from './config.js';
 import { createInitialMissions, applyRunToMissions } from './missions.js';
+import { STORY_IDS } from './story.js';
 
 const STORAGE_KEY = 'photon_drift_save_v3';
 const LEGACY_KEYS = ['photon_drift_save_v2', 'photon_drift_save_v1'];
@@ -99,7 +100,10 @@ export function loadSave() {
       unlockedTrails: safeArray(p.unlockedTrails, def.unlockedTrails),
       unlockedPalettes: safeArray(p.unlockedPalettes, def.unlockedPalettes),
       unlockedThemes: safeArray(p.unlockedThemes, def.unlockedThemes),
-      unlockedStoryIds: Array.isArray(p.unlockedStoryIds) ? Array.from(new Set(p.unlockedStoryIds)) : [],
+      // Story chapters were rewritten in 2.0; keep only IDs that still exist.
+      unlockedStoryIds: Array.isArray(p.unlockedStoryIds)
+        ? Array.from(new Set(p.unlockedStoryIds.filter((id) => STORY_IDS.has(id))))
+        : [],
 
       upgrades: {
         flux: Math.min(UPGRADES.flux.maxLevel, Math.max(0, Number(p.upgrades?.flux || 0))),
@@ -191,7 +195,7 @@ export function recordRunResult(save, snap) {
   const runDistance = Math.floor(snap.distance);
   const runShards = Math.max(
     0,
-    Math.round((snap.stats.shards + snap.stats.phaseBreaks * 2 + Math.floor(runDistance / 110)) * modeSpec.shardMult)
+    Math.round((snap.stats.shards + snap.stats.phaseBreaks * 2 + Math.floor(runDistance / 400)) * modeSpec.shardMult)
   );
 
   const missionEval = applyRunToMissions(

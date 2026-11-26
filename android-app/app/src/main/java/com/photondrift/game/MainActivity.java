@@ -147,6 +147,7 @@ public class MainActivity extends Activity {
                 null
             );
             webView.onPause();
+            webView.pauseTimers(); // stop JS timers while backgrounded (AUDIT M8)
         }
         super.onPause();
     }
@@ -155,6 +156,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) {
+            webView.resumeTimers();
             webView.onResume();
         }
         applyImmersiveMode();
@@ -194,6 +196,27 @@ public class MainActivity extends Activity {
     }
 
     private final class AndroidNativeBridge {
+        /** Plays a multi-pulse pattern "on,off,on,..." in ms (AUDIT B9). */
+        @JavascriptInterface
+        public void vibratePattern(String csv) {
+            if (vibrator == null || !vibrator.hasVibrator() || csv == null) return;
+            try {
+                String[] parts = csv.split(",");
+                int n = Math.min(parts.length, 12);
+                long[] timings = new long[n + 1];
+                timings[0] = 0; // no initial delay; then alternating on/off
+                for (int i = 0; i < n; i++) {
+                    timings[i + 1] = Math.max(1, Math.min(300, Long.parseLong(parts[i].trim())));
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(timings, -1));
+                } else {
+                    vibrator.vibrate(timings, -1);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
         @JavascriptInterface
         public void vibrate(int durationMs) {
             if (vibrator == null || !vibrator.hasVibrator()) return;

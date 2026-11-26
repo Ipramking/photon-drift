@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { chromium } from 'playwright';
 import { createServer } from '../server.mjs';
-
-const require = createRequire(import.meta.url);
-const { chromium } = require('C:/Users/Ifrenzy/pw-verify/node_modules/playwright');
 
 const SHOTS_DIR = process.argv[2] || process.env.SHOTS_DIR || path.resolve('tests/.shots');
 
 async function verify() {
   await fs.mkdir(SHOTS_DIR, { recursive: true });
 
-  const server = createServer();
+  const server = createServer({ root: process.env.PD_ROOT ? path.resolve(process.env.PD_ROOT) : undefined });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -63,23 +60,38 @@ async function verify() {
     await page.waitForTimeout(160);
     await page.click('#btn-close-drawer');
 
-    // Select SURVIVAL (4 Hull HP) mode and launch!
-    await page.click('[data-mode="survival"]');
+    // HARDCORE: one hull cell.
+    await page.click('[data-mode="hardcore"]');
     await page.click('#btn-start');
     await page.waitForTimeout(350);
-
     snap = await page.evaluate(() => window.__PHOTON_STATE__());
     assert.equal(snap.state, 'playing');
-    assert.equal(snap.mode, 'survival');
-    assert.equal(snap.maxHealth, 4);
+    assert.equal(snap.mode, 'hardcore');
+    assert.equal(snap.maxHealth, 1);
+    assert.equal(await page.locator('#hud-health .health-cell').count(), 1);
 
-    const healthCells = await page.locator('#hud-health .health-cell').count();
-    assert.equal(healthCells, 4, 'Survival mode should render 4 Hull HP cells');
+    // Quit from pause banks the run (AUDIT B5).
+    await page.waitForTimeout(1500);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(120);
+    const banked = await page.evaluate(() => window.PhotonAndroidBridge.onBackPressed());
+    assert.equal(banked, true);
+    snap = await page.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(snap.state, 'title');
+    assert.ok(snap.bestDistance > 0, 'quitting from pause should bank the run');
+
+    // ENDLESS: three hull cells.
+    await page.click('[data-mode="endless"]');
+    await page.click('#btn-start');
+    await page.waitForTimeout(350);
+    snap = await page.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(snap.maxHealth, 3);
+    assert.equal(await page.locator('#hud-health .health-cell').count(), 3);
 
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ShiftLeft');
     await page.waitForTimeout(350);
-    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-survival-gameplay.png') });
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-endless-gameplay.png') });
 
     // Pause -> Resume countdown
     await page.keyboard.press('Escape');
@@ -134,6 +146,18 @@ async function verify() {
 
     const backHandled = await mPage.evaluate(() => window.PhotonAndroidBridge.onBackPressed());
     assert.equal(backHandled, true);
+
+    // Debug jump: preview later acts (gates at 4:00, the Hands at 20:00, chaos at 35:00).
+    for (const [minute, actId] of [[4.2, 'phase'], [20.5, 'hands'], [36, 'chaos']]) {
+      await mPage.goto(`${baseUrl}/?debug=1&start=${minute}`, { waitUntil: 'networkidle' });
+      await mPage.waitForTimeout(250);
+      await mPage.tap('#btn-start');
+      await mPage.waitForTimeout(2600);
+      const s = await mPage.evaluate(() => window.__PHOTON_STATE__());
+      assert.equal(s.actId, actId, `start=${minute} should land in act ${actId}`);
+      assert.ok(await mPage.locator('.debug-overlay').isVisible(), 'debug overlay visible');
+      await mPage.screenshot({ path: path.join(SHOTS_DIR, `mobile-act-${actId}.png`) });
+    }
 
     await mobileCtx.close();
 

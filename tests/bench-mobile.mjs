@@ -1,8 +1,5 @@
-import { createRequire } from 'node:module';
+import { chromium } from 'playwright';
 import { createServer } from '../server.mjs';
-
-const require = createRequire(import.meta.url);
-const { chromium } = require('C:/Users/Ifrenzy/pw-verify/node_modules/playwright');
 
 async function bench() {
   const server = createServer();

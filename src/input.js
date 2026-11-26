@@ -74,8 +74,10 @@ export function attachInputController({ canvas, onAction }) {
       const threshold = state.swiped ? SWIPE_THRESHOLD + CHAIN_RESET_GAP : SWIPE_THRESHOLD;
       if (adx >= threshold || ady >= threshold) {
         const dir = adx >= ady ? (dx > 0 ? 'right' : 'left') : (dy < 0 ? 'jump' : 'duckDown');
-        // Allow fluid chained swipes (e.g. Left -> Up or Left -> Right) without lifting finger!
-        if (!state.swiped || dir !== state.lastDir) {
+        // Chained swipes without lifting: a new direction fires at once; the same
+        // direction (left-left = two lanes) fires after a further deliberate drag.
+        const sameDirReady = dir === state.lastDir && (adx >= SWIPE_THRESHOLD + CHAIN_RESET_GAP || ady >= SWIPE_THRESHOLD + CHAIN_RESET_GAP);
+        if (!state.swiped || dir !== state.lastDir || sameDirReady) {
           onAction(dir);
           state.swiped = true;
           state.lastDir = dir;

@@ -8,29 +8,29 @@ The milestone column shows when each part is due (see README → Milestones).
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
 | 0.1 `git init` + baseline commit | M1 | [x] | [x] | [ ] | `a0af378`; `build-out/`, `local.properties` and `.shots/` ignored *(Claude, 2026-11-26)* |
-| 0.2 Vite dev/build/preview | M1 | [ ] | [ ] | [ ] | `npm run build` gives a `dist/` that plays offline |
-| 0.3 Playwright as a devDependency | M1 | [ ] | [ ] | [ ] | the tests run without `C:/Users/Ifrenzy/pw-verify` |
-| 0.4 APK build reads `dist/` | M1 | [ ] | [ ] | [ ] | the APK boots and plays on a phone |
-| 0.5 `?debug=1` perf overlay | M1 | [ ] | [ ] | [ ] | fps, frame graph, draw calls, render scale, tempo |
+| 0.2 Vite dev/build/preview | M1 | [x] | [x] | [ ] | `npm run build` gives a `dist/` that plays offline | *(Claude, 2026-11-26)*
+| 0.3 Playwright as a devDependency | M1 | [x] | [x] | [ ] | the tests run without `C:/Users/Ifrenzy/pw-verify` | *(Claude, 2026-11-26)*
+| 0.4 APK build reads `dist/` | M1 | [x] | [x] | [ ] | the APK boots and plays on a phone | *(Claude, 2026-11-26)*
+| 0.5 `?debug=1` perf overlay | M1 | [x] | [x] | [ ] | fps, frame graph, draw calls, render scale, tempo | *(Claude, 2026-11-26)*
 
 ## Lane A · Engine correctness
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| A1 Fixed 120 Hz step + interpolation + honest units | M1 | [ ] | [ ] | [ ] | same seed and inputs give the same result at 30 and 144 fps; km and km/h agree |
-| A2 Swept collision (obstacles + shards) | M1 | [ ] | [ ] | [ ] | tunnelling probe 40/40 at 20/30/60/144 fps, with boost |
-| A3 RNG split + UTC daily key | M1 | [ ] | [ ] | [ ] | daily track identical with and without inputs, in any timezone |
-| A4 Path-guarantee generator (B3, B4, B11) | M1 | [ ] | [ ] | [ ] | walls probe: 0 forced dashes under the tempo budget |
-| A5 Solver bot test | M1 | [ ] | [ ] | [ ] | 2,000 runs × every act survivable at ≥ 0.35 s reaction |
-| A6 Zero-allocation hot path | M1 | [ ] | [ ] | [ ] | flat heap over 60 s; no GC pause > 8 ms |
-| A7 Progress safety (B5) | M1 | [ ] | [ ] | [ ] | quit from pause, Back and app kill all keep shards and story |
-| A8 Frame-loop guard (B6) | M1 | [ ] | [ ] | [ ] | an injected error shows a toast and returns to the lobby |
+| A1 Fixed 120 Hz step + interpolation + honest units | M1 | [x] | [x] | [ ] | same seed and inputs give the same result at 30 and 144 fps; km and km/h agree | *(Claude, 2026-11-26)*
+| A2 Swept collision (obstacles + shards) | M1 | [x] | [x] | [ ] | tunnelling probe 40/40 at 20/30/60/144 fps, with boost | *(Claude, 2026-11-26)*
+| A3 RNG split + UTC daily key | M1 | [x] | [x] | [ ] | daily track identical with and without inputs, in any timezone | *(Claude, 2026-11-26)*
+| A4 Path-guarantee generator (B3, B4, B11) | M1 | [x] | [x] | [ ] | walls probe: 0 forced dashes under the tempo budget | *(Claude, 2026-11-26)*
+| A5 Solver bot test | M1 | [x] | [x] | [ ] | 2,000 runs × every act survivable at ≥ 0.35 s reaction | *(Claude, 2026-11-26)*
+| A6 Zero-allocation hot path | M1 | [x] | [~] | [ ] | flat heap over 60 s; no GC pause > 8 ms | *(engine pooled; Canvas renderer still allocates; closes with M2)*
+| A7 Progress safety (B5) | M1 | [x] | [x] | [ ] | quit from pause, Back and app kill all keep shards and story | *(Claude, 2026-11-26)*
+| A8 Frame-loop guard (B6) | M1 | [x] | [x] | [ ] | an injected error shows a toast and returns to the lobby | *(Claude, 2026-11-26)*
 
 ## Lane G · Gameplay and content
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| G1 Health redesign + Repair Cell + pity timer + modes | M1 | [ ] | [ ] | [ ] | every hit −1; chasm is the only instant end; repair arrives ≤ 25 s after a hit |
-| G2 Speed curve + act timeline + tempo scalar | M1 | [ ] | [ ] | [ ] | timeline test: no act content before its distance |
-| G3 Shape language (jump / slide / dodge / phase) | M1 | [ ] | [ ] | [ ] | 5 testers name the right move from a still frame |
+| G1 Health redesign + Repair Cell + pity timer + modes | M1 | [x] | [x] | [ ] | every hit −1; chasm is the only instant end; repair arrives ≤ 25 s after a hit | *(Claude, 2026-11-26)*
+| G2 Speed curve + act timeline + tempo scalar | M1 | [x] | [x] | [ ] | timeline test: no act content before its distance | *(Claude, 2026-11-26)*
+| G3 Shape language (jump / slide / dodge / phase) | M1 | [x] | [x] | [ ] | 5 testers name the right move from a still frame | *(Claude, 2026-11-26)*
 | G4 Moving obstacles + rooftops + stomp | M5 | [ ] | [ ] | [ ] | every mover shows its tell; solver passes |
 | G5 Architect's Hands (6 moves) + Encounters | M5 | [ ] | [ ] | [ ] | shadow or bracket ≥ 1 s ahead; full repair on surviving |
 | G6 Glitch traps ×8 + fair rules + habit learning | M5 | [ ] | [ ] | [ ] | tell ≥ 0.6 s; never kill instantly; Daily still identical |
@@ -83,11 +83,11 @@ The milestone column shows when each part is due (see README → Milestones).
 ## Lane C · Mobile and Android
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| C1.1 Throttle rendering when paused or hidden | M1 | [ ] | [ ] | [ ] | idle CPU drops on the pause screen |
-| C1.2 Suspend and resume the AudioContext | M1 | [ ] | [ ] | [ ] | `suspended` in the background |
-| C1.3 `pauseTimers`/`resumeTimers` | M1 | [ ] | [ ] | [ ] | no timers firing while backgrounded |
-| C1.4 Haptic patterns with amplitude | M1 | [ ] | [ ] | [ ] | the crash plays 3 pulses on a real phone |
-| C1.5 Same-direction chained swipes | M1 | [ ] | [ ] | [ ] | left-left without lifting moves 2 lanes |
+| C1.1 Throttle rendering when paused or hidden | M1 | [x] | [x] | [ ] | idle CPU drops on the pause screen | *(Claude, 2026-11-26)*
+| C1.2 Suspend and resume the AudioContext | M1 | [x] | [x] | [ ] | `suspended` in the background | *(Claude, 2026-11-26)*
+| C1.3 `pauseTimers`/`resumeTimers` | M1 | [x] | [x] | [ ] | no timers firing while backgrounded | *(Claude, 2026-11-26)*
+| C1.4 Haptic patterns with amplitude | M1 | [x] | [x] | [ ] | the crash plays 3 pulses on a real phone | *(Claude, 2026-11-26)*
+| C1.5 Same-direction chained swipes | M1 | [x] | [x] | [ ] | left-left without lifting moves 2 lanes | *(Claude, 2026-11-26)*
 | C2.1 Real-phone tuning of AUTO quality | M7 | [ ] | [ ] | [ ] | targets in README met |
 | C2.2 Gradle wrapper, version bump, icon, splash, signed sideload APK | M7 | [ ] | [ ] | [ ] | builds clean; installs on a phone |
 | C2.3 PWA icons + service worker | M7 | [ ] | [ ] | [ ] | installable and playable offline |

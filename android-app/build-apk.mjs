@@ -143,17 +143,13 @@ function run(exe, args, opts = {}) {
 }
 
 function syncGameAssets() {
-  const wwwSrc = path.join(ASSETS_WWW, 'src');
-  fs.mkdirSync(wwwSrc, { recursive: true });
-
-  for (const file of ['index.html', 'styles.css', 'manifest.json']) {
-    fs.copyFileSync(path.join(GAME_ROOT, file), path.join(ASSETS_WWW, file));
+  // Ship the Vite production build (bundled, minified, no CDN), not raw source.
+  const dist = path.join(GAME_ROOT, 'dist');
+  if (!fs.existsSync(path.join(dist, 'index.html'))) {
+    throw new Error('dist/ is missing: run "npm run build" first (or "npm run apk").');
   }
-  for (const entry of fs.readdirSync(path.join(GAME_ROOT, 'src'))) {
-    if (entry.endsWith('.js')) {
-      fs.copyFileSync(path.join(GAME_ROOT, 'src', entry), path.join(wwwSrc, entry));
-    }
-  }
+  fs.rmSync(ASSETS_WWW, { recursive: true, force: true });
+  fs.cpSync(dist, ASSETS_WWW, { recursive: true });
 }
 
 function generateIcons() {

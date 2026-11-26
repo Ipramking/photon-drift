@@ -1369,3 +1369,42 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* --- 2.0: debug overlay (?debug=1) and error toast --- */
+.debug-overlay {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom) + 150px);
+  left: max(8px, env(safe-area-inset-left));
+  z-index: 9999;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(2, 4, 12, 0.72);
+  color: #9ff7ff;
+  font: 600 10.5px/1.45 ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.pd-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 24px);
+  z-index: 9998;
+  max-width: min(92vw, 420px);
+  padding: 10px 14px;
+  border: 1px solid rgba(0, 245, 255, 0.45);
+  border-radius: 12px;
+  background: rgba(6, 3, 18, 0.94);
+  color: #e6f7ff;
+  font: 600 13px/1.35 system-ui, sans-serif;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+}
+
+.pd-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

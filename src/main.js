@@ -1,4 +1,5 @@
 import {
+  ACTS,
   CRAFTS,
   GAME_MODES,
   PHASE_PALETTES,
@@ -6,6 +7,7 @@ import {
   TRAILS,
   UPGRADES,
   WORLD_THEMES,
+  minutesToMeters,
 } from './config.js';
 import { GameEngine } from './engine.js';
 import { NeonRenderer } from './renderer.js';
@@ -13,7 +15,7 @@ import { SynthAudio } from './audio.js';
 import { HapticsManager } from './haptics.js';
 import { attachInputController } from './input.js';
 import { getMissionSpec } from './missions.js';
-import { STORY_CHAPTERS } from './story.js';
+import { STORY_CHAPTERS, formatChapterDepth } from './story.js';
 import {
   loadSave,
   persistSave,
@@ -32,6 +34,7 @@ const el = {
   hudHealth: document.getElementById('hud-health'),
   hudSector: document.getElementById('hud-sector'),
   hudDistance: document.getElementById('hud-distance'),
+  hudDistanceUnit: document.getElementById('hud-distance-unit'),
   hudSpeed: document.getElementById('hud-speed'),
   sectorBanner: document.getElementById('sector-banner'),
   sectorBannerTitle: document.getElementById('sector-banner-title'),
@@ -137,6 +140,40 @@ function formatInt(n) {
   return Math.floor(n).toLocaleString('en-US');
 }
 
+function formatDistance(meters) {
+  return meters >= 10000 ? `${(meters / 1000).toFixed(1)} km` : `${formatInt(meters)} m`;
+}
+
+// --- Debug tools: ?debug=1 shows a perf overlay; &start=<minutes> jumps a new run
+// straight to that point of the timeline (debug runs are never banked). ---
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const DEBUG = URL_PARAMS.has('debug');
+const DEBUG_START_MIN = DEBUG ? Math.max(0, Number(URL_PARAMS.get('start')) || 0) : 0;
+let debugEl = null;
+const debugFrames = new Float32Array(120);
+let debugIdx = 0;
+let debugLastAt = 0;
+
+function updateDebugOverlay(now, frameDt, steps, snap) {
+  if (!DEBUG) return;
+  if (!debugEl) {
+    debugEl = document.createElement('div');
+    debugEl.className = 'debug-overlay';
+    document.body.appendChild(debugEl);
+  }
+  debugFrames[debugIdx++ % debugFrames.length] = frameDt * 1000;
+  if (now - debugLastAt < 250) return;
+  debugLastAt = now;
+  const samples = Array.from(debugFrames).filter((v) => v > 0).sort((a, b) => a - b);
+  if (!samples.length) return;
+  const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
+  const p95 = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.95))];
+  debugEl.textContent =
+    `${Math.round(1000 / avg)} fps · avg ${avg.toFixed(1)} ms · p95 ${p95.toFixed(1)} ms · ticks ${steps}\n` +
+    `${snap.speedKmh} km/h · ${(snap.distance / 1000).toFixed(2)} km · ${snap.actName} · ${snap.sectorName}\n` +
+    `obstacles ${snap.obstacleCount} · fx ${engine.particles.length} · dpr ${renderer.dpr.toFixed(2)} · ${renderer.width}×${renderer.height}`;
+}
+
 function applyAllPreferences() {
   const q = QUALITY_PRESETS[save.quality] || QUALITY_PRESETS.ultra;
   renderer.setQuality(q.id);
@@ -175,7 +212,7 @@ function syncHomeUI() {
   el.homeCraftPerk.textContent = craft.perk;
 
   el.titleBestScore.textContent = formatInt(save.bestScore);
-  el.titleBestDist.textContent = `${formatInt(save.bestDistance)} m`;
+  el.titleBestDist.textContent = formatDistance(save.bestDistance);
   el.titleDailyBest.textContent = formatInt(save.dailyBestScore);
 
   el.navHangarSub.textContent = `${craft.name.split(' ')[0]} · ${pal.name}`;
@@ -380,16 +417,16 @@ function renderStoryLog() {
       ? `
         <div class="mission-top">
           <div class="mission-title" style="color:${ch.color}">${ch.speaker} · ${ch.title}</div>
-          <span class="badge-chip equipped">${ch.meters}m</span>
+          <span class="badge-chip equipped">${formatChapterDepth(ch)}</span>
         </div>
         <div class="mission-desc" style="color:#e6efff;margin-top:5px;">"${ch.text}"</div>
       `
       : `
         <div class="mission-top">
           <div class="mission-title" style="opacity:0.55">ENCRYPTED TRANSMISSION</div>
-          <span class="badge-chip owned">REACH ${ch.meters}m</span>
+          <span class="badge-chip owned">REACH ${formatChapterDepth(ch)}</span>
         </div>
-        <div class="mission-desc">Travel deeper across intertwined biomes to decrypt this log.</div>
+        <div class="mission-desc">Run this deep in a single run to recover this memory.</div>
       `;
     el.drawerBody.appendChild(card);
   }
@@ -579,6 +616,7 @@ function launchNewRun() {
   closeDrawer();
   audio.unlock();
   haptics.trigger('uiTap');
+  bankRunIfActive();
   engine.startRun({
     mode: save.selectedMode,
     craft: save.selectedCraft,
@@ -587,6 +625,8 @@ function launchNewRun() {
     theme: save.selectedTheme,
     upgrades: save.upgrades,
   });
+  if (DEBUG_START_MIN > 0) engine.debugJumpTo(minutesToMeters(DEBUG_START_MIN));
+  clearPendingRun();
   const startSnap = engine.getSnapshot();
   resetHudCache();
   syncScreens();
@@ -602,9 +642,80 @@ function launchNewRun() {
   });
 }
 
+// --- Run banking (AUDIT B5): a run's shards and story are kept however it ends ---
+const PENDING_KEY = 'photon_drift_pending_run_v1';
+
+function runSummary(snap) {
+  return {
+    mode: snap.mode,
+    score: snap.score,
+    distance: snap.distance,
+    maxCombo: snap.maxCombo,
+    multiplier: snap.multiplier,
+    unlockedStoryIds: [...(snap.unlockedStoryIds || [])],
+    stats: { ...snap.stats },
+  };
+}
+
+function savePendingRun() {
+  if (engine.debugRun || !(engine.state === 'playing' || engine.state === 'paused')) return;
+  try {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify(runSummary(engine.getSnapshot())));
+  } catch {
+    // storage full or blocked: nothing else we can do
+  }
+}
+
+function clearPendingRun() {
+  try {
+    window.localStorage.removeItem(PENDING_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function bankPendingRunFromLastSession() {
+  try {
+    const raw = window.localStorage.getItem(PENDING_KEY);
+    if (!raw) return;
+    window.localStorage.removeItem(PENDING_KEY);
+    const pending = JSON.parse(raw);
+    if (pending && pending.stats && Number.isFinite(pending.distance)) {
+      save = recordRunResult(save, pending).save;
+    }
+  } catch {
+    // ignore a corrupt checkpoint
+  }
+}
+
+/** Banks the current run if one is in progress (quit from pause, restart, Back). */
+function bankRunIfActive() {
+  if (!(engine.state === 'playing' || engine.state === 'paused')) return null;
+  clearPendingRun();
+  if (engine.debugRun || engine.distance < 1) return null;
+  const result = recordRunResult(save, runSummary(engine.getSnapshot()));
+  save = result.save;
+  return result;
+}
+
+function persistStoryUnlock(chapterId) {
+  if (engine.debugRun || (save.unlockedStoryIds || []).includes(chapterId)) return;
+  save = { ...save, unlockedStoryIds: [...(save.unlockedStoryIds || []), chapterId] };
+  persistSave(save);
+}
+
+function handleEngineEvents(events) {
+  for (const ev of events) {
+    if (ev.type === 'storyTransmission' && ev.chapter) persistStoryUnlock(ev.chapter.id);
+  }
+}
+
 function handleCrashOverlay(snap) {
   audio.setMusicState({ active: false });
-  const result = recordRunResult(save, snap);
+  clearPendingRun();
+  const result = engine.debugRun
+    ? { save, isNewBest: false, totalShardsEarned: 0, missionBonusShards: 0, completedMissions: [] }
+    : recordRunResult(save, runSummary(snap));
   save = result.save;
   syncHomeUI();
 
@@ -628,7 +739,7 @@ function handleCrashOverlay(snap) {
 
   el.goScore.textContent = formatInt(snap.score);
   el.goBest.textContent = formatInt(save.bestScore);
-  el.goDistance.textContent = `${formatInt(snap.distance)} m`;
+  el.goDistance.textContent = formatDistance(snap.distance);
   el.goCombo.textContent = `${snap.maxCombo} (x${snap.multiplier})`;
   el.goShards.textContent = formatInt(snap.stats.shards);
   el.goBreaks.textContent = formatInt(snap.stats.phaseBreaks);
@@ -704,7 +815,9 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     }
     if (snap.distance !== hudCache.dist) {
       hudCache.dist = snap.distance;
-      el.hudDistance.textContent = formatInt(snap.distance);
+      const km = snap.distance >= 10000;
+      el.hudDistance.textContent = km ? (snap.distance / 1000).toFixed(1) : formatInt(snap.distance);
+      if (el.hudDistanceUnit) el.hudDistanceUnit.textContent = km ? ' km' : ' m';
     }
     if (snap.speedKmh !== hudCache.speed) {
       hudCache.speed = snap.speedKmh;
@@ -739,10 +852,14 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     if (comboText) el.hudCombo.textContent = comboText;
   }
 
-  const showStory = Boolean(snap.activeTransmission && snap.transmissionTimer > 0 && snap.state === 'playing' && snap.resumeCountdown <= 0);
-  const showSector = !showStory && snap.sectorBannerTimer > 0 && snap.state === 'playing' && snap.resumeCountdown <= 0;
+  const live = snap.state === 'playing' && snap.resumeCountdown <= 0;
+  const showStory = Boolean(snap.activeTransmission && snap.transmissionTimer > 0 && live);
+  const showAct = !showStory && snap.actBannerTimer > 0 && live;
+  const showSector = !showStory && (showAct || (snap.sectorBannerTimer > 0 && live));
   const bannerKey = showStory
     ? `story:${snap.activeTransmission.id}`
+    : showAct
+    ? `act:${snap.actId}`
     : showSector
     ? `sector:${snap.sectorId}`
     : 'none';
@@ -754,8 +871,12 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
       el.storySpeaker.textContent = `${snap.activeTransmission.speaker} // ${snap.activeTransmission.title}`;
       el.storySpeaker.style.color = snap.activeTransmission.color || '#c77dff';
       el.storyText.textContent = `"${snap.activeTransmission.text}"`;
+    } else if (showAct) {
+      const actNo = Math.max(0, ACTS.findIndex((a) => a.id === snap.actId));
+      el.sectorBannerTitle.textContent = `ACT ${actNo} // ${snap.actName}`;
+      el.sectorBannerSub.textContent = snap.actSubtitle;
     } else if (showSector) {
-      el.sectorBannerTitle.textContent = `BIOME 0${snap.sectorId} // ${snap.sectorName}`;
+      el.sectorBannerTitle.textContent = `SECTOR // ${snap.sectorName}`;
       el.sectorBannerSub.textContent = snap.sectorSubtitle;
     }
   }
@@ -941,12 +1062,13 @@ el.btnPhase.addEventListener('pointerdown', (e) => {
 el.btnMute.addEventListener('click', toggleMute);
 el.btnPause.addEventListener('click', () => handleAction('pause'));
 el.btnResume.addEventListener('click', () => handleAction('pause'));
-el.btnRestartPause.addEventListener('click', launchNewRun);
+el.btnRestartPause.addEventListener('click', launchNewRun); // launchNewRun banks the paused run first
 el.btnFinishZen.addEventListener('click', () => engine.finishRunEarly());
 el.btnToggleSound.addEventListener('click', toggleMute);
 el.btnToggleMotion.addEventListener('click', toggleReducedMotion);
 
 el.btnTitlePause.addEventListener('click', () => {
+  bankRunIfActive();
   engine.returnToTitle();
   audio.setMusicState({ active: false });
   applyAllPreferences();
@@ -1034,12 +1156,19 @@ bindPadButton(el.padRight, 'right');
 bindPadButton(el.padJump, 'jump');
 bindPadButton(el.padDuck, 'duckDown', 'duckUp');
 
-// Auto-pause when tab/app goes to background (essential for Android WebView lifecycle!)
+// Background: pause, checkpoint the run (Android may kill the app) and silence audio.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && engine.state === 'playing') {
-    engine.pause();
-    audio.setMusicState({ active: false });
-    syncScreens();
+  if (document.hidden) {
+    if (engine.state === 'playing') {
+      engine.pause();
+      audio.setMusicState({ active: false });
+      syncScreens();
+    }
+    savePendingRun();
+    audio.suspend();
+  } else {
+    audio.resumeContext();
+    forceRender = true;
   }
 });
 
@@ -1057,6 +1186,7 @@ window.PhotonAndroidBridge = {
       return true;
     }
     if (engine.state === 'paused' || engine.state === 'gameover') {
+      bankRunIfActive();
       engine.returnToTitle();
       audio.setMusicState({ active: false });
       applyAllPreferences();
@@ -1072,17 +1202,21 @@ window.PhotonAndroidBridge = {
       audio.setMusicState({ active: false });
       syncScreens();
     }
+    savePendingRun();
+    audio.suspend();
   },
 };
 
 function handleResize() {
   renderer.resize(window.innerWidth, window.innerHeight);
+  forceRender = true;
 }
 window.addEventListener('resize', handleResize);
 handleResize();
 
 attachInputController({ canvas: el.canvas, onAction: handleAction });
 
+bankPendingRunFromLastSession();
 applyAllPreferences();
 syncHomeUI();
 syncScreens();
@@ -1093,22 +1227,92 @@ window.__PHOTON_STATE__ = () => ({
   controlScheme: save.controlScheme,
   quality: save.quality,
   shardsWallet: save.shardsWallet,
+  bestDistance: save.bestDistance,
+  totalRuns: save.totalRuns,
 });
 
-// Main animation loop
+// --- Main loop: fixed-step simulation, interpolated rendering, throttled when idle ---
 let lastFrame = performance.now();
 let prevState = engine.state;
+var forceRender = true;
+let renderDtAcc = 0;
+let stateAge = 0;
+let errorTimes = [];
+let loopDead = false;
+
+function renderBudgetHz() {
+  if (engine.state === 'paused') return 0; // frozen scene, drawn once
+  if (engine.state === 'title' && activeDrawer) return 20;
+  if (engine.state === 'gameover') return stateAge < 2.5 ? 60 : 12;
+  return Infinity;
+}
+
+function showToast(text) {
+  let toast = document.getElementById('pd-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'pd-toast';
+    toast.className = 'pd-toast';
+    toast.setAttribute('role', 'status');
+    document.body.appendChild(toast);
+  }
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toast.classList.remove('show'), 3200);
+}
+
+function handleFrameError(err) {
+  console.error('[photon-drift] frame error', err);
+  const now = performance.now();
+  errorTimes = errorTimes.filter((t) => now - t < 5000);
+  errorTimes.push(now);
+  if (errorTimes.length > 4) {
+    loopDead = true;
+    showToast('Photon Drift hit a problem. Reload the page to keep playing.');
+    return;
+  }
+  try {
+    bankRunIfActive();
+    engine.returnToTitle();
+    audio.setMusicState({ active: false });
+    applyAllPreferences();
+    syncHomeUI();
+    syncScreens();
+  } catch (recoveryError) {
+    console.error('[photon-drift] recovery failed', recoveryError);
+  }
+  showToast('Something glitched. Your run was saved, back to the lobby.');
+}
 
 function frame(now) {
-  const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+  if (loopDead) return;
+  const dt = Math.min(0.25, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
+  try {
+    tickFrame(now, dt);
+  } catch (err) {
+    handleFrameError(err);
+  }
+  window.requestAnimationFrame(frame);
+}
 
-  engine.step(dt);
+function tickFrame(now, dt) {
+  const steps = engine.advance(dt);
   const events = engine.consumeEvents();
-  audio.handleEvents(events);
-  haptics.handleEvents(events);
+  if (events.length) {
+    audio.handleEvents(events);
+    haptics.handleEvents(events);
+    handleEngineEvents(events);
+  }
 
   const snap = engine.getSnapshot();
+  if (engine.state !== prevState) {
+    stateAge = 0;
+    forceRender = true;
+  } else {
+    stateAge += dt;
+  }
 
   if (engine.state === 'playing') {
     audio.setMusicState({
@@ -1130,8 +1334,20 @@ function frame(now) {
   }
 
   prevState = engine.state;
-  renderer.render(engine);
-  window.requestAnimationFrame(frame);
+
+  renderDtAcc += dt;
+  const budget = renderBudgetHz();
+  if (forceRender || (budget > 0 && renderDtAcc >= 1 / budget - 0.002)) {
+    forceRender = false;
+    engine.beginRenderView();
+    try {
+      renderer.render(engine, Math.min(renderDtAcc, 0.1));
+    } finally {
+      engine.endRenderView();
+    }
+    renderDtAcc = 0;
+  }
+  updateDebugOverlay(now, dt, steps, snap);
 }
 
 window.requestAnimationFrame(frame);

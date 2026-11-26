@@ -255,7 +255,7 @@ export class NeonRenderer {
     return this._gradCache;
   }
 
-  _makeProjection(engine) {
+  _makeProjection(engine, frameDt = 1 / 60) {
     const w = this.width;
     const h = this.height;
     const isPortrait = h > w * 1.05;
@@ -270,12 +270,16 @@ export class NeonRenderer {
     const targetCamY = isTitle ? (isPortrait ? 2.65 : 1.78) : (3.55 + p.y * 0.34);
     const targetRoll = clamp(-p.vx * 0.0085, -0.095, 0.095) * motionScale;
     const boostFov = (p.hyperSurgeTimer > 0 ? 0.15 : 0) + (p.boostTimer > 0 ? 0.08 : 0);
-    const targetFov = 1.0 + boostFov + ((engine.speed - PHYSICS.baseSpeed) / 160);
+    const speedT = clamp((engine.speed - PHYSICS.baseSpeed) / (PHYSICS.maxSpeed - PHYSICS.baseSpeed), 0, 1.2);
+    const targetFov = 1.0 + boostFov + speedT * 0.34;
 
-    this._camX += (targetCamX - this._camX) * 0.14;
-    this._camY += (targetCamY - this._camY) * 0.14;
-    this._camRoll += (targetRoll - this._camRoll) * 0.14;
-    this._fov += (targetFov - this._fov) * 0.1;
+    // Frame-rate independent smoothing (same feel at 30, 60, 90 or 144 Hz; AUDIT B8).
+    const camK = 1 - Math.exp(-9.05 * frameDt);
+    const fovK = 1 - Math.exp(-6.3 * frameDt);
+    this._camX += (targetCamX - this._camX) * camK;
+    this._camY += (targetCamY - this._camY) * camK;
+    this._camRoll += (targetRoll - this._camRoll) * camK;
+    this._fov += (targetFov - this._fov) * fovK;
 
     const shakeMag = engine.shakeIntensity * 14 * motionScale;
     const shakeX = shakeMag > 0.1 ? Math.sin(engine.time * 67) * shakeMag : 0;
@@ -289,7 +293,10 @@ export class NeonRenderer {
     const camX = this._camX;
     const camY = this._camY;
 
-    const project = (wx, wy, wz) => {
+    // World entities are drawn where they were between the last two ticks
+    // (interpolation); things attached to the player use projectLocal.
+    const zShift = engine.renderZShift || 0;
+    const projectLocal = (wx, wy, wz) => {
       const rz = wz - camZ;
       if (rz <= 0.45) return null;
       const scale = focal / rz;
@@ -302,15 +309,29 @@ export class NeonRenderer {
         rz,
       };
     };
+    const project = (wx, wy, wz) => {
+      const rz = wz + zShift - camZ;
+      if (rz <= 0.45) return null;
+      const scale = focal / rz;
+      const rx = (wx - camX) * scale;
+      const ry = (camY - wy) * scale;
+      return {
+        x: cx + rx * cosR - ry * sinR + shakeX,
+        y: horizonY + rx * sinR + ry * cosR + shakeY,
+        scale,
+        rz,
+      };
+    };
 
-    return { w, h, cx, horizonY, project, isPortrait, camX };
+    const farZ = engine.viewZ || PHYSICS.spawnZ;
+    return { w, h, cx, horizonY, project, projectLocal, isPortrait, camX, farZ };
   }
 
-  render(engine) {
+  render(engine, frameDt = 1 / 60) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    const view = this._makeProjection(engine);
+    const view = this._makeProjection(engine, frameDt);
     const biome = this._resolveBiome(engine.biomeState);
     const grads = this._ensureBackdropGradients(ctx, view, biome);
     const dist = engine.state === 'title' ? engine.demoDistance : engine.distance;
@@ -331,7 +352,7 @@ export class NeonRenderer {
     // 4. Floor entities (chasms, boost pads, rearrange telegraphs, glide rails)
     for (let i = 0; i < engine.obstacles.length; i++) {
       const obs = engine.obstacles[i];
-      if (obs.z <= -6 || obs.z >= PHYSICS.spawnZ) continue;
+      if (obs.z <= -6 || obs.z >= view.farZ) continue;
       if (obs.kind === 'gap') {
         this._drawGap(ctx, view, obs, engine.time);
       } else if (obs.kind === 'boostPad') {
@@ -354,27 +375,27 @@ export class NeonRenderer {
 
     if (this.quality.arches) {
       const archSpacing = 34;
-      const archOffset = (dist * 1.82) % archSpacing;
-      for (let z = archSpacing - archOffset; z < PHYSICS.spawnZ; z += archSpacing) {
+      const archOffset = dist % archSpacing;
+      for (let z = archSpacing - archOffset; z < view.farZ; z += archSpacing) {
         if (z > -4) queue.push({ z, kind: 0, ref: z });
       }
     }
 
     for (let i = 0; i < engine.obstacles.length; i++) {
       const obs = engine.obstacles[i];
-      if (obs.kind !== 'gap' && obs.kind !== 'boostPad' && !obs.shattered && obs.z > -7 && obs.z < PHYSICS.spawnZ) {
+      if (obs.kind !== 'gap' && obs.kind !== 'boostPad' && !obs.shattered && obs.z > -7 && obs.z < view.farZ) {
         queue.push({ z: obs.z, kind: 1, ref: obs });
       }
     }
     for (let i = 0; i < engine.collectibles.length; i++) {
       const item = engine.collectibles[i];
-      if (!item.collected && item.z > -5 && item.z < PHYSICS.spawnZ) {
+      if (!item.collected && item.z > -5 && item.z < view.farZ) {
         queue.push({ z: item.z, kind: 2, ref: item });
       }
     }
     for (let i = 0; i < engine.phantomHands.length; i++) {
       const hand = engine.phantomHands[i];
-      if (hand.alpha > 0.02 && hand.anchorZ > 2 && hand.anchorZ < PHYSICS.spawnZ) {
+      if (hand.alpha > 0.02 && hand.anchorZ > 2 && hand.anchorZ < view.farZ) {
         queue.push({ z: hand.anchorZ - 0.6, kind: 3, ref: hand });
       }
     }
@@ -579,7 +600,7 @@ export class NeonRenderer {
   _draw3DBiomeTerrain(ctx, view, biome, dist, time) {
     const { project } = view;
     const stepZ = 16;
-    const scroll = dist * 1.82;
+    const scroll = dist;
     const baseIdx = Math.floor(scroll / stepZ);
     const subOffset = scroll % stepZ;
     const count = 8;
@@ -595,7 +616,7 @@ export class NeonRenderer {
       for (let i = count - 1; i >= 0; i--) {
         const z0 = (i + 1) * stepZ - subOffset;
         const z1 = i * stepZ - subOffset;
-        if (z0 < 1 || z1 > PHYSICS.spawnZ) continue;
+        if (z0 < 1 || z1 > view.farZ) continue;
 
         const h0 = this.mountainHeights[(baseIdx + i + 1) % this.mountainHeights.length];
         const h1 = this.mountainHeights[(baseIdx + i) % this.mountainHeights.length];
@@ -618,7 +639,7 @@ export class NeonRenderer {
           const l2 = project(side * (TRACK_HALF_WIDTH + 5.8), -0.1, z1);
           const l3 = project(side * (TRACK_HALF_WIDTH + 5.8), -0.1, z0);
           if (l0 && l1 && l2 && l3) {
-            ctx.fillStyle = hexToRgba('#ff4800', 0.48 * clamp(1 - z1 / PHYSICS.spawnZ, 0.1, 0.75));
+            ctx.fillStyle = hexToRgba('#ff4800', 0.48 * clamp(1 - z1 / view.farZ, 0.1, 0.75));
             ctx.beginPath();
             ctx.moveTo(l0.x, l0.y); ctx.lineTo(l3.x, l3.y); ctx.lineTo(l2.x, l2.y); ctx.lineTo(l1.x, l1.y);
             ctx.closePath();
@@ -634,7 +655,7 @@ export class NeonRenderer {
         const f1 = project(farX, yf1, z1);
         if (!a0 || !a1 || !m0 || !m1 || !f0 || !f1) continue;
 
-        const fade = clamp(1 - z1 / PHYSICS.spawnZ, 0.08, 0.75);
+        const fade = clamp(1 - z1 / view.farZ, 0.08, 0.75);
 
         ctx.fillStyle = hexToRgba(biome.terrainFill, fade * 0.95);
         ctx.beginPath();
@@ -675,7 +696,7 @@ export class NeonRenderer {
   _drawTrack(ctx, view, biome, grads, dist, time) {
     const { project } = view;
     const nearZ = -5.5;
-    const farZ = PHYSICS.spawnZ;
+    const farZ = view.farZ;
 
     const fl = project(-TRACK_HALF_WIDTH, 0, farZ);
     const fr = project(TRACK_HALF_WIDTH, 0, farZ);
@@ -711,7 +732,7 @@ export class NeonRenderer {
 
     // Batched horizontal grid lines in 2 depth bands (2 stroke calls instead of 30!)
     const spacing = 6.2;
-    const scrollOffset = (dist * 1.82) % spacing;
+    const scrollOffset = dist % spacing;
     ctx.lineWidth = 1.2;
 
     ctx.strokeStyle = hexToRgba(biome.gridColor, 0.34);
@@ -770,7 +791,7 @@ export class NeonRenderer {
 
     // Roadside speed pylons (batched per side!)
     const pylonSpacing = 20;
-    const pylonOffset = (dist * 1.82) % pylonSpacing;
+    const pylonOffset = dist % pylonSpacing;
     ctx.lineWidth = 1.6;
     for (const side of [-1, 1]) {
       const px = side * (TRACK_HALF_WIDTH + 1.45);
@@ -799,7 +820,7 @@ export class NeonRenderer {
     const rb = project(halfSpan, 0, z);
     if (!lb || !lt || !lc || !rc || !rt || !rb) return;
 
-    const fade = clamp(1 - z / PHYSICS.spawnZ, 0.08, 0.6);
+    const fade = clamp(1 - z / view.farZ, 0.08, 0.6);
     ctx.strokeStyle = hexToRgba(biome.archColor || biome.railColor, fade);
     ctx.lineWidth = Math.max(1.2, lb.scale * 0.1);
     ctx.beginPath();
@@ -1028,7 +1049,7 @@ export class NeonRenderer {
   }
 
   _drawObstacle(ctx, view, obs, engine) {
-    const fade = clamp(1 - (obs.z - 32) / (PHYSICS.spawnZ - 32), 0.18, 1);
+    const fade = clamp(1 - (obs.z - 32) / (view.farZ - 32), 0.18, 1);
     const prevAlpha = ctx.globalAlpha;
     if (fade < 0.98) ctx.globalAlpha = fade;
 
@@ -1100,7 +1121,7 @@ export class NeonRenderer {
 
   _drawPillar(ctx, view, obs, time) {
     const spec = OBSTACLE_SPECS.pillar;
-    const isFractured = obs.lethal === false;
+    const isFractured = false;
     const strokeCol = obs.moveType === 'hand' ? '#c77dff' : isFractured ? '#ffaa33' : spec.color;
     const lift = obs.yOffset || 0;
 
@@ -1144,7 +1165,7 @@ export class NeonRenderer {
   _drawBarrier(ctx, view, obs, time) {
     const { project } = view;
     const spec = OBSTACLE_SPECS.barrier;
-    const color = obs.lethal === false ? '#ffd166' : spec.color;
+    const color = spec.color;
     this._drawFloorReflection(ctx, view, obs.x, obs.z, obs.width, color, 0.24);
 
     const hw = obs.width * 0.5;
@@ -1179,11 +1200,14 @@ export class NeonRenderer {
     const h = bl.y - tl.y;
     const cw = Math.max(4, (tr.x - tl.x) * 0.16);
     ctx.strokeStyle = '#fff5cc';
-    ctx.lineWidth = Math.max(1.4, bl.scale * 0.055);
+    ctx.lineWidth = Math.max(1.6, bl.scale * 0.07);
     ctx.beginPath();
-    ctx.moveTo(cx - cw, midY + h * 0.15);
-    ctx.lineTo(cx, midY - h * 0.2);
-    ctx.lineTo(cx + cw, midY + h * 0.15);
+    for (const off of [-1.4, 0, 1.4]) {
+      const ox = off * cw * 1.6;
+      ctx.moveTo(cx + ox - cw, midY + h * 0.15);
+      ctx.lineTo(cx + ox, midY - h * 0.2);
+      ctx.lineTo(cx + ox + cw, midY + h * 0.15);
+    }
     ctx.stroke();
   }
 
@@ -1200,9 +1224,9 @@ export class NeonRenderer {
     const lowR = project(obs.x + hw, obs.bottomY, obs.z);
     if (!gbl || !gbr || !topL || !topR || !lowL || !lowR) return;
 
-    this._drawFloorReflection(ctx, view, obs.x, obs.z, obs.width * 0.85, '#ff70c8', 0.16);
+    this._drawFloorReflection(ctx, view, obs.x, obs.z, obs.width * 0.85, '#3a86ff', 0.16);
 
-    ctx.strokeStyle = 'rgba(255, 43, 110, 0.78)';
+    ctx.strokeStyle = 'rgba(58, 134, 255, 0.8)';
     ctx.lineWidth = Math.max(1.8, gbl.scale * 0.085);
     ctx.beginPath();
     ctx.moveTo(gbl.x, gbl.y); ctx.lineTo(topL.x, topL.y);
@@ -1211,10 +1235,10 @@ export class NeonRenderer {
 
     const box = this._drawBox3D(
       ctx, view, obs.x, obs.bottomY, obs.z, obs.width, obs.height, obs.depth,
-      'rgba(66, 8, 42, 0.92)', 'rgba(38, 4, 24, 0.92)', 'rgba(125, 20, 78, 0.88)', spec.color
+      'rgba(10, 30, 78, 0.92)', 'rgba(6, 18, 52, 0.92)', 'rgba(24, 66, 150, 0.88)', spec.color
     );
 
-    ctx.strokeStyle = '#ff94d8';
+    ctx.strokeStyle = '#9cc4ff';
     ctx.lineWidth = Math.max(2.2, lowL.scale * 0.095);
     ctx.beginPath();
     ctx.moveTo(lowL.x, lowL.y); ctx.lineTo(lowR.x, lowR.y);
@@ -1225,12 +1249,15 @@ export class NeonRenderer {
       const cy = (box.ftl.y + lowL.y) * 0.5;
       const cw = Math.max(4, (lowR.x - lowL.x) * 0.16);
       const ch = Math.max(4, (lowL.y - box.ftl.y) * 0.2);
-      ctx.strokeStyle = '#ffe2f5';
-      ctx.lineWidth = Math.max(1.4, lowL.scale * 0.055);
+      ctx.strokeStyle = '#e6f0ff';
+      ctx.lineWidth = Math.max(1.6, lowL.scale * 0.07);
       ctx.beginPath();
-      ctx.moveTo(cx - cw, cy - ch * 0.5);
-      ctx.lineTo(cx, cy + ch * 0.85);
-      ctx.lineTo(cx + cw, cy - ch * 0.5);
+      for (const off of [-1.4, 0, 1.4]) {
+        const ox = off * cw * 1.6;
+        ctx.moveTo(cx + ox - cw, cy - ch * 0.5);
+        ctx.lineTo(cx + ox, cy + ch * 0.85);
+        ctx.lineTo(cx + ox + cw, cy - ch * 0.5);
+      }
       ctx.stroke();
     }
   }
@@ -1315,7 +1342,7 @@ export class NeonRenderer {
     const pos = project(item.x, item.y + bob, item.z);
     if (!pos) return;
 
-    const fade = clamp(1 - item.z / PHYSICS.spawnZ, 0.2, 1);
+    const fade = clamp(1 - item.z / view.farZ, 0.2, 1);
     const prevAlpha = ctx.globalAlpha;
     if (fade < 0.95) ctx.globalAlpha = fade;
 
@@ -1337,6 +1364,31 @@ export class NeonRenderer {
       ctx.lineTo(pos.x - rx, pos.y);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+    } else if (item.kind === 'repair') {
+      const color = POWERUP_SPECS.repair.color;
+      const r = Math.max(6, pos.scale * 0.66);
+      const pulse = 1 + 0.12 * Math.sin(time * 9 + item.id);
+      this._drawGlow(ctx, pos.x, pos.y, r * 2.9 * pulse, color, 0.8);
+      ctx.fillStyle = 'rgba(40, 6, 22, 0.9)';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(2, pos.scale * 0.08);
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = Math.PI / 6 + (k * Math.PI) / 3 + time * 0.8;
+        const px = pos.x + Math.cos(a) * r * pulse;
+        const py = pos.y + Math.sin(a) * r * pulse;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(2.4, r * 0.28);
+      ctx.beginPath();
+      ctx.moveTo(pos.x - r * 0.42, pos.y); ctx.lineTo(pos.x + r * 0.42, pos.y);
+      ctx.moveTo(pos.x, pos.y - r * 0.42); ctx.lineTo(pos.x, pos.y + r * 0.42);
       ctx.stroke();
     } else {
       const spec = POWERUP_SPECS[item.kind] || POWERUP_SPECS.shield;
@@ -1361,14 +1413,6 @@ export class NeonRenderer {
       ctx.fill();
       ctx.stroke();
 
-      if (item.kind === 'repair') {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(2, r * 0.22);
-        ctx.beginPath();
-        ctx.moveTo(pos.x - r * 0.35, pos.y); ctx.lineTo(pos.x + r * 0.35, pos.y);
-        ctx.moveTo(pos.x, pos.y - r * 0.35); ctx.lineTo(pos.x, pos.y + r * 0.35);
-        ctx.stroke();
-      }
     }
     ctx.globalAlpha = prevAlpha;
   }
@@ -1428,7 +1472,7 @@ export class NeonRenderer {
 
     for (let i = 0; i < trail.length; i++) {
       const node = trail[i];
-      const p = project(node.x, node.y, node.z);
+      const p = i === 0 ? view.projectLocal(node.x, node.y, node.z) : project(node.x, node.y, node.z);
       if (!p) continue;
       const t = 1 - i / (trail.length - 1);
       pts.push({
@@ -1534,7 +1578,7 @@ export class NeonRenderer {
   }
 
   _drawPlayerCraft(ctx, view, engine) {
-    const { project } = view;
+    const project = view.projectLocal;
     const p = engine.player;
     const hyper = p.hyperSurgeTimer > 0;
     const ghost = p.ghostTimer > 0;
@@ -1634,7 +1678,7 @@ export class NeonRenderer {
   }
 
   _drawModelBlade(ctx, view, engine, pos, rx, ry, primaryColor, palette) {
-    const { project } = view;
+    const project = view.projectLocal;
     const p = engine.player;
     const baseY = p.y + (engine.isDucking() ? 0.28 : 0.62);
     const bank = clamp(-p.vx * 0.055, -0.45, 0.45);
@@ -1706,7 +1750,7 @@ export class NeonRenderer {
   }
 
   _drawModelPrism(ctx, view, engine, pos, rx, ry, primaryColor, palette) {
-    const { project } = view;
+    const project = view.projectLocal;
     const p = engine.player;
     const baseY = p.y + (engine.isDucking() ? 0.3 : 0.65);
     const aY = engine.time * 2.4;
@@ -1737,9 +1781,13 @@ export class NeonRenderer {
       [1, 3, 2], [1, 4, 3], [1, 5, 4], [1, 2, 5],
     ];
     ctx.lineWidth = Math.max(1.4, pos.scale * 0.048);
-    for (let i = 0; i < faces.length; i++) {
+    const order = faces
+      .map((f, idx) => ({ idx, depth: (verts[f[0]].z + verts[f[1]].z + verts[f[2]].z) / 3 }))
+      .sort((a, b) => b.depth - a.depth);
+    for (let k = 0; k < order.length; k++) {
+      const i = order[k].idx;
       const [i0, i1, i2] = faces[i];
-      const depth = (verts[i0].z + verts[i1].z + verts[i2].z) / 3;
+      const depth = order[k].depth;
       const v0 = verts[i0].proj, v1 = verts[i1].proj, v2 = verts[i2].proj;
       ctx.fillStyle = hexToRgba(depth < 0 ? primaryColor : palette.dark, i < 4 ? 0.6 : 0.3);
       ctx.strokeStyle = depth < 0 ? '#ffffff' : primaryColor;
@@ -1793,7 +1841,7 @@ export class NeonRenderer {
 
   _drawParticles(ctx, view, particles) {
     if (particles.length === 0) return;
-    const { project } = view;
+    const project = view.projectLocal;
     const prevAlpha = ctx.globalAlpha;
 
     for (let i = 0; i < particles.length; i++) {
@@ -1822,7 +1870,7 @@ export class NeonRenderer {
   _drawSpeedLines(ctx, view, engine) {
     if (this.reducedMotion || engine.state !== 'playing') return;
     const intensity = clamp(
-      (engine.speed - PHYSICS.baseSpeed - 6) / 48 +
+      (engine.speed - PHYSICS.baseSpeed - 10) / (PHYSICS.maxSpeed - PHYSICS.baseSpeed - 10) +
         (engine.player.hyperSurgeTimer > 0 ? 0.6 : 0) +
         (engine.player.boostTimer > 0 ? 0.35 : 0),
       0,
@@ -1849,7 +1897,7 @@ export class NeonRenderer {
 
   _drawPopups(ctx, view, popups) {
     if (popups.length === 0) return;
-    const { project } = view;
+    const project = view.projectLocal;
     ctx.textAlign = 'center';
     ctx.font = '800 15px "Segoe UI", system-ui, sans-serif';
     const prevAlpha = ctx.globalAlpha;

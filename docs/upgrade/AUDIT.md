@@ -1,5 +1,9 @@
 # Photon Drift: Audit (2026-11-26)
 
+> **Status after M1 "Fair & Fast" (2026-11-26):** fixed: B1, B2, B3, B4, B5, B6, B7, B8, B10, B11, M6, M7, M8,
+> and from B9 the haptics, swipe and hard-coded test path. Still open: M1–M3/M5 (Canvas renderer, replaced in M2),
+> M9 (audio pre-render, M6), M10, the PWA icons and service worker, and the server serving the whole folder.
+
 What the game is: a neon endless runner with 3 lanes. You dodge, jump, duck and switch between two colour phases to break through same-coloured gates. It has 5 modes, 4 crafts, 5 trails, 4 palettes, 8 biomes, 6 power-ups, missions, upgrades, a story log and procedural synth music. It is plain ES modules (no build step), rendered as **fake 3D on Canvas 2D**, and wrapped for Android as an offline WebView APK.
 
 Size: about 7,000 lines of JS in `src/`, 1,371 lines of CSS, and a hand-rolled APK build (`android-app/build-apk.mjs`).

@@ -196,6 +196,15 @@ export class SynthAudio {
     }
   }
 
+  /** Stop the audio thread while the app is in the background (AUDIT M7). */
+  suspend() {
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+
+  resumeContext() {
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
   _createNoiseBuffer() {
     if (!this.ctx) return;
     const length = Math.floor(this.ctx.sampleRate * 0.45);

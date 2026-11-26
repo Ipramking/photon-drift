@@ -17,7 +17,7 @@ import {
 } from './config.js';
 import { createRng } from './rng.js';
 import { generateWave, resetPatternIds } from './patterns.js';
-import { getNextTriggeredChapter } from './story.js';
+import { STORY_CHAPTERS, getNextTriggeredChapter } from './story.js';
 
 const TRAIL_LENGTH = 48;
 const FX_SEED_SALT = 0x9e3779b9;
@@ -218,6 +218,31 @@ export class GameEngine {
     this.renderAlpha = 1;
     this.lastTickDz = 0;
     this.renderZShift = 0;
+    this.debugRun = false;
+  }
+
+  /**
+   * Debug only (?debug=1&start=<minutes>): jumps a fresh run to a distance so later
+   * acts can be previewed. Debug runs are never banked or saved.
+   */
+  debugJumpTo(meters) {
+    this.debugRun = true;
+    this.distance = meters;
+    this.nextWaveAbs = meters + 70;
+    this.entryLanes = [0];
+    this.prevTail = Infinity;
+    this.prevPatternId = null;
+    this.obstacles = [];
+    this.collectibles = [];
+    this.phantomHands = [];
+    this.speed = nominalSpeedAtDistance(meters) + this.getModeSpec().startSpeedBonus;
+    for (const ch of STORY_CHAPTERS) if (ch.meters <= meters) this.triggeredStoryIds.add(ch.id);
+    getBiomeStateForDistance(meters, this._themeFixedIndex(), this.biomeState);
+    this.sector = this.biomeState.current;
+    this.sectorIndex = this.biomeState.index;
+    this.act = getActForDistance(meters);
+    this.actBannerTimer = 3.4;
+    this._fillUpcomingWaves();
   }
 
   startRun(seedOrOpts = Date.now()) {

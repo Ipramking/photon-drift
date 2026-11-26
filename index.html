@@ -31,11 +31,11 @@
 
           <div class="hud-panel hud-center-panel">
             <div class="hud-sector" id="hud-sector">SECTOR 01 // CYAN HORIZON</div>
-            <div class="hud-distance"><span id="hud-distance">0</span><small> m</small></div>
+            <div class="hud-distance"><span id="hud-distance">0</span><small id="hud-distance-unit"> m</small></div>
           </div>
 
           <div class="hud-panel hud-controls-panel">
-            <div class="hud-speed"><span id="hud-speed">130</span><small> km/h</small></div>
+            <div class="hud-speed"><span id="hud-speed">150</span><small> km/h</small></div>
             <div class="hud-icon-row">
               <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Mute / Unmute (M)">
                 <span id="mute-label">SFX</span>
@@ -141,11 +141,11 @@
           <div class="mode-selector" id="mode-selector" role="radiogroup" aria-label="Game mode">
             <button class="mode-pill active" data-mode="endless" type="button">
               <strong>ENDLESS</strong>
-              <span>8/10 Lethal</span>
+              <span>3 Hull</span>
             </button>
-            <button class="mode-pill" data-mode="survival" type="button">
-              <strong>SURVIVAL</strong>
-              <span>4 Hull HP</span>
+            <button class="mode-pill" data-mode="hardcore" type="button">
+              <strong>HARDCORE</strong>
+              <span>1 Hull · 2x</span>
             </button>
             <button class="mode-pill" data-mode="turbo" type="button">
               <strong>TURBO</strong>
@@ -153,7 +153,7 @@
             </button>
             <button class="mode-pill" data-mode="zen" type="button">
               <strong>ZEN</strong>
-              <span>No Crash</span>
+              <span>No Damage</span>
             </button>
             <button class="mode-pill" data-mode="daily" type="button">
               <strong>DAILY</strong>

@@ -3,40 +3,54 @@ import assert from 'node:assert/strict';
 import { GameEngine } from '../src/engine.js';
 import {
   BIOMES,
-  ESCALATION,
-  PHASE,
+  LANE_WIDTH,
   PHYSICS,
+  TIMELINE_METERS,
   getBiomeStateForDistance,
   getDailySeed,
+  getTodayKey,
   laneToX,
+  minutesToMeters,
+  nominalSpeedAtDistance,
 } from '../src/config.js';
 import { createRng } from '../src/rng.js';
-import { generateWave, resetPatternIds } from '../src/patterns.js';
+import { generateWave, resetPatternIds, REACTION_SECONDS, LANE_CHANGE_SECONDS } from '../src/patterns.js';
+import { STORY_CHAPTERS } from '../src/story.js';
 import { createInitialMissions, applyRunToMissions } from '../src/missions.js';
 
 function stepFrames(engine, seconds, fps = 60) {
   const dt = 1 / fps;
-  const steps = Math.round(seconds * fps);
-  for (let i = 0; i < steps; i++) {
-    engine.step(dt);
-  }
+  const frames = Math.round(seconds * fps);
+  for (let i = 0; i < frames; i++) engine.step(dt);
 }
 
-test('lane movement clamps to [-1, 1] and springs smoothly to lane X', () => {
+function pillar(z, extra = {}) {
+  return { id: 900, kind: 'pillar', lane: 0, x: 0, z, width: 1.65, depth: 1.45, height: 3.7, bottomY: 0, lethal: false, passed: false, nearMissed: false, shattered: false, moveType: 'static', ...extra };
+}
+
+function isolate(engine) {
+  engine.obstacles = [];
+  engine.collectibles = [];
+  engine.phantomHands = [];
+  engine.nextWaveAbs = 1e12;
+}
+
+// ---------------------------------------------------------------- movement
+
+test('lane movement clamps to [-1, 1] and springs to the lane', () => {
   const engine = new GameEngine(42);
   engine.startRun(42);
-  assert.equal(engine.player.lane, 0);
   assert.equal(engine.moveLane(-1), true);
   assert.equal(engine.moveLane(-1), false);
-  engine.obstacles = [];
+  isolate(engine);
   stepFrames(engine, 0.45);
   assert.ok(Math.abs(engine.player.x - laneToX(-1)) < 0.05);
 });
 
-test('jump clears low barrier and fast slam returns rapidly to ground', () => {
+test('jump clears the ground and a slam lands fast', () => {
   const engine = new GameEngine(101);
   engine.startRun(101);
-  engine.obstacles = [];
+  isolate(engine);
   assert.equal(engine.jump(), true);
   stepFrames(engine, 0.25);
   assert.ok(engine.player.y > 1.8);
@@ -46,204 +60,321 @@ test('jump clears low barrier and fast slam returns rapidly to ground', () => {
   assert.equal(engine.player.y, 0);
 });
 
-test('8 out of 10 hazard obstacles are lethal instant-kill and 2 out of 10 deal Hull damage', () => {
-  resetPatternIds();
-  const rng = createRng(2026);
-  const hazards = [];
-  for (let i = 0; i < 60 && hazards.length < 100; i++) {
-    const wave = generateWave({ rng, baseZ: 100, speed: 40, sectorId: 2, waveIndex: i });
-    for (const o of wave.obstacles) {
-      if (o.kind !== 'boostPad') hazards.push(o);
+// ------------------------------------------------------- fixed step (B1/B8)
+
+test('collisions never tunnel: every barrier and gate is hit at 20, 30, 60 and 144 fps, even boosted at 500 km/h', () => {
+  for (const fps of [20, 30, 60, 144]) {
+    for (const kind of ['barrier', 'phaseGate']) {
+      let hits = 0;
+      const trials = 30;
+      for (let t = 0; t < trials; t++) {
+        const e = new GameEngine(7);
+        e.startRun({ mode: 'endless', seed: 7 });
+        isolate(e);
+        e.player.shield = false;
+        e.distance = minutesToMeters(40); // 500 km/h
+        e.speed = PHYSICS.maxSpeed + PHYSICS.hyperSurgeSpeedBonus;
+        e.player.boostTimer = 99;
+        const spec = kind === 'barrier'
+          ? { kind, width: 2.05, depth: 0.9, height: 1.2, bottomY: 0 }
+          : { kind, width: 2.25, depth: 0.85, height: 3.5, bottomY: 0, phase: 'magenta' };
+        e.obstacles = [pillar(20 + t * 0.173, spec)];
+        stepFrames(e, 1, fps);
+        if (e.player.health < e.player.maxHealth || e.state === 'gameover') hits++;
+      }
+      assert.equal(hits, trials, `${kind} at ${fps} fps: ${hits}/${trials} hit`);
     }
   }
-  const sample = hazards.slice(0, 100);
-  const lethalCount = sample.filter((o) => o.lethal === true).length;
-  const nonLethalCount = sample.filter((o) => o.lethal === false).length;
-  assert.equal(lethalCount, 80, `expected exact 80/100 lethal, got ${lethalCount}`);
-  assert.equal(nonLethalCount, 20, `expected exact 20/100 non-lethal, got ${nonLethalCount}`);
-
-  // In Endless mode: lethal=true kills instantly; lethal=false deals -1 HP
-  const eLethal = new GameEngine(1);
-  eLethal.startRun({ seed: 1, mode: 'endless' });
-  eLethal.nextWaveZ = 9999;
-  eLethal.obstacles = [
-    { id: 1, kind: 'pillar', lane: 0, x: 0, z: 5, width: 1.65, depth: 1.45, height: 3.7, bottomY: 0, lethal: true, passed: false, nearMissed: false, shattered: false },
-  ];
-  stepFrames(eLethal, 0.35);
-  assert.equal(eLethal.state, 'gameover');
-
-  const eFractured = new GameEngine(2);
-  eFractured.startRun({ seed: 2, mode: 'endless' });
-  eFractured.nextWaveZ = 9999;
-  const startHp = eFractured.player.health;
-  eFractured.obstacles = [
-    { id: 2, kind: 'pillar', lane: 0, x: 0, z: 5, width: 1.65, depth: 1.45, height: 3.7, bottomY: 0, lethal: false, passed: false, nearMissed: false, shattered: false },
-  ];
-  stepFrames(eFractured, 0.35);
-  assert.equal(eFractured.state, 'playing');
-  assert.equal(eFractured.player.health, startHp - 1);
 });
 
-test('survival mode uses 4 Hull HP where lethal obstacles deal 1 HP and Repair restores HP', () => {
-  const engine = new GameEngine(15);
-  engine.startRun({ seed: 15, mode: 'survival' });
-  assert.equal(engine.player.maxHealth, 4);
-  engine.nextWaveZ = 9999;
-  engine.obstacles = [
-    { id: 10, kind: 'pillar', lane: 0, x: 0, z: 5, width: 1.65, depth: 1.45, height: 3.7, bottomY: 0, lethal: true, passed: false, nearMissed: false, shattered: false },
-  ];
-  stepFrames(engine, 0.35);
-  assert.equal(engine.state, 'playing');
-  assert.equal(engine.player.health, 3);
-
-  engine.collectibles = [
-    { id: 11, kind: 'repair', lane: 0, x: 0, y: 1.0, z: 3, collected: false },
-  ];
-  stepFrames(engine, 0.25);
-  assert.equal(engine.player.health, 4);
+test('the same seed gives the same run at 30 fps and 144 fps (fixed 120 Hz step)', () => {
+  const run = (fps) => {
+    const e = new GameEngine(5);
+    e.startRun({ mode: 'zen', seed: 5 });
+    while (e.tickCount < 2400) e.step(1 / fps);
+    return `${e.distance.toFixed(6)}|${Math.floor(e.score)}|${e.waveIndex}|${e.obstacles.length}`;
+  };
+  assert.equal(run(30), run(144));
 });
 
-test('new power-ups work: Ghost phases through pillars, Chrono slows approach, 2X Overclock activates', () => {
-  const engine = new GameEngine(31);
-  engine.startRun({ seed: 31, mode: 'endless' });
-  engine.nextWaveZ = 9999;
-  engine.collectibles = [
+test('render interpolation shift stays within one tick and the player is restored exactly', () => {
+  const e = new GameEngine(9);
+  e.startRun({ mode: 'zen', seed: 9 });
+  e.moveLane(1);
+  for (let i = 0; i < 50; i++) {
+    e.step(1 / 144);
+    assert.ok(e.renderZShift >= 0 && e.renderZShift <= e.lastTickDz + 1e-9);
+    const x = e.player.x;
+    const y = e.player.y;
+    e.beginRenderView();
+    e.endRenderView();
+    assert.equal(e.player.x, x);
+    assert.equal(e.player.y, y);
+  }
+});
+
+// ------------------------------------------------------------ health (G1)
+
+test('every hit costs one hull cell; three hits end an Endless run', () => {
+  const e = new GameEngine(2);
+  e.startRun({ seed: 2, mode: 'endless' });
+  isolate(e);
+  e.player.shield = false;
+  assert.equal(e.player.maxHealth, 3);
+  for (let hit = 1; hit <= 3; hit++) {
+    e.player.invulnTimer = 0;
+    e.obstacles = [pillar(5, { id: 900 + hit })];
+    stepFrames(e, 0.4);
+    assert.equal(e.player.health, 3 - hit, `after hit ${hit}`);
+  }
+  assert.equal(e.state, 'gameover');
+});
+
+test('chasms are the only instant end; Hardcore has one cell; Zen never ends', () => {
+  const chasm = { kind: 'gap', width: 2.25, depth: 5.6, height: 0.2, bottomY: -0.2, lethal: true };
+
+  const e = new GameEngine(3);
+  e.startRun({ seed: 3, mode: 'endless' });
+  isolate(e);
+  e.player.shield = false;
+  e.obstacles = [pillar(5, chasm)];
+  stepFrames(e, 0.4);
+  assert.equal(e.state, 'gameover');
+
+  const h = new GameEngine(4);
+  h.startRun({ seed: 4, mode: 'hardcore', upgrades: { aegis: 3 } });
+  assert.equal(h.player.maxHealth, 1, 'Hardcore ignores Aegis hull upgrades');
+
+  const z = new GameEngine(6);
+  z.startRun({ seed: 6, mode: 'zen' });
+  isolate(z);
+  z.obstacles = [pillar(5, chasm), pillar(40)];
+  stepFrames(z, 1.5);
+  assert.equal(z.state, 'playing');
+});
+
+test('Repair Cell restores a cell; at full hull it overcharges instead', () => {
+  const e = new GameEngine(15);
+  e.startRun({ seed: 15, mode: 'endless' });
+  isolate(e);
+  e.player.shield = false;
+  e.obstacles = [pillar(5)];
+  stepFrames(e, 0.35);
+  assert.equal(e.player.health, 2);
+  e.collectibles = [{ id: 11, kind: 'repair', lane: 0, x: 0, y: 1.0, z: 3, collected: false }];
+  stepFrames(e, 0.25);
+  assert.equal(e.player.health, 3);
+  e.player.invulnTimer = 0;
+  e.collectibles = [{ id: 12, kind: 'repair', lane: 0, x: 0, y: 1.0, z: 3, collected: false }];
+  stepFrames(e, 0.25);
+  assert.equal(e.player.health, 3);
+  assert.ok(e.player.invulnTimer > 2, 'overcharge grants a short invulnerability');
+});
+
+test('after a hit, a pity Repair Cell arrives within ~25 s, and none in Hardcore', () => {
+  for (const mode of ['endless', 'hardcore']) {
+    const e = new GameEngine(21);
+    e.startRun({ seed: 21, mode, upgrades: { aegis: mode === 'hardcore' ? 0 : 2 } });
+    e.player.shield = false;
+    e.player.maxHealth = Math.max(e.player.maxHealth, 2);
+    e.player.health = e.player.maxHealth;
+    e._handleObstacleContact(pillar(0));
+    let seenAt = null;
+    for (let f = 0; f < 60 * 27 && seenAt === null; f++) {
+      e.step(1 / 60);
+      e.obstacles = [];
+      e.player.invulnTimer = 1;
+      if (e.collectibles.some((c) => c.assist)) seenAt = f / 60;
+    }
+    if (mode === 'endless') assert.ok(seenAt !== null && seenAt <= 25, `pity repair spawned at ${seenAt}s`);
+    else assert.equal(seenAt, null);
+  }
+});
+
+test('power-ups: Ghost passes through pillars, Chrono and 2X activate', () => {
+  const e = new GameEngine(31);
+  e.startRun({ seed: 31, mode: 'endless' });
+  isolate(e);
+  e.player.shield = false;
+  e.collectibles = [
     { id: 1, kind: 'ghost', lane: 0, x: 0, y: 0.9, z: 2, collected: false },
     { id: 2, kind: 'chrono', lane: 0, x: 0, y: 0.9, z: 3, collected: false },
     { id: 3, kind: 'multiplier', lane: 0, x: 0, y: 0.9, z: 4, collected: false },
   ];
-  engine.obstacles = [
-    { id: 4, kind: 'pillar', lane: 0, x: 0, z: 10, width: 1.65, depth: 1.45, height: 3.7, bottomY: 0, lethal: true, passed: false, nearMissed: false, shattered: false },
-  ];
-  stepFrames(engine, 0.8);
-  assert.equal(engine.state, 'playing', 'Ghost should phase safely through lethal pillar');
-  assert.ok(engine.player.ghostTimer > 0);
-  assert.ok(engine.player.chronoTimer > 0);
-  assert.ok(engine.player.doubleScoreTimer > 0);
+  e.obstacles = [pillar(10)];
+  stepFrames(e, 0.8);
+  assert.equal(e.player.health, e.player.maxHealth);
+  assert.ok(e.player.ghostTimer > 0);
+  assert.ok(e.player.chronoTimer > 0);
+  assert.ok(e.player.doubleScoreTimer > 0);
 });
 
-test('base speed scales all the way up to 350 km/h at deep distance', () => {
-  const engine = new GameEngine(77);
-  engine.startRun({ seed: 77, mode: 'zen' });
-  engine.obstacles = [];
-  engine.nextWaveZ = 99999;
-  engine.distance = 2400;
-  stepFrames(engine, 2.5);
-  const snap = engine.getSnapshot();
-  assert.equal(snap.speedKmh, 350, `expected base speed to reach 350 km/h, got ${snap.speedKmh}`);
+// ------------------------------------------------- speed + timeline (G2)
+
+test('speed climbs fast to 300 km/h, follows the curve, and caps at 500 km/h', () => {
+  const kmhAt = (minutes) => Math.round(nominalSpeedAtDistance(minutesToMeters(minutes)) * 3.6);
+  assert.equal(kmhAt(0), 150);
+  assert.equal(kmhAt(0.75), 300);
+  assert.equal(kmhAt(4), 340);
+  assert.equal(kmhAt(20), 455);
+  assert.equal(kmhAt(35), 500);
+  assert.equal(kmhAt(60), 500);
+
+  const e = new GameEngine(77);
+  e.startRun({ seed: 77, mode: 'endless' });
+  isolate(e);
+  e.distance = minutesToMeters(36);
+  stepFrames(e, 3);
+  assert.equal(e.getSnapshot().speedKmh, 500);
 });
 
-test('living-world escalation spawns moving (350m+), rearranging (750m+), and Phantom Hand (1200m+)', () => {
-  resetPatternIds();
-  const rng = createRng(888);
-
-  let foundGlide = false;
-  for (let i = 0; i < 40; i++) {
-    const w = generateWave({ rng, baseZ: 100, speed: 45, sectorId: 2, waveIndex: i + 5, distanceMeters: 420 });
-    if (w.obstacles.some((o) => o.moveType === 'glide')) foundGlide = true;
-  }
-  assert.equal(foundGlide, true, 'expected gliding moving obstacles after 350m');
-
-  let foundRearrange = false;
-  for (let i = 0; i < 40; i++) {
-    const w = generateWave({ rng, baseZ: 100, speed: 55, sectorId: 3, waveIndex: i + 5, distanceMeters: 860 });
-    if (w.obstacles.some((o) => o.moveType === 'rearrange')) foundRearrange = true;
-  }
-  assert.equal(foundRearrange, true, 'expected self-rearranging obstacles after 750m');
-
-  let foundHandWave = null;
-  for (let i = 0; i < 40; i++) {
-    const w = generateWave({ rng, baseZ: 100, speed: 65, sectorId: 4, waveIndex: i + 5, distanceMeters: 1350 });
-    if (w.phantomHand) {
-      foundHandWave = w;
-      break;
+test('the owner timeline: gates 4:00, movers 10:00, rearranging 13:00, Hands 20:00, chaos 35:00, and nothing early', () => {
+  const firstSeen = {};
+  for (let seed = 1; seed <= 30; seed++) {
+    resetPatternIds();
+    const rng = createRng(seed);
+    // Walk a nominal run from 0 to 40 minutes of distance.
+    let abs = 70;
+    let entry = [0];
+    let tail = Infinity;
+    let prevId = null;
+    let wave = 0;
+    while (abs < minutesToMeters(40)) {
+      const speed = nominalSpeedAtDistance(abs);
+      const w = generateWave({ rng, baseZ: abs, absZ: abs, speed, waveIndex: wave++, entryLanes: entry, prevTail: tail, prevPatternId: prevId });
+      for (const o of w.obstacles) {
+        const key = o.kind === 'phaseGate' ? 'phase' : o.kind === 'drone' ? 'drones' : o.moveType === 'glide' ? 'motion' : o.moveType === 'rearrange' ? 'rearrange' : o.moveType === 'hand' ? 'hands' : null;
+        if (key && firstSeen[key] === undefined) firstSeen[key] = abs;
+        if (key) firstSeen[key] = Math.min(firstSeen[key], abs);
+      }
+      entry = w.exitLanes;
+      tail = w.length - w.lastRowOffset;
+      prevId = w.patternId;
+      abs += w.length;
     }
   }
-  assert.ok(foundHandWave, 'expected Phantom Hand assisted rearrangement wave after 1200m');
-
-  // Step the Phantom Hand wave inside GameEngine and verify the hand lifts & moves obstacles!
-  const engine = new GameEngine(99);
-  engine.startRun({ seed: 99, mode: 'zen' });
-  engine.distance = 1350;
-  engine.nextWaveZ = 99999;
-  engine.obstacles = foundHandWave.obstacles;
-  engine.phantomHands = [foundHandWave.phantomHand];
-  let lifted = false;
-  let handVisible = false;
-  for (let i = 0; i < 160; i++) {
-    engine.step(1 / 60);
-    if (engine.obstacles.some((o) => (o.yOffset || 0) > 0.2)) lifted = true;
-    if (engine.phantomHands.some((h) => h.alpha > 0.3)) handVisible = true;
+  for (const key of ['phase', 'motion', 'drones', 'rearrange', 'hands']) {
+    assert.ok(firstSeen[key] !== undefined, `${key} never appeared`);
+    assert.ok(firstSeen[key] >= TIMELINE_METERS[key], `${key} appeared early at ${(firstSeen[key] / 1000).toFixed(1)} km`);
+    assert.ok(firstSeen[key] < TIMELINE_METERS[key] + minutesToMeters(2), `${key} took too long to appear`);
   }
-  assert.equal(handVisible, true, 'Phantom Hand should fade in visibly as it approaches');
-  assert.equal(lifted, true, 'Phantom Hand should lift obstacles while sliding them across lanes');
 });
 
-test('8 biomes intertwine seamlessly and story transmissions unlock across distance', () => {
-  const seenBiomes = new Set();
-  let sawBlend = false;
-  for (let m = 0; m <= ESCALATION.biomeCycleMeters * BIOMES.length; m += 20) {
-    const st = getBiomeStateForDistance(m, null);
-    seenBiomes.add(st.current.id);
-    if (st.blend > 0 && st.blend < 1) sawBlend = true;
+test('sectors: calm ones before 10:00, deep ones only from 20:00, any from 35:00', () => {
+  const calm = new Set(['neon', 'snow', 'desert', 'ocean']);
+  const deep = new Set(['prism', 'void']);
+  for (let d = 0; d < minutesToMeters(10); d += 500) assert.ok(calm.has(getBiomeStateForDistance(d).current.id));
+  for (let d = 0; d < minutesToMeters(20); d += 500) assert.ok(!deep.has(getBiomeStateForDistance(d).current.id));
+  const late = new Set();
+  for (let d = minutesToMeters(35); d < minutesToMeters(80); d += 2000) late.add(getBiomeStateForDistance(d).current.id);
+  assert.ok(late.size >= 6, `chaos should mix sectors, saw ${[...late]}`);
+  let blended = false;
+  for (let d = 0; d < minutesToMeters(4); d += 50) {
+    const s = getBiomeStateForDistance(d);
+    if (s.blend > 0 && s.blend < 1) blended = true;
   }
-  assert.equal(seenBiomes.size, 8, 'all 8 biomes (neon, snow, desert, ocean, lava, jungle, prism, void) should appear');
-  assert.equal(sawBlend, true, 'biomes should smoothly blend/intertwine across boundaries');
-
-  const engine = new GameEngine(55);
-  engine.startRun({ seed: 55, mode: 'zen' });
-  engine.obstacles = [];
-  engine.nextWaveZ = 99999;
-  engine.distance = 150;
-  engine.step(1 / 60);
-  assert.ok(engine.activeTransmission, 'Story transmission should trigger past 140m');
-  assert.equal(engine.activeTransmission.id, 'ch1_awakening');
+  assert.ok(blended, 'sectors cross-fade');
+  assert.equal(BIOMES.length, 8);
 });
 
-test('daily mode determinism & missions payout/rotation', () => {
-  const seed = getDailySeed('2026-11-21');
-  const e1 = new GameEngine();
-  e1.startRun({ seed, mode: 'daily' });
-  const e2 = new GameEngine();
-  e2.startRun({ seed, mode: 'daily' });
-  assert.equal(e1.obstacles[0].kind, e2.obstacles[0].kind);
-  assert.equal(e1.obstacles[0].lane, e2.obstacles[0].lane);
+test('story chapters unlock in order at their run depth', () => {
+  assert.equal(STORY_CHAPTERS.length, 13);
+  for (let i = 1; i < STORY_CHAPTERS.length; i++) assert.ok(STORY_CHAPTERS[i].meters > STORY_CHAPTERS[i - 1].meters);
+  const e = new GameEngine(55);
+  e.startRun({ seed: 55, mode: 'zen' });
+  isolate(e);
+  e.distance = STORY_CHAPTERS[0].meters + 1;
+  e.step(1 / 60);
+  assert.equal(e.activeTransmission?.id, 'ch01_signal');
+  assert.deepEqual(e.getSnapshot().unlockedStoryIds, ['ch01_signal']);
+});
 
-  const initial = createInitialMissions();
-  const res = applyRunToMissions(initial, { shards: 30, distance: 400, closeCalls: 2 }, []);
+// ------------------------------------------------------ fairness (A4/A5)
+
+function solidLanes(o) {
+  if (o.kind === 'gap') return [o.lane];
+  if (o.kind !== 'pillar' && o.kind !== 'drone') return [];
+  const half = o.width * 0.44 + 0.44;
+  let xs = [o.x];
+  if (o.moveType === 'glide') xs = [o.baseX - o.glideAmp, o.baseX + o.glideAmp];
+  if (o.kind === 'drone') xs = [o.baseX - o.sweepAmp, o.baseX + o.sweepAmp];
+  if (o.moveType === 'rearrange' || o.moveType === 'hand') xs = [o.targetX];
+  const lo = Math.min(...xs) - half;
+  const hi = Math.max(...xs) + half;
+  return [-1, 0, 1].filter((l) => l * LANE_WIDTH > lo && l * LANE_WIDTH < hi);
+}
+
+test('path guarantee: from any lane you could be in, a free lane is always reachable in time (all acts)', () => {
+  let rowsChecked = 0;
+  const starts = [0, minutesToMeters(10.5), minutesToMeters(21), minutesToMeters(36)];
+  for (let seed = 1; seed <= 60; seed++) {
+    for (const start of starts) {
+      resetPatternIds();
+      const rng = createRng(seed * 7919 + Math.round(start));
+      let abs = start + 70;
+      let entry = [0];
+      let tail = Infinity;
+      let prevId = null;
+      const all = [];
+      for (let w = 0; w < 120; w++) {
+        const speed = nominalSpeedAtDistance(abs);
+        const wave = generateWave({ rng, baseZ: abs, absZ: abs, speed, waveIndex: w, entryLanes: entry, prevTail: tail, prevPatternId: prevId });
+        for (const o of wave.obstacles) if (o.kind !== 'boostPad') all.push(o);
+        entry = wave.exitLanes;
+        tail = wave.length - wave.lastRowOffset;
+        prevId = wave.patternId;
+        abs += wave.length;
+      }
+      all.sort((a, b) => a.z - b.z);
+      let prev = null;
+      for (let i = 0; i < all.length;) {
+        const row = [all[i]];
+        let j = i + 1;
+        while (j < all.length && all[j].z - all[i].z < 2.0) row.push(all[j++]);
+        i = j;
+        const blocked = new Set(row.flatMap(solidLanes));
+        const free = [-1, 0, 1].filter((l) => !blocked.has(l));
+        assert.ok(free.length > 0, `solid wall at ${(row[0].z / 1000).toFixed(2)} km: ${row.map((o) => o.kind).join(',')}`);
+        if (prev) {
+          const secs = (row[0].z - prev.z) / (nominalSpeedAtDistance(row[0].z) * 1.15);
+          const maxShift = Math.floor((secs - REACTION_SECONDS) / LANE_CHANGE_SECONDS + 1e-9);
+          for (const from of prev.free) {
+            const need = Math.min(...free.map((to) => Math.abs(to - from)));
+            assert.ok(need <= Math.max(0, maxShift), `forced ${need}-lane dash in ${secs.toFixed(2)}s at ${(row[0].z / 1000).toFixed(2)} km`);
+          }
+        }
+        prev = { z: row[0].z, free };
+        rowsChecked++;
+      }
+    }
+  }
+  assert.ok(rowsChecked > 20000, `checked ${rowsChecked} rows`);
+});
+
+// ------------------------------------------------------------ daily (A3)
+
+test('Daily: same seed gives the same track whatever the player does; the key is UTC', () => {
+  const track = (playful) => {
+    const e = new GameEngine(1);
+    e.startRun({ mode: 'zen', seed: getDailySeed('2026-11-26') });
+    const seen = new Map();
+    for (let f = 0; f < 60 * 45; f++) {
+      if (playful && f % 37 === 0) {
+        e.jump();
+        e.togglePhase();
+        e.moveLane(f % 74 === 0 ? 1 : -1);
+      }
+      e.step(1 / 60);
+      for (const o of e.obstacles) if (!seen.has(o.id)) seen.set(o.id, `${o.kind}:${o.lane}:${o.moveType}`);
+    }
+    return [...seen.entries()].sort((a, b) => a[0] - b[0]).map((x) => x.join('=')).join(',');
+  };
+  assert.equal(track(false), track(true));
+  assert.equal(getTodayKey(new Date('2026-11-26T23:30:00-05:00')), '2026-11-27');
+});
+
+test('missions pay out and rotate', () => {
+  const res = applyRunToMissions(createInitialMissions(), { shards: 30, distance: 4000, closeCalls: 2 }, []);
   assert.ok(res.completedNow.length >= 2);
   assert.ok(res.bonusShards >= 115);
-});
-
-test('pattern generator never spawns 3 unavoidable solid pillars or 3 full-width gaps across 500 waves', () => {
-  resetPatternIds();
-  const rng = createRng(98765);
-  let prevSafe = 0;
-
-  for (let i = 0; i < 500; i++) {
-    const dist = i * 5;
-    const speed = Math.min(PHYSICS.maxSpeed, PHYSICS.baseSpeed + dist * 0.024);
-    const wave = generateWave({
-      rng,
-      baseZ: 140,
-      speed,
-      sectorId: 1 + (i % 4),
-      waveIndex: i,
-      prevSafeLane: prevSafe,
-      distanceMeters: dist,
-    });
-
-    const slices = new Map();
-    for (const obs of wave.obstacles) {
-      const bucket = Math.round(obs.z);
-      if (!slices.has(bucket)) slices.set(bucket, []);
-      slices.get(bucket).push(obs);
-    }
-
-    for (const [, group] of slices) {
-      assert.ok(group.filter((o) => o.kind === 'pillar').length < 3);
-      assert.ok(group.filter((o) => o.kind === 'gap').length < 3);
-    }
-    prevSafe = wave.exitLane;
-  }
 });

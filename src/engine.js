@@ -1,7 +1,6 @@
 import {
   BIOMES,
   CRAFTS,
-  ESCALATION,
   GAME_MODES,
   LANES,
   PHASE,
@@ -9,14 +8,22 @@ import {
   POWERUP_SPECS,
   SCORING,
   WORLD_THEMES,
+  getActForDistance,
   getBiomeStateForDistance,
   getDailySeed,
   getPhasePalette,
   laneToX,
+  nominalSpeedAtDistance,
 } from './config.js';
 import { createRng } from './rng.js';
 import { generateWave, resetPatternIds } from './patterns.js';
 import { getNextTriggeredChapter } from './story.js';
+
+const TRAIL_LENGTH = 48;
+const FX_SEED_SALT = 0x9e3779b9;
+const PICKUP_HALF_DEPTH = 1.45;
+const DEMO_SECTOR_SECONDS = 12;
+const DEMO_BLEND_SECONDS = 2.5;
 
 function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
@@ -27,18 +34,34 @@ function smoothstep(t) {
   return c * c * (3 - 2 * c);
 }
 
+/**
+ * Photon Drift simulation. Runs on a fixed 120 Hz step (AUDIT B1/B8) with render
+ * interpolation; the world RNG only builds the track and a separate fx RNG drives
+ * particles, so a seed always produces the same track (AUDIT B2).
+ */
 export class GameEngine {
   constructor(seed = Date.now()) {
     this.seed = seed;
     this.rng = createRng(seed);
+    this.fxRng = createRng((seed ^ FX_SEED_SALT) >>> 0);
     this.state = 'title';
     this.events = [];
     this.particles = [];
+    this._particlePool = [];
     this.popups = [];
     this.trail = [];
     this.phantomHands = [];
     this.time = 0;
     this.demoDistance = 0;
+
+    // Fixed-step bookkeeping + interpolation for the renderer.
+    this.accumulator = 0;
+    this.tickCount = 0;
+    this.renderAlpha = 1;
+    this.lastTickDz = 0;
+    this.renderZShift = 0;
+    this._savedX = 0;
+    this._savedY = 0;
 
     this.mode = 'endless';
     this.craftId = 'core';
@@ -49,6 +72,10 @@ export class GameEngine {
     this.resumeCountdown = 0;
     this.maxParticles = 220;
 
+    this.biomeState = { current: BIOMES[0], next: BIOMES[0], blend: 0, index: 0 };
+    this._bounds = { minX: 0, maxX: 0, minY: 0, maxY: 0, centerY: 0 };
+    this._snap = {};
+
     this._initRunState();
   }
 
@@ -58,12 +85,7 @@ export class GameEngine {
     if (palette) this.paletteId = palette;
     if (theme && WORLD_THEMES[theme]) {
       this.themeId = theme;
-      const fixedIdx = WORLD_THEMES[theme].fixedBiomeIndex;
-      if (this.state === 'title') {
-        this.biomeState = getBiomeStateForDistance(0, fixedIdx);
-        this.sector = this.biomeState.current;
-        this.sectorIndex = this.biomeState.index;
-      }
+      if (this.state === 'title') this._applyDemoBiome();
     }
     if (mode && GAME_MODES[mode]) this.mode = mode;
     if (upgrades) this.upgrades = { ...this.upgrades, ...upgrades };
@@ -85,18 +107,24 @@ export class GameEngine {
     return getPhasePalette(this.paletteId);
   }
 
+  _themeFixedIndex() {
+    return (WORLD_THEMES[this.themeId] || WORLD_THEMES.auto).fixedBiomeIndex;
+  }
+
   _initRunState() {
     const modeSpec = this.getModeSpec();
-    const themeSpec = WORLD_THEMES[this.themeId] || WORLD_THEMES.auto;
 
     this.distance = 0;
     this.score = 0;
     this.speed = PHYSICS.baseSpeed + modeSpec.startSpeedBonus;
+    this.viewZ = PHYSICS.spawnZ;
+    this.motionScale = 1;
 
-    this.biomeState = getBiomeStateForDistance(0, themeSpec.fixedBiomeIndex);
+    getBiomeStateForDistance(0, this._themeFixedIndex(), this.biomeState);
     this.sector = this.biomeState.current;
     this.sectorIndex = this.biomeState.index;
-    this.difficultySectorId = modeSpec.startDifficulty || 1;
+    this.act = getActForDistance(0);
+    this.actBannerTimer = 0;
 
     this.combo = 0;
     this.maxCombo = 0;
@@ -111,19 +139,23 @@ export class GameEngine {
     this.sectorBannerTimer = 0;
     this.resumeCountdown = 0;
 
-    // Story narrative state
     this.triggeredStoryIds = new Set();
+    this.triggeredStoryList = [];
     this.activeTransmission = null;
     this.transmissionTimer = 0;
 
+    // Health (GAME-DESIGN §1): every hit costs 1 cell; Aegis Lv2/Lv3 add cells.
     const aegisLv = Number(this.upgrades?.aegis || 0);
-    const maxHealth = modeSpec.maxHealth + (aegisLv >= 2 ? 1 : 0);
+    const bonusCells = modeSpec.fixedHealth ? 0 : aegisLv >= 3 ? 2 : aegisLv >= 2 ? 1 : 0;
+    const maxHealth = modeSpec.maxHealth + bonusCells;
 
     this.player = {
       lane: 0,
       x: 0,
+      prevX: 0,
       vx: 0,
       y: 0,
+      prevY: 0,
       vy: 0,
       grounded: true,
       coyoteTimer: 0,
@@ -155,21 +187,37 @@ export class GameEngine {
       hyperTriggers: 0,
       zenHits: 0,
       hullHits: 0,
+      repairs: 0,
       handEventsSeen: 0,
       biomesVisited: 1,
       peakSpeedKmh: Math.round(this.speed * PHYSICS.speedToKmh),
       runSeconds: 0,
     };
 
+    // Repair Cell pity timer (GAME-DESIGN §1).
+    this.repairPityTimer = -1;
+    this.pendingAssistRepair = false;
+    this._assistId = -1;
+
+    for (const pt of this.particles) this._particlePool.push(pt);
     this.obstacles = [];
     this.collectibles = [];
     this.phantomHands = [];
     this.particles = [];
     this.popups = [];
     this.trail = [];
-    this.nextWaveZ = 70;
+
+    // Track generation state: depends only on absolute distance + world RNG.
+    this.nextWaveAbs = 70;
     this.waveIndex = 0;
-    this.prevSafeLane = 0;
+    this.entryLanes = [0];
+    this.prevTail = Infinity;
+    this.prevPatternId = null;
+
+    this.accumulator = 0;
+    this.renderAlpha = 1;
+    this.lastTickDz = 0;
+    this.renderZShift = 0;
   }
 
   startRun(seedOrOpts = Date.now()) {
@@ -194,6 +242,7 @@ export class GameEngine {
 
     this.seed = seed;
     this.rng = createRng(seed);
+    this.fxRng = createRng((seed ^ FX_SEED_SALT) >>> 0);
     resetPatternIds();
     this._initRunState();
     this.state = 'playing';
@@ -214,6 +263,7 @@ export class GameEngine {
     if (this.state === 'paused') {
       this.state = 'playing';
       this.resumeCountdown = withCountdown ? 2.1 : 0;
+      this.accumulator = 0;
       this._emit('resume', { countdown: withCountdown });
     }
   }
@@ -227,19 +277,17 @@ export class GameEngine {
     if (this.state === 'playing' || this.state === 'paused') {
       this.state = 'gameover';
       this.resumeCountdown = 0;
-      this._emit('runFinish', {
-        score: Math.floor(this.score),
-        distance: Math.floor(this.distance),
-      });
+      this._emit('runFinish', { score: Math.floor(this.score), distance: Math.floor(this.distance) });
     }
   }
 
   returnToTitle() {
     this._initRunState();
     this.state = 'title';
+    this._applyDemoBiome();
   }
 
-  // --- Player Controls ---
+  // --- Player controls ---
 
   moveLane(delta) {
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
@@ -315,17 +363,16 @@ export class GameEngine {
     return this.player.grounded && (this.player.duckTimer > 0 || this.player.duckHeld);
   }
 
-  getPlayerBounds() {
+  getPlayerBounds(out = this._bounds) {
     const p = this.player;
     const height = this.isDucking() ? PHYSICS.duckHeight : PHYSICS.standingHeight;
     const halfWidth = PHYSICS.orbRadius * 0.78;
-    return {
-      minX: p.x - halfWidth,
-      maxX: p.x + halfWidth,
-      minY: p.y,
-      maxY: p.y + height,
-      centerY: p.y + height * 0.5,
-    };
+    out.minX = p.x - halfWidth;
+    out.maxX = p.x + halfWidth;
+    out.minY = p.y;
+    out.maxY = p.y + height;
+    out.centerY = p.y + height * 0.5;
+    return out;
   }
 
   consumeEvents() {
@@ -353,11 +400,64 @@ export class GameEngine {
     return this.multiplier * modeSpec.scoreMult * scoreUpgradeMult * hyperMult * doubleMult;
   }
 
-  // --- Simulation Step ---
+  // --- Time stepping ---
 
-  step(rawDt) {
-    const dt = clamp(rawDt, 0, 0.05);
+  /**
+   * Advances the simulation by real frame time using fixed 120 Hz ticks.
+   * Returns the number of ticks run. Sets renderAlpha / renderZShift for
+   * interpolated rendering.
+   */
+  advance(frameDt) {
+    const FIXED = PHYSICS.fixedDt;
+    if (this.state === 'paused') {
+      this.accumulator = 0;
+      this.renderAlpha = 1;
+      this.renderZShift = 0;
+      return 0;
+    }
+    this.accumulator += clamp(frameDt || 0, 0, 0.25);
+    let steps = 0;
+    while (this.accumulator >= FIXED - 1e-9 && steps < PHYSICS.maxStepsPerFrame) {
+      this._tick(FIXED);
+      this.accumulator -= FIXED;
+      steps++;
+    }
+    // After a long hitch, drop the backlog instead of fast-forwarding (no spiral of death).
+    if (this.accumulator > FIXED) this.accumulator = FIXED * 0.5;
+    if (this.accumulator < 0) this.accumulator = 0;
+    this.renderAlpha = clamp(this.accumulator / FIXED, 0, 1);
+    this.renderZShift = (1 - this.renderAlpha) * this.lastTickDz;
+    return steps;
+  }
+
+  /** Back-compat alias used by tests and tools. */
+  step(dt) {
+    return this.advance(dt);
+  }
+
+  /** Puts the player at its interpolated position for drawing. Pair with endRenderView(). */
+  beginRenderView() {
+    const p = this.player;
+    const a = this.renderAlpha;
+    this._savedX = p.x;
+    this._savedY = p.y;
+    p.x = p.prevX + (p.x - p.prevX) * a;
+    p.y = p.prevY + (p.y - p.prevY) * a;
+    return this.renderZShift;
+  }
+
+  endRenderView() {
+    this.player.x = this._savedX;
+    this.player.y = this._savedY;
+  }
+
+  _tick(dt) {
     this.time += dt;
+    this.tickCount++;
+    const p = this.player;
+    p.prevX = p.x;
+    p.prevY = p.y;
+    this.lastTickDz = 0;
 
     if (this.state === 'title') {
       this._stepTitleDemo(dt);
@@ -371,25 +471,20 @@ export class GameEngine {
       return;
     }
 
-    if (this.state !== 'playing') {
-      return;
-    }
+    if (this.state !== 'playing') return;
 
     if (this.resumeCountdown > 0) {
       const prevCeil = Math.ceil(this.resumeCountdown);
       this.resumeCountdown = Math.max(0, this.resumeCountdown - dt);
       const nextCeil = Math.ceil(this.resumeCountdown);
-      if (nextCeil !== prevCeil && nextCeil > 0) {
-        this._emit('countdownTick', { value: nextCeil });
-      }
+      if (nextCeil !== prevCeil && nextCeil > 0) this._emit('countdownTick', { value: nextCeil });
       return;
     }
 
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 3.4);
     this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
-    if (this.sectorBannerTimer > 0) {
-      this.sectorBannerTimer = Math.max(0, this.sectorBannerTimer - dt);
-    }
+    if (this.sectorBannerTimer > 0) this.sectorBannerTimer = Math.max(0, this.sectorBannerTimer - dt);
+    if (this.actBannerTimer > 0) this.actBannerTimer = Math.max(0, this.actBannerTimer - dt);
     if (this.transmissionTimer > 0) {
       this.transmissionTimer = Math.max(0, this.transmissionTimer - dt);
       if (this.transmissionTimer === 0) this.activeTransmission = null;
@@ -402,42 +497,39 @@ export class GameEngine {
     }
 
     this.stats.runSeconds += dt;
-    const p = this.player;
     const modeSpec = this.getModeSpec();
     const craft = this.getCraftSpec();
-    const themeSpec = WORLD_THEMES[this.themeId] || WORLD_THEMES.auto;
 
-    // Velocity progression smoothly climbs up to 350 km/h base speed!
-    const targetBaseSpeed = clamp(
-      PHYSICS.baseSpeed + modeSpec.startSpeedBonus + this.distance * PHYSICS.speedAccelPerMeter,
-      PHYSICS.baseSpeed - 4,
-      PHYSICS.maxSpeed
+    // Speed follows the nominal curve (fast to 300 km/h, then a slow climb to 500).
+    const targetBaseSpeed = Math.max(
+      PHYSICS.baseSpeed - 6,
+      nominalSpeedAtDistance(this.distance) + modeSpec.startSpeedBonus
     );
     const surgeBonus = p.hyperSurgeTimer > 0 ? PHYSICS.hyperSurgeSpeedBonus : 0;
     const padBonus = p.boostTimer > 0 ? PHYSICS.boostPadSpeedBonus : 0;
     const targetSpeed = targetBaseSpeed + surgeBonus + padBonus;
-    this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 4.5);
+    this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-4.5 * dt));
 
-    // Chrono Slow warps world obstacle speed to 0.62x while preserving full score gain!
+    const kmh = this.speed * PHYSICS.speedToKmh;
+    // "As speed rises, the action gets faster too": movers scale with speed.
+    this.motionScale = clamp(0.9 + ((kmh - 150) / 350) * 0.5, 0.9, 1.4);
+    this.viewZ = clamp(this.speed * PHYSICS.lookAheadSeconds, PHYSICS.spawnZ, PHYSICS.maxViewZ);
+
+    // Chrono Slow warps the world to 0.62x while keeping full score gain.
     const timeScale = p.chronoTimer > 0 ? PHYSICS.chronoTimeScale : 1.0;
-    const effectiveSpeed = this.speed * timeScale;
-    const dz = effectiveSpeed * dt;
-    const displayKmh = Math.round(this.speed * PHYSICS.speedToKmh);
+    const dz = this.speed * timeScale * dt;
+    this.lastTickDz = dz;
+    const displayKmh = Math.round(kmh);
     if (displayKmh > this.stats.peakSpeedKmh) this.stats.peakSpeedKmh = displayKmh;
 
-    this.distance += dz * 0.55;
-    this.score += this.speed * dt * 0.55 * SCORING.distancePointsPerMeter * this._scoreMultiplier();
+    this.distance += dz;
+    this.score += dz * SCORING.distancePointsPerMeter * this._scoreMultiplier();
 
-    // Intertwining 8 Biomes transition!
+    // Sectors (biomes) and acts.
     const prevBiomeId = this.sector.id;
-    this.biomeState = getBiomeStateForDistance(this.distance, themeSpec.fixedBiomeIndex);
+    getBiomeStateForDistance(this.distance, this._themeFixedIndex(), this.biomeState);
     this.sector = this.biomeState.current;
     this.sectorIndex = this.biomeState.index;
-    this.difficultySectorId = Math.max(
-      modeSpec.startDifficulty || 1,
-      1 + Math.floor(this.distance / 320)
-    );
-
     if (this.sector.id !== prevBiomeId) {
       this.stats.biomesVisited += 1;
       this.sectorBannerTimer = 2.8;
@@ -445,13 +537,19 @@ export class GameEngine {
       this.flashAlpha = 0.22;
       this._emit('sectorChange', { sector: this.sector });
     }
+    const act = getActForDistance(this.distance);
+    if (act.id !== this.act.id) {
+      this.act = act;
+      this.actBannerTimer = 3.4;
+      this._emit('actChange', { act });
+    }
 
-    // Story narrative transmission check
     const nextChapter = getNextTriggeredChapter(this.distance, this.triggeredStoryIds);
     if (nextChapter) {
       this.triggeredStoryIds.add(nextChapter.id);
+      this.triggeredStoryList.push(nextChapter.id);
       this.activeTransmission = nextChapter;
-      this.transmissionTimer = 5.6;
+      this.transmissionTimer = 6.2;
       this._emit('storyTransmission', { chapter: nextChapter });
     }
 
@@ -469,6 +567,17 @@ export class GameEngine {
         this._emit('hyperEnd');
       }
     }
+    if (this.repairPityTimer > 0) {
+      if (p.health >= p.maxHealth) {
+        this.repairPityTimer = -1;
+      } else {
+        this.repairPityTimer -= dt;
+        if (this.repairPityTimer <= 0) {
+          this.repairPityTimer = -1;
+          this.pendingAssistRepair = true;
+        }
+      }
+    }
 
     if (this.combo > 0) {
       this.comboTimer -= dt;
@@ -478,14 +587,13 @@ export class GameEngine {
       }
     }
 
-    // Horizontal spring scales slightly faster at 250-350 km/h for razor-sharp dodges!
+    // Lateral spring, a little snappier at high speed.
     const targetX = laneToX(p.lane);
     const prevX = p.x;
-    const speedHandlingBoost = 1 + Math.max(0, (this.speed - 35) / 140);
+    const speedHandlingBoost = 1 + Math.max(0, (this.speed - 40) / 160);
     const laneSpring = PHYSICS.laneSpring * craft.laneSpringMult * speedHandlingBoost;
-    const lerpFactor = 1 - Math.exp(-laneSpring * dt);
-    p.x += (targetX - p.x) * lerpFactor;
-    p.vx = dt > 0 ? (p.x - prevX) / dt : 0;
+    p.x += (targetX - p.x) * (1 - Math.exp(-laneSpring * dt));
+    p.vx = (p.x - prevX) / dt;
 
     if (p.jumpBufferTimer > 0) p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
     if (p.grounded) {
@@ -519,33 +627,15 @@ export class GameEngine {
       this._tryConsumeJump();
     }
 
-    if (p.duckTimer > 0 && !p.duckHeld) {
-      p.duckTimer = Math.max(0, p.duckTimer - dt);
-    }
-    const desiredScaleX = this.isDucking() ? 1.36 : 1.0;
-    const desiredScaleY = this.isDucking() ? 0.44 : 1.0;
+    if (p.duckTimer > 0 && !p.duckHeld) p.duckTimer = Math.max(0, p.duckTimer - dt);
+    const ducking = this.isDucking();
     const springScale = 1 - Math.exp(-15 * dt);
-    p.scaleX += (desiredScaleX - p.scaleX) * springScale;
-    p.scaleY += (desiredScaleY - p.scaleY) * springScale;
-    p.spinAngle += dz * 0.55;
+    p.scaleX += ((ducking ? 1.36 : 1.0) - p.scaleX) * springScale;
+    p.scaleY += ((ducking ? 0.44 : 1.0) - p.scaleY) * springScale;
+    p.spinAngle += dz * 0.5;
 
-    this.trail.unshift({
-      x: p.x,
-      y: p.y + (this.isDucking() ? PHYSICS.duckHeight * 0.5 : PHYSICS.orbRadius),
-      z: 0,
-      phase: p.phase,
-      hyper: p.hyperSurgeTimer > 0,
-      ghost: p.ghostTimer > 0,
-      boost: p.boostTimer > 0,
-    });
-    for (let i = 1; i < this.trail.length; i++) {
-      this.trail[i].z -= dz;
-    }
-    while (this.trail.length > 28) {
-      this.trail.pop();
-    }
+    this._pushTrail(p.x, p.y + (ducking ? PHYSICS.duckHeight * 0.5 : PHYSICS.orbRadius), p.phase, dz);
 
-    this.nextWaveZ -= dz;
     this._fillUpcomingWaves();
     this._updateCollectibles(dt, dz);
     this._updateObstacles(dt, dz);
@@ -553,58 +643,99 @@ export class GameEngine {
     this._stepParticlesAndPopups(dt);
   }
 
-  _stepTitleDemo(dt) {
-    this.demoDistance += PHYSICS.baseSpeed * 0.72 * dt;
-    const themeSpec = WORLD_THEMES[this.themeId] || WORLD_THEMES.auto;
-    this.biomeState = getBiomeStateForDistance(
-      themeSpec.fixedBiomeIndex === null ? this.demoDistance * 0.35 : 0,
-      themeSpec.fixedBiomeIndex
-    );
+  _pushTrail(x, y, phase, dz) {
+    const p = this.player;
+    const node = this.trail.length >= TRAIL_LENGTH ? this.trail.pop() : {};
+    node.x = x;
+    node.y = y;
+    node.z = 0;
+    node.phase = phase;
+    node.hyper = p.hyperSurgeTimer > 0;
+    node.ghost = p.ghostTimer > 0;
+    node.boost = p.boostTimer > 0;
+    this.trail.unshift(node);
+    for (let i = 1; i < this.trail.length; i++) this.trail[i].z -= dz;
+  }
+
+  _applyDemoBiome() {
+    const fixed = this._themeFixedIndex();
+    if (fixed !== null) {
+      getBiomeStateForDistance(0, fixed, this.biomeState);
+    } else {
+      // Title screen cycles the calm sectors every few seconds.
+      const ids = [0, 1, 2, 3];
+      const k = Math.floor(this.time / DEMO_SECTOR_SECONDS);
+      const within = this.time - k * DEMO_SECTOR_SECONDS;
+      const blendStart = DEMO_SECTOR_SECONDS - DEMO_BLEND_SECONDS;
+      this.biomeState.current = BIOMES[ids[k % ids.length]];
+      this.biomeState.next = BIOMES[ids[(k + 1) % ids.length]];
+      this.biomeState.blend = within > blendStart ? (within - blendStart) / DEMO_BLEND_SECONDS : 0;
+      this.biomeState.index = ids[k % ids.length];
+    }
     this.sector = this.biomeState.current;
     this.sectorIndex = this.biomeState.index;
+  }
 
-    this.player.spinAngle += PHYSICS.baseSpeed * 0.45 * dt;
-    this.player.x = Math.sin(this.time * 0.72) * 1.15;
-    this.player.vx = Math.cos(this.time * 0.72) * 1.15 * 0.72;
-    this.player.y = 0.25 + Math.sin(this.time * 2.1) * 0.14;
-    const demoPhase = Math.floor(this.time / 4.2) % 2 === 0 ? PHASE.CYAN : PHASE.MAGENTA;
-    this.player.phase = demoPhase;
-
+  _stepTitleDemo(dt) {
     const dz = PHYSICS.baseSpeed * 0.72 * dt;
-    this.trail.unshift({
-      x: this.player.x,
-      y: this.player.y + PHYSICS.orbRadius,
-      z: 0,
-      phase: demoPhase,
-      hyper: false,
-      ghost: false,
-      boost: false,
-    });
-    for (let i = 1; i < this.trail.length; i++) {
-      this.trail[i].z -= dz;
-    }
-    while (this.trail.length > 26) this.trail.pop();
+    this.demoDistance += dz;
+    this.lastTickDz = dz;
+    this._applyDemoBiome();
+
+    const p = this.player;
+    p.spinAngle += dz * 0.6;
+    p.x = Math.sin(this.time * 0.72) * 1.15;
+    p.vx = Math.cos(this.time * 0.72) * 1.15 * 0.72;
+    p.y = 0.25 + Math.sin(this.time * 2.1) * 0.14;
+    p.phase = Math.floor(this.time / 4.2) % 2 === 0 ? PHASE.CYAN : PHASE.MAGENTA;
+    this._pushTrail(p.x, p.y + PHYSICS.orbRadius, p.phase, dz);
   }
 
   _fillUpcomingWaves() {
-    while (this.nextWaveZ < PHYSICS.spawnZ) {
+    const modeSpec = this.getModeSpec();
+    while (this.nextWaveAbs - this.distance < this.viewZ) {
+      const absZ = this.nextWaveAbs;
+      const baseZ = absZ - this.distance;
+      const speed = Math.max(PHYSICS.baseSpeed - 6, nominalSpeedAtDistance(absZ) + modeSpec.startSpeedBonus);
       const wave = generateWave({
         rng: this.rng,
-        baseZ: this.nextWaveZ,
-        speed: this.speed,
-        sectorId: this.difficultySectorId,
+        baseZ,
+        absZ,
+        speed,
         waveIndex: this.waveIndex,
-        prevSafeLane: this.prevSafeLane,
-        distanceMeters: this.distance,
-        needsHealth: this.player.health < this.player.maxHealth,
+        entryLanes: this.entryLanes,
+        prevTail: this.prevTail,
+        prevPatternId: this.prevPatternId,
+        allowRepair: modeSpec.allowRepair !== false,
       });
-      this.obstacles.push(...wave.obstacles);
-      this.collectibles.push(...wave.collectibles);
-      if (wave.phantomHand) {
-        this.phantomHands.push(wave.phantomHand);
+      for (const o of wave.obstacles) this.obstacles.push(o);
+      for (const c of wave.collectibles) this.collectibles.push(c);
+      if (wave.phantomHand) this.phantomHands.push(wave.phantomHand);
+
+      // Pity Repair Cell: placed in the open stretch after this wave. It never
+      // touches the world RNG, so the track itself stays identical.
+      if (this.pendingAssistRepair) {
+        this.pendingAssistRepair = false;
+        if (this.player.health < this.player.maxHealth) {
+          const lane = wave.exitLanes.includes(0) ? 0 : wave.exitLanes[0];
+          const z = baseZ + wave.lastRowOffset + (wave.length - wave.lastRowOffset) * 0.5 + 3.5;
+          this.collectibles.push({
+            id: this._assistId--,
+            kind: 'repair',
+            lane,
+            x: laneToX(lane),
+            y: 1.05,
+            z,
+            collected: false,
+            assist: true,
+          });
+        }
       }
-      this.prevSafeLane = wave.exitLane;
-      this.nextWaveZ += wave.length;
+
+      this.entryLanes = wave.exitLanes;
+      this.prevTail = wave.length - wave.lastRowOffset;
+      this.prevPatternId = wave.patternId;
+      this.nextWaveAbs += wave.length;
       this.waveIndex++;
     }
   }
@@ -614,21 +745,18 @@ export class GameEngine {
     const craft = this.getCraftSpec();
     const magnetLv = Number(this.upgrades?.magnet || 0);
     const pCenterY = p.y + (this.isDucking() ? PHYSICS.duckHeight * 0.5 : PHYSICS.orbRadius);
-    const pullRadius =
-      p.magnetTimer > 0
-        ? PHYSICS.magnetRadius + magnetLv * 1.5
-        : craft.passivePullRadius;
+    const pullRadius = p.magnetTimer > 0 ? PHYSICS.magnetRadius + magnetLv * 1.5 : craft.passivePullRadius;
 
     for (let i = this.collectibles.length - 1; i >= 0; i--) {
       const item = this.collectibles[i];
+      const prevZ = item.z;
       item.z -= dz;
 
       if (item.kind === 'shard' && !item.collected && pullRadius > 0) {
         const dx = p.x - item.x;
         const dy = pCenterY - item.y;
         const distZ = item.z;
-        const distSq = dx * dx + dy * dy + distZ * distZ;
-        if (distZ > -2 && distSq < pullRadius * pullRadius) {
+        if (distZ > -2 && dx * dx + dy * dy + distZ * distZ < pullRadius * pullRadius) {
           const pull = Math.min(1, dt * (p.magnetTimer > 0 ? 15 : 9.5));
           item.x += dx * pull;
           item.y += dy * pull;
@@ -636,20 +764,21 @@ export class GameEngine {
         }
       }
 
-      if (!item.collected && Math.abs(item.z) < 1.45) {
-        const dx = Math.abs(item.x - p.x);
-        const dy = Math.abs(item.y - pCenterY);
-        const pickupRadiusX = item.kind === 'shard' ? 1.08 : 1.2;
-        const pickupRadiusY = 1.1;
-        if (dx < pickupRadiusX && dy < pickupRadiusY) {
-          item.collected = true;
-          this._collectItem(item);
+      // Swept pickup: did the item pass through the player's slab this tick?
+      if (!item.collected) {
+        const zLo = item.z < prevZ ? item.z : prevZ;
+        const zHi = item.z < prevZ ? prevZ : item.z;
+        if (zLo < PICKUP_HALF_DEPTH && zHi > -PICKUP_HALF_DEPTH) {
+          const dx = Math.abs(item.x - p.x);
+          const dy = Math.abs(item.y - pCenterY);
+          if (dx < (item.kind === 'shard' ? 1.08 : 1.2) && dy < 1.1) {
+            item.collected = true;
+            this._collectItem(item);
+          }
         }
       }
 
-      if (item.collected || item.z < PHYSICS.despawnZ) {
-        this.collectibles.splice(i, 1);
-      }
+      if (item.collected || item.z < PHYSICS.despawnZ) this.collectibles.splice(i, 1);
     }
   }
 
@@ -694,13 +823,15 @@ export class GameEngine {
         this._spawnPopup('SPECTRAL PHASE!', p.x, p.y + 1.6, spec.color);
         break;
       case 'repair':
+        this.stats.repairs += 1;
         if (p.health < p.maxHealth) {
           p.health = Math.min(p.maxHealth, p.health + 1);
-          this._spawnPopup('HULL +1 REPAIRED', p.x, p.y + 1.6, spec.color);
+          this._spawnPopup(`REPAIR CELL +1 (${p.health}/${p.maxHealth})`, p.x, p.y + 1.6, spec.color);
         } else {
           this.score += Math.round(250 * this._scoreMultiplier());
           this._addFlux(20);
-          this._spawnPopup('MAX HULL +250!', p.x, p.y + 1.6, spec.color);
+          p.invulnTimer = Math.max(p.invulnTimer, PHYSICS.repairOverchargeSeconds);
+          this._spawnPopup('OVERCHARGE +250', p.x, p.y + 1.6, spec.color);
         }
         break;
       default:
@@ -710,43 +841,36 @@ export class GameEngine {
   }
 
   _updateObstacles(dt, dz) {
-    const p = this.player;
     const bounds = this.getPlayerBounds();
+    const motion = this.motionScale;
 
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const obs = this.obstacles[i];
+      const prevZ = obs.z;
       obs.z -= dz;
 
-      // Sweeping hunter drone
+      // Movers keep their own phase so speed changes never make them jump.
       if (obs.kind === 'drone' && typeof obs.baseX === 'number') {
-        obs.x = obs.baseX + Math.sin(this.time * obs.sweepFreq + obs.sweepPhase) * obs.sweepAmp;
+        obs.motionPhase += dt * obs.sweepFreq * motion;
+        obs.x = obs.baseX + Math.sin(obs.motionPhase + obs.sweepPhase) * obs.sweepAmp;
       }
-
-      // Stage 2 (350m+): Gliding moving obstacles
       if (obs.moveType === 'glide' && typeof obs.baseX === 'number') {
-        obs.x = obs.baseX + Math.sin(this.time * obs.glideFreq + obs.glidePhase) * obs.glideAmp;
+        obs.motionPhase += dt * obs.glideFreq * motion;
+        obs.x = obs.baseX + Math.sin(obs.motionPhase + obs.glidePhase) * obs.glideAmp;
       }
 
-      // Stage 3 (750m+) & Stage 4 (1200m+ Phantom Hand): Rearranging obstacles!
+      // Rearranging rows (13:00+) and Phantom Hand moves (20:00+).
       if ((obs.moveType === 'rearrange' || obs.moveType === 'hand') && typeof obs.targetX === 'number') {
         if (obs.z <= obs.rearrangeTriggerZ) {
           const span = Math.max(1, obs.rearrangeTriggerZ - obs.rearrangeFinishZ);
           const rawT = clamp((obs.rearrangeTriggerZ - obs.z) / span, 0, 1);
           const prevT = obs.rearrangeProgress || 0;
           obs.rearrangeProgress = rawT;
-
-          // First 24% is crisp visual telegraph; remaining 76% smoothly moves obstacle into target lane!
+          // First 24% is a clear telegraph; the rest slides the obstacle into place.
           const moveT = rawT <= 0.24 ? 0 : smoothstep((rawT - 0.24) / 0.76);
           obs.x = obs.startX + (obs.targetX - obs.startX) * moveT;
-
-          // Phantom Hand physically lifts the obstacle off the deck while sliding it!
-          if (obs.moveType === 'hand') {
-            obs.yOffset = Math.sin(moveT * Math.PI) * 1.15;
-          }
-
-          if (prevT === 0 && rawT > 0) {
-            this._emit('rearrangeTelegraph', { byHand: obs.moveType === 'hand' });
-          }
+          if (obs.moveType === 'hand') obs.yOffset = Math.sin(moveT * Math.PI) * 1.15;
+          if (prevT === 0 && rawT > 0) this._emit('rearrangeTelegraph', { byHand: obs.moveType === 'hand' });
           if (prevT < 1 && rawT >= 1) {
             obs.lane = obs.targetLane;
             obs.yOffset = 0;
@@ -757,9 +881,10 @@ export class GameEngine {
 
       if (!obs.shattered && this.state === 'playing') {
         const halfDepth = obs.depth * 0.5 + 0.42;
-        if (obs.z > -halfDepth && obs.z < halfDepth) {
+        // Swept test: did the obstacle's span cross the player's slab this tick?
+        if (obs.z < halfDepth && prevZ > -halfDepth) {
           if (obs.kind === 'boostPad') {
-            if (!obs.triggered && bounds.minY < 0.45 && Math.abs(p.x - obs.x) < obs.width * 0.52) {
+            if (!obs.triggered && bounds.minY < 0.45 && Math.abs(this.player.x - obs.x) < obs.width * 0.52) {
               obs.triggered = true;
               this._triggerBoostPad(obs);
             }
@@ -772,9 +897,7 @@ export class GameEngine {
         }
       }
 
-      if (obs.shattered || obs.z < PHYSICS.despawnZ) {
-        this.obstacles.splice(i, 1);
-      }
+      if (obs.shattered || obs.z < PHYSICS.despawnZ) this.obstacles.splice(i, 1);
     }
   }
 
@@ -783,21 +906,35 @@ export class GameEngine {
       const hand = this.phantomHands[i];
       hand.anchorZ -= dz;
 
-      // Locate live obstacles currently gripped by this Phantom Hand
-      const gripped = this.obstacles.filter((o) => hand.obstacleIds.includes(o.id) && !o.shattered);
-      if (gripped.length === 0 || hand.anchorZ < -4) {
+      let count = 0;
+      let sumX = 0;
+      let sumY = 0;
+      let maxProg = 0;
+      if (!hand.targets) hand.targets = [];
+      if (!hand._targetPool) hand._targetPool = [];
+      while (hand.targets.length) hand._targetPool.push(hand.targets.pop());
+      for (let k = 0; k < this.obstacles.length; k++) {
+        const o = this.obstacles[k];
+        if (o.shattered || !hand.obstacleIds.includes(o.id)) continue;
+        const lift = o.height + (o.yOffset || 0);
+        count++;
+        sumX += o.x;
+        sumY += lift;
+        if ((o.rearrangeProgress || 0) > maxProg) maxProg = o.rearrangeProgress || 0;
+        const t = hand._targetPool.pop() || {};
+        t.x = o.x;
+        t.y = lift;
+        t.z = o.z;
+        hand.targets.push(t);
+      }
+      if (count === 0 || hand.anchorZ < -4) {
         this.phantomHands.splice(i, 1);
         continue;
       }
 
-      const avgX = gripped.reduce((s, o) => s + o.x, 0) / gripped.length;
-      const avgY = gripped.reduce((s, o) => s + o.height + (o.yOffset || 0), 0) / gripped.length;
-      const maxProg = Math.max(...gripped.map((o) => o.rearrangeProgress || 0));
-
-      hand.x = avgX;
-      hand.gripY = avgY;
+      hand.x = sumX / count;
+      hand.gripY = sumY / count;
       hand.progress = maxProg;
-      hand.targets = gripped.map((o) => ({ x: o.x, y: o.height + (o.yOffset || 0), z: o.z }));
 
       if (hand.anchorZ <= hand.triggerZ) {
         if (!hand.seen) {
@@ -805,14 +942,11 @@ export class GameEngine {
           this.stats.handEventsSeen += 1;
           this._emit('phantomHandAppear');
         }
-        // Fade in as it descends, hold brightly while moving obstacles, dissolve cleanly once placed!
         if (maxProg < 0.96) {
-          hand.alpha = Math.min(1, hand.alpha + dt * 3.8);
+          hand.alpha = Math.min(1, hand.alpha + dt * 3.8 * this.motionScale);
         } else {
-          hand.alpha = Math.max(0, hand.alpha - dt * 3.2);
-          if (hand.alpha <= 0.02) {
-            this.phantomHands.splice(i, 1);
-          }
+          hand.alpha = Math.max(0, hand.alpha - dt * 3.2 * this.motionScale);
+          if (hand.alpha <= 0.02) this.phantomHands.splice(i, 1);
         }
       }
     }
@@ -837,31 +971,32 @@ export class GameEngine {
 
   _checkObstacleOverlap(obs, bounds) {
     const halfW = obs.width * 0.44;
-    const overlapX = bounds.maxX > obs.x - halfW && bounds.minX < obs.x + halfW;
-    if (!overlapX) return false;
+    if (!(bounds.maxX > obs.x - halfW && bounds.minX < obs.x + halfW)) return false;
 
     const lift = obs.yOffset || 0;
-    if (obs.kind === 'gap') {
-      return bounds.minY < 0.28;
-    }
-    if (obs.kind === 'phaseGate') {
-      return true;
-    }
-    if (obs.kind === 'barrier') {
-      return bounds.minY < obs.bottomY + lift + obs.height - 0.14;
-    }
+    if (obs.kind === 'gap') return bounds.minY < 0.28;
+    if (obs.kind === 'phaseGate') return true;
+    if (obs.kind === 'barrier') return bounds.minY < obs.bottomY + lift + obs.height - 0.14;
     if (obs.kind === 'beam') {
       return bounds.maxY > obs.bottomY + lift + 0.08 && bounds.minY < obs.bottomY + lift + obs.height;
     }
     return bounds.minY < obs.bottomY + lift + obs.height - 0.12 && bounds.maxY > obs.bottomY + lift + 0.05;
   }
 
+  _bouncePlayer() {
+    const p = this.player;
+    p.vy = PHYSICS.jumpVelocity * 0.85;
+    p.grounded = false;
+    p.coyoteTimer = 0;
+  }
+
   _handleObstacleContact(obs) {
     const p = this.player;
     const palette = this.getPalette();
     const modeSpec = this.getModeSpec();
+    const isChasm = obs.kind === 'gap';
 
-    // 1. Matching Phase Gate -> Shatter!
+    // 1. Matching phase gate (or Hyper-Surge) -> shatter.
     if (obs.kind === 'phaseGate' && (p.phase === obs.phase || p.hyperSurgeTimer > 0)) {
       obs.shattered = true;
       this.stats.phaseBreaks += 1;
@@ -869,7 +1004,6 @@ export class GameEngine {
       const pts = Math.round(SCORING.phaseShatterPoints * this._scoreMultiplier());
       this.score += pts;
       this._addFlux(SCORING.fluxPerShatter);
-
       const color = palette[obs.phase].primary;
       this.hitstopTimer = 0.028;
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.34);
@@ -882,9 +1016,9 @@ export class GameEngine {
       return;
     }
 
-    // 2. Hyper-Surge smashes through anything!
+    // 2. Hyper-Surge smashes through anything and flies over chasms.
     if (p.hyperSurgeTimer > 0) {
-      if (obs.kind === 'gap') return;
+      if (isChasm) return;
       obs.shattered = true;
       this.stats.surgeBlasts += 1;
       const pts = Math.round(120 * this._scoreMultiplier());
@@ -896,7 +1030,7 @@ export class GameEngine {
       return;
     }
 
-    // 3. Spectral Ghost phases harmlessly right through hazards!
+    // 3. Spectral Ghost phases harmlessly through hazards.
     if (p.ghostTimer > 0) {
       if (!obs.passed) {
         obs.passed = true;
@@ -907,26 +1041,28 @@ export class GameEngine {
       return;
     }
 
-    // 4. Grace invulnerability
-    if (p.invulnTimer > 0) {
-      return;
-    }
+    // 4. Grace invulnerability.
+    if (p.invulnTimer > 0) return;
 
-    // 5. Aegis Shield absorbs hit
+    // 5. Aegis Shield absorbs the hit (and bounces you out of a chasm).
     if (p.shield) {
       const aegisLv = Number(this.upgrades?.aegis || 0);
       p.shield = false;
       p.invulnTimer = PHYSICS.shieldInvulnDuration + Math.max(0, aegisLv - 1) * 0.5;
-      obs.shattered = true;
       this.hitstopTimer = 0.045;
       this.shakeIntensity = 0.65;
       this.flashColor = '#39ff14';
       this.flashAlpha = 0.42;
       this._spawnRing(p.x, p.y + 0.8, 0, '#39ff14');
       this._spawnBurst(p.x, p.y + 0.8, 0, '#39ff14', 24, 11);
-      for (const other of this.obstacles) {
-        if (other !== obs && other.kind !== 'gap' && other.kind !== 'boostPad' && other.z > -4 && other.z < 18) {
-          other.shattered = true;
+      if (isChasm) {
+        this._bouncePlayer();
+      } else {
+        obs.shattered = true;
+        for (const other of this.obstacles) {
+          if (other !== obs && other.kind !== 'gap' && other.kind !== 'boostPad' && other.z > -4 && other.z < 18) {
+            other.shattered = true;
+          }
         }
       }
       this._spawnPopup('SHIELD SAVED!', p.x, p.y + 1.8, '#39ff14');
@@ -934,9 +1070,10 @@ export class GameEngine {
       return;
     }
 
-    // 6. Zen Drift mode: never dies, soft rebound
+    // 6. Zen Drift: no damage, soft rebound.
     if (modeSpec.noCrash) {
-      obs.shattered = true;
+      if (isChasm) this._bouncePlayer();
+      else obs.shattered = true;
       this.stats.zenHits += 1;
       this.combo = 0;
       this.multiplier = 1;
@@ -951,29 +1088,38 @@ export class GameEngine {
       return;
     }
 
-    // 7. Health-Damage Path: Survival Mode (all hits -1 HP) OR 2/10 Fractured Obstacles!
-    const isNonLethalHit = modeSpec.allDamageOnly || obs.lethal === false;
-    if (isNonLethalHit && p.health > 1) {
-      p.health -= 1;
-      this.stats.hullHits += 1;
-      this.combo = 0;
-      this.multiplier = 1;
-      p.invulnTimer = PHYSICS.damageInvulnDuration;
-      obs.shattered = true;
-      this.hitstopTimer = 0.04;
-      this.shakeIntensity = 0.62;
-      this.flashColor = '#ff8c24';
-      this.flashAlpha = 0.42;
-      this._spawnRing(p.x, p.y + 0.8, 0, '#ff8c24');
-      this._spawnBurst(p.x, p.y + 0.8, 0, '#ff8c24', 22, 10);
-      this._spawnPopup(`HULL -1 (${p.health}/${p.maxHealth})`, p.x, p.y + 1.8, '#ff9e00');
-      this._emit('hullDamage', { health: p.health, maxHealth: p.maxHealth });
+    // 7. Chasms are the only instant end.
+    if (isChasm) {
+      p.health = 0;
+      this._triggerCrash(obs);
       return;
     }
 
-    // 8. Fatal 8/10 Lethal Impact (or 0 HP remaining) -> Instant Death!
-    p.health = 0;
-    this._triggerCrash(obs);
+    // 8. Every other hit costs 1 hull cell.
+    p.health -= 1;
+    this.stats.hullHits += 1;
+    if (p.health <= 0) {
+      p.health = 0;
+      this._triggerCrash(obs);
+      return;
+    }
+    this.combo = 0;
+    this.multiplier = 1;
+    p.invulnTimer = PHYSICS.damageInvulnDuration;
+    obs.shattered = true;
+    this.hitstopTimer = 0.04;
+    this.shakeIntensity = 0.62;
+    this.flashColor = '#ff8c24';
+    this.flashAlpha = 0.42;
+    this._spawnRing(p.x, p.y + 0.8, 0, '#ff8c24');
+    this._spawnBurst(p.x, p.y + 0.8, 0, '#ff8c24', 22, 10);
+    this._spawnPopup(`HULL -1 (${p.health}/${p.maxHealth})`, p.x, p.y + 1.8, '#ff9e00');
+    this._emit('hullDamage', { health: p.health, maxHealth: p.maxHealth });
+
+    if (modeSpec.allowRepair !== false && p.health < p.maxHealth) {
+      const wait = p.health === 1 ? PHYSICS.repairPityLowSeconds : PHYSICS.repairPitySeconds;
+      this.repairPityTimer = this.repairPityTimer > 0 ? Math.min(this.repairPityTimer, wait) : wait;
+    }
   }
 
   _checkNearMiss(obs, bounds) {
@@ -1017,7 +1163,7 @@ export class GameEngine {
     this._spawnBurst(this.player.x, this.player.y + 0.6, 0, '#ff3864', 22, 11);
     this._emit('crash', {
       obstacleKind: obs.kind,
-      lethal: obs.lethal !== false,
+      lethal: obs.kind === 'gap',
       score: Math.floor(this.score),
       distance: Math.floor(this.distance),
     });
@@ -1027,12 +1173,9 @@ export class GameEngine {
     this.combo += amount;
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     this.comboTimer = SCORING.comboDecaySeconds;
-
     let mult = 1;
     for (let i = 0; i < SCORING.comboThresholds.length; i++) {
-      if (this.combo >= SCORING.comboThresholds[i]) {
-        mult = SCORING.comboMultipliers[i];
-      }
+      if (this.combo >= SCORING.comboThresholds[i]) mult = SCORING.comboMultipliers[i];
     }
     this.multiplier = mult;
   }
@@ -1058,53 +1201,61 @@ export class GameEngine {
     }
   }
 
+  // --- Particles (pooled; cosmetic RNG only) ---
+
+  _takeParticle() {
+    if (this.particles.length >= this.maxParticles) {
+      const oldest = this.particles.shift();
+      if (oldest) this._particlePool.push(oldest);
+    }
+    const pt = this._particlePool.pop() || {};
+    this.particles.push(pt);
+    return pt;
+  }
+
   _spawnBurst(x, y, z, color, count, speed) {
+    const rng = this.fxRng;
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= this.maxParticles) this.particles.shift();
-      const angle = this.rng.range(0, Math.PI * 2);
-      const lift = this.rng.range(-0.35, 1.0);
-      const mag = this.rng.range(0.35, 1.0) * speed;
-      this.particles.push({
-        kind: 'spark',
-        x,
-        y,
-        z,
-        vx: Math.cos(angle) * mag,
-        vy: lift * mag,
-        vz: this.rng.range(-4, 6),
-        life: this.rng.range(0.32, 0.72),
-        maxLife: 0.72,
-        size: this.rng.range(2.2, 5.5),
-        color,
-      });
+      const pt = this._takeParticle();
+      const angle = rng.range(0, Math.PI * 2);
+      const lift = rng.range(-0.35, 1.0);
+      const mag = rng.range(0.35, 1.0) * speed;
+      pt.kind = 'spark';
+      pt.x = x;
+      pt.y = y;
+      pt.z = z;
+      pt.vx = Math.cos(angle) * mag;
+      pt.vy = lift * mag;
+      pt.vz = rng.range(-4, 6);
+      pt.life = rng.range(0.32, 0.72);
+      pt.maxLife = 0.72;
+      pt.size = rng.range(2.2, 5.5);
+      pt.color = color;
+      pt.radius = 0;
+      pt.maxRadius = 0;
     }
   }
 
   _spawnRing(x, y, z, color) {
-    if (this.particles.length >= this.maxParticles) this.particles.shift();
-    this.particles.push({
-      kind: 'ring',
-      x,
-      y,
-      z,
-      radius: 0.4,
-      maxRadius: 4.2,
-      life: 0.42,
-      maxLife: 0.42,
-      color,
-    });
+    const pt = this._takeParticle();
+    pt.kind = 'ring';
+    pt.x = x;
+    pt.y = y;
+    pt.z = z;
+    pt.vx = 0;
+    pt.vy = 0;
+    pt.vz = 0;
+    pt.radius = 0.4;
+    pt.maxRadius = 4.2;
+    pt.life = 0.42;
+    pt.maxLife = 0.42;
+    pt.size = 0;
+    pt.color = color;
   }
 
   _spawnPopup(text, x, y, color) {
     if (this.popups.length >= 8) this.popups.shift();
-    this.popups.push({
-      text,
-      x,
-      y,
-      life: 0.95,
-      maxLife: 0.95,
-      color,
-    });
+    this.popups.push({ text, x, y, life: 0.95, maxLife: 0.95, color });
   }
 
   _stepParticlesAndPopups(dt) {
@@ -1113,6 +1264,7 @@ export class GameEngine {
       pt.life -= dt;
       if (pt.life <= 0) {
         this.particles.splice(i, 1);
+        this._particlePool.push(pt);
         continue;
       }
       if (pt.kind === 'spark') {
@@ -1121,11 +1273,9 @@ export class GameEngine {
         pt.vy -= 14 * dt;
         pt.z += pt.vz * dt;
       } else if (pt.kind === 'ring') {
-        const progress = 1 - pt.life / pt.maxLife;
-        pt.radius = 0.4 + progress * pt.maxRadius;
+        pt.radius = 0.4 + (1 - pt.life / pt.maxLife) * pt.maxRadius;
       }
     }
-
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const pop = this.popups[i];
       pop.life -= dt;
@@ -1134,62 +1284,58 @@ export class GameEngine {
     }
   }
 
+  /** One reused snapshot object per engine (no per-frame allocation, AUDIT M4). */
   getSnapshot() {
     const p = this.player;
+    const s = this._snap;
+    const pal = this.getPalette();
     const magMax = PHYSICS.magnetDuration + (this.upgrades?.magnet || 0) * 1.8;
-    const stageName =
-      this.distance >= ESCALATION.phantomHandStartMeters
-        ? 'PHANTOM HAND'
-        : this.distance >= ESCALATION.rearrangeStartMeters
-        ? 'REARRANGING'
-        : this.distance >= ESCALATION.movingStartMeters
-        ? 'SHIFTING'
-        : 'STANDARD';
 
-    return {
-      state: this.state,
-      mode: this.mode,
-      craftId: this.craftId,
-      trailId: this.trailId,
-      paletteId: this.paletteId,
-      themeId: this.themeId,
-      resumeCountdown: this.resumeCountdown,
-      score: Math.floor(this.score),
-      distance: Math.floor(this.distance),
-      speedKmh: Math.round(this.speed * PHYSICS.speedToKmh),
-      sectorId: this.sectorIndex + 1,
-      biomeId: this.sector.id,
-      sectorName: this.sector.name,
-      sectorSubtitle: this.sector.subtitle,
-      sectorBannerTimer: this.sectorBannerTimer,
-      escalationStage: stageName,
-      activeTransmission: this.activeTransmission,
-      transmissionTimer: this.transmissionTimer,
-      unlockedStoryIds: Array.from(this.triggeredStoryIds),
-      health: p.health,
-      maxHealth: p.maxHealth,
-      combo: this.combo,
-      maxCombo: this.maxCombo,
-      multiplier: this.multiplier,
-      flux: p.hyperSurgeTimer > 0
-        ? (p.hyperSurgeTimer / PHYSICS.hyperSurgeDuration) * 100
-        : this.flux,
-      hyperActive: p.hyperSurgeTimer > 0,
-      boostActive: p.boostTimer > 0,
-      chronoRatio: p.chronoTimer / PHYSICS.chronoDuration,
-      doubleScoreRatio: p.doubleScoreTimer / PHYSICS.doubleScoreDuration,
-      ghostRatio: p.ghostTimer / PHYSICS.ghostDuration,
-      phase: p.phase,
-      phaseLabel: this.getPalette()[p.phase].label,
-      phaseColor: this.getPalette()[p.phase].primary,
-      lane: p.lane,
-      grounded: p.grounded,
-      ducking: this.isDucking(),
-      shield: p.shield,
-      magnetRatio: magMax > 0 ? p.magnetTimer / magMax : 0,
-      obstacleCount: this.obstacles.length,
-      phantomHandCount: this.phantomHands.length,
-      stats: { ...this.stats },
-    };
+    s.state = this.state;
+    s.mode = this.mode;
+    s.craftId = this.craftId;
+    s.trailId = this.trailId;
+    s.paletteId = this.paletteId;
+    s.themeId = this.themeId;
+    s.resumeCountdown = this.resumeCountdown;
+    s.score = Math.floor(this.score);
+    s.distance = Math.floor(this.distance);
+    s.speedKmh = Math.round(this.speed * PHYSICS.speedToKmh);
+    s.sectorId = this.sectorIndex + 1;
+    s.biomeId = this.sector.id;
+    s.sectorName = this.sector.name;
+    s.sectorSubtitle = this.sector.subtitle;
+    s.sectorBannerTimer = this.sectorBannerTimer;
+    s.actId = this.act.id;
+    s.actName = this.act.name;
+    s.actSubtitle = this.act.subtitle;
+    s.actBannerTimer = this.actBannerTimer;
+    s.escalationStage = this.act.name;
+    s.activeTransmission = this.activeTransmission;
+    s.transmissionTimer = this.transmissionTimer;
+    s.unlockedStoryIds = this.triggeredStoryList;
+    s.health = p.health;
+    s.maxHealth = p.maxHealth;
+    s.combo = this.combo;
+    s.maxCombo = this.maxCombo;
+    s.multiplier = this.multiplier;
+    s.flux = p.hyperSurgeTimer > 0 ? (p.hyperSurgeTimer / PHYSICS.hyperSurgeDuration) * 100 : this.flux;
+    s.hyperActive = p.hyperSurgeTimer > 0;
+    s.boostActive = p.boostTimer > 0;
+    s.chronoRatio = p.chronoTimer / PHYSICS.chronoDuration;
+    s.doubleScoreRatio = p.doubleScoreTimer / PHYSICS.doubleScoreDuration;
+    s.ghostRatio = p.ghostTimer / PHYSICS.ghostDuration;
+    s.phase = p.phase;
+    s.phaseLabel = pal[p.phase].label;
+    s.phaseColor = pal[p.phase].primary;
+    s.lane = p.lane;
+    s.grounded = p.grounded;
+    s.ducking = this.isDucking();
+    s.shield = p.shield;
+    s.magnetRatio = magMax > 0 ? p.magnetTimer / magMax : 0;
+    s.obstacleCount = this.obstacles.length;
+    s.phantomHandCount = this.phantomHands.length;
+    s.stats = this.stats;
+    return s;
   }
 }

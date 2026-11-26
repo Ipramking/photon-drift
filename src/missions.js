@@ -11,9 +11,9 @@ export const MISSION_CATALOG = [
   {
     id: 'distance_350',
     title: 'HORIZON SPRINT',
-    desc: 'Travel 350m in a single run',
+    desc: 'Travel 3 km in a single run',
     stat: 'distance',
-    target: 350,
+    target: 3000,
     reward: 65,
     singleRun: true,
   },
@@ -24,15 +24,6 @@ export const MISSION_CATALOG = [
     stat: 'closeCalls',
     target: 4,
     reward: 70,
-    singleRun: false,
-  },
-  {
-    id: 'phase_breaks_4',
-    title: 'PRISM BREAKER',
-    desc: 'Shatter 4 Phase Gates',
-    stat: 'phaseBreaks',
-    target: 4,
-    reward: 80,
     singleRun: false,
   },
   {
@@ -56,9 +47,9 @@ export const MISSION_CATALOG = [
   {
     id: 'distance_850',
     title: 'SECTOR RUNNER',
-    desc: 'Travel 850m in a single run',
+    desc: 'Travel 10 km in a single run',
     stat: 'distance',
-    target: 850,
+    target: 10000,
     reward: 110,
     singleRun: true,
   },
@@ -79,6 +70,15 @@ export const MISSION_CATALOG = [
     target: 12,
     reward: 95,
     singleRun: true,
+  },
+  {
+    id: 'phase_breaks_4',
+    title: 'PRISM BREAKER',
+    desc: 'Shatter 4 Phase Gates (they appear after 4 minutes)',
+    stat: 'phaseBreaks',
+    target: 4,
+    reward: 80,
+    singleRun: false,
   },
 ];
 

@@ -1,33 +1,29 @@
-import { ESCALATION, LANES, OBSTACLE_SPECS, PHASE, laneToX } from './config.js';
+import {
+  LANES,
+  OBSTACLE_SPECS,
+  PHASE,
+  TIMELINE_METERS,
+  beatSecondsAtDistance,
+  laneToX,
+  minutesToMeters,
+  RUN_TIMELINE,
+} from './config.js';
 
 let nextEntityId = 1;
-let lethalBag = [];
 
 export function resetPatternIds() {
   nextEntityId = 1;
-  lethalBag = [];
 }
 
-/**
- * Guarantees an exact 8-out-of-10 lethal distribution (8 instant-kill, 2 hull-damage)
- * across every 10 solid hazards without long random streaks.
- */
-function nextLethalFlag(rng) {
-  if (lethalBag.length === 0) {
-    lethalBag = [true, true, true, true, true, true, true, true, false, false];
-    for (let i = lethalBag.length - 1; i > 0; i--) {
-      const j = Math.floor(rng.next() * (i + 1));
-      const tmp = lethalBag[i];
-      lethalBag[i] = lethalBag[j];
-      lethalBag[j] = tmp;
-    }
-  }
-  return lethalBag.pop();
-}
+// Path guarantee (GAME-DESIGN §3, AUDIT B11): time a player needs to react and
+// to cross one lane. Gaps are measured as if the player were 15% faster than the
+// nominal speed (boost pads), so a guarantee still holds while boosting.
+export const REACTION_SECONDS = 0.35;
+export const LANE_CHANGE_SECONDS = 0.18;
+const SPEED_MARGIN = 1.15;
 
-function makeObstacle(kind, lane, z, rng, extra = {}) {
+function makeObstacle(kind, lane, z, extra = {}) {
   const spec = OBSTACLE_SPECS[kind];
-  const isHazard = kind !== 'boostPad';
   return {
     id: nextEntityId++,
     kind,
@@ -39,54 +35,36 @@ function makeObstacle(kind, lane, z, rng, extra = {}) {
     depth: spec.depth,
     height: spec.height,
     bottomY: spec.bottomY,
-    lethal: isHazard ? nextLethalFlag(rng) : false,
+    // Every hit costs 1 hull cell; only chasms end the run outright (GAME-DESIGN §1).
+    lethal: kind === 'gap',
     passed: false,
     nearMissed: false,
     shattered: false,
     triggered: false,
-    // Escalation motion metadata
     moveType: 'static', // 'static' | 'glide' | 'rearrange' | 'hand'
+    motionPhase: 0,
     ...extra,
   };
 }
 
 function makeShard(lane, z, y = 0.72) {
-  return {
-    id: nextEntityId++,
-    kind: 'shard',
-    lane,
-    x: laneToX(lane),
-    y,
-    z,
-    collected: false,
-  };
+  return { id: nextEntityId++, kind: 'shard', lane, x: laneToX(lane), y, z, collected: false };
 }
 
 function makePowerup(kind, lane, z) {
-  return {
-    id: nextEntityId++,
-    kind, // 'shield' | 'magnet' | 'chrono' | 'multiplier' | 'ghost' | 'repair'
-    lane,
-    x: laneToX(lane),
-    y: 1.05,
-    z,
-    collected: false,
-  };
+  // kind: 'shield' | 'magnet' | 'chrono' | 'multiplier' | 'ghost' | 'repair'
+  return { id: nextEntityId++, kind, lane, x: laneToX(lane), y: 1.05, z, collected: false };
 }
 
 function addShardLine(collectibles, lane, startZ, count, spacing = 3.2, y = 0.72) {
-  for (let i = 0; i < count; i++) {
-    collectibles.push(makeShard(lane, startZ + i * spacing, y));
-  }
+  for (let i = 0; i < count; i++) collectibles.push(makeShard(lane, startZ + i * spacing, y));
 }
 
 function addShardJumpArc(collectibles, lane, centerZ, count = 5, span = 10, peakY = 2.45) {
   for (let i = 0; i < count; i++) {
     const t = count === 1 ? 0.5 : i / (count - 1);
-    const offset = (t - 0.5) * span;
     const arc = 4 * t * (1 - t);
-    const y = 0.75 + arc * (peakY - 0.75);
-    collectibles.push(makeShard(lane, centerZ + offset, y));
+    collectibles.push(makeShard(lane, centerZ + (t - 0.5) * span, 0.75 + arc * (peakY - 0.75)));
   }
 }
 
@@ -98,368 +76,495 @@ function otherPhase(phase) {
   return phase === PHASE.CYAN ? PHASE.MAGENTA : PHASE.CYAN;
 }
 
-function pickPowerupKind(rng, needsHealth) {
-  if (needsHealth && rng.chance(0.32)) return 'repair';
-  return rng.pick(['shield', 'magnet', 'chrono', 'multiplier', 'ghost', 'repair']);
+const without = (lanes, ...drop) => lanes.filter((l) => !drop.includes(l));
+const sideLanes = (lanes) => lanes.filter((l) => l !== 0);
+
+/**
+ * Pattern builders. Each receives ctx = { rng, baseZ, beat, allowed } where
+ * `allowed` lists lanes the player can certainly reach for the first row, and
+ * returns null when the pattern can't be made fair from here.
+ * Rows record which lanes are SOLID (dodge-only); everything else is passable
+ * by jumping, sliding, phasing or simply being free.
+ */
+const PATTERNS = {
+  singlePillarLine(ctx) {
+    const safe = ctx.rng.pick(ctx.allowed);
+    const blocked = ctx.rng.pick(without(LANES, safe));
+    return {
+      obstacles: [makeObstacle('pillar', blocked, ctx.baseZ)],
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 4, 4, 3.0),
+      rows: [{ offset: 0, solid: [blocked] }],
+      length: ctx.beat * 1.15,
+      safe,
+    };
+  },
+
+  twinPillarsGap(ctx) {
+    const safe = ctx.rng.pick(ctx.allowed);
+    const solid = without(LANES, safe);
+    return {
+      obstacles: solid.map((l) => makeObstacle('pillar', l, ctx.baseZ)),
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 3, 4, 2.8),
+      rows: [{ offset: 0, solid }],
+      length: ctx.beat * 1.25,
+      safe,
+    };
+  },
+
+  boostCorridor(ctx) {
+    const safe = ctx.rng.pick(ctx.allowed);
+    const blocked = ctx.rng.pick(without(LANES, safe));
+    return {
+      obstacles: [makeObstacle('pillar', blocked, ctx.baseZ), makeObstacle('boostPad', safe, ctx.baseZ)],
+      shards: (c) => addShardLine(c, safe, ctx.baseZ + 4, 5, 2.8),
+      rows: [{ offset: 0, solid: [blocked] }],
+      length: ctx.beat * 1.35,
+      safe,
+    };
+  },
+
+  lowBarrierJump(ctx) {
+    const safe = ctx.rng.pick(ctx.allowed);
+    return {
+      obstacles: LANES.map((l) => makeObstacle('barrier', l, ctx.baseZ)),
+      shards: (c) => addShardJumpArc(c, safe, ctx.baseZ, 5, 11, 2.4),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.35,
+      safe,
+    };
+  },
+
+  overheadBeamDuck(ctx) {
+    const safe = ctx.rng.pick(ctx.allowed);
+    return {
+      obstacles: LANES.map((l) => makeObstacle('beam', l, ctx.baseZ)),
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 4, 4, 2.8, 0.45),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.35,
+      safe,
+    };
+  },
+
+  barrierAndPillar(ctx) {
+    const barrierLane = ctx.rng.pick(ctx.allowed);
+    const pillarLane = ctx.rng.pick(without(LANES, barrierLane));
+    const openLane = without(LANES, barrierLane, pillarLane)[0];
+    return {
+      obstacles: [makeObstacle('pillar', pillarLane, ctx.baseZ), makeObstacle('barrier', barrierLane, ctx.baseZ)],
+      shards: (c) => {
+        addShardJumpArc(c, barrierLane, ctx.baseZ, 3, 7, 2.3);
+        addShardLine(c, openLane, ctx.baseZ - 2, 2, 3.0);
+      },
+      rows: [{ offset: 0, solid: [pillarLane] }],
+      length: ctx.beat * 1.3,
+      safe: barrierLane,
+    };
+  },
+
+  slalomPillars(ctx) {
+    const starts = sideLanes(ctx.allowed);
+    if (starts.length === 0) return null;
+    const startSide = ctx.rng.pick(starts);
+    const endSide = -startSide;
+    const z2 = ctx.baseZ + ctx.beat * 1.15;
+    const z3 = ctx.baseZ + ctx.beat * 2.3;
+    return {
+      obstacles: [
+        ...without(LANES, startSide).map((l) => makeObstacle('pillar', l, ctx.baseZ)),
+        makeObstacle('pillar', -1, z2),
+        makeObstacle('pillar', 1, z2),
+        ...without(LANES, endSide).map((l) => makeObstacle('pillar', l, z3)),
+      ],
+      shards: (c) => {
+        addShardLine(c, startSide, ctx.baseZ - 2, 2, 3.0);
+        addShardLine(c, 0, z2 - 2, 2, 3.0);
+        addShardLine(c, endSide, z3 - 2, 2, 3.0);
+      },
+      rows: [
+        { offset: 0, solid: without(LANES, startSide) },
+        { offset: ctx.beat * 1.15, solid: [-1, 1] },
+        { offset: ctx.beat * 2.3, solid: without(LANES, endSide) },
+      ],
+      length: ctx.beat * 3.45,
+      safe: startSide,
+    };
+  },
+
+  jumpThenDuck(ctx) {
+    const safe = ctx.rng.pick(ctx.allowed);
+    const z2 = ctx.baseZ + ctx.beat * 1.18;
+    return {
+      obstacles: [...LANES.map((l) => makeObstacle('barrier', l, ctx.baseZ)), ...LANES.map((l) => makeObstacle('beam', l, z2))],
+      shards: (c) => {
+        addShardJumpArc(c, safe, ctx.baseZ, 3, 8, 2.35);
+        addShardLine(c, safe, z2 - 2, 3, 2.6, 0.45);
+      },
+      rows: [
+        { offset: 0, solid: [] },
+        { offset: ctx.beat * 1.18, solid: [] },
+      ],
+      length: ctx.beat * 2.4,
+      safe,
+    };
+  },
+
+  chasmBridge(ctx) {
+    const safe = ctx.rng.pick(ctx.allowed);
+    return {
+      obstacles: without(LANES, safe).map((l) => makeObstacle('gap', l, ctx.baseZ)),
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 3, 4, 2.8),
+      // Chasms are fatal, so for fairness the bridge lane must be reachable and
+      // the chasm lanes count as solid.
+      rows: [{ offset: 0, solid: without(LANES, safe) }],
+      length: ctx.beat * 1.5,
+      safe,
+    };
+  },
+
+  chasmJumpArc(ctx) {
+    // The chasm sits in a lane you can reach; jump it, or take the free third lane.
+    const gapLane = ctx.rng.pick(ctx.allowed);
+    const pillarLane = ctx.rng.pick(without(LANES, gapLane));
+    const freeLane = without(LANES, gapLane, pillarLane)[0];
+    if (!ctx.allowed.includes(freeLane)) return null;
+    return {
+      obstacles: [makeObstacle('gap', gapLane, ctx.baseZ), makeObstacle('pillar', pillarLane, ctx.baseZ)],
+      shards: (c) => addShardJumpArc(c, gapLane, ctx.baseZ, 5, 11, 2.5),
+      rows: [{ offset: 0, solid: [pillarLane, gapLane] }],
+      length: ctx.beat * 1.5,
+      safe: freeLane,
+    };
+  },
+
+  phaseAndPillar(ctx) {
+    const gateLane = ctx.rng.pick(ctx.allowed);
+    const pillarLane = ctx.rng.pick(without(LANES, gateLane));
+    return {
+      obstacles: [
+        makeObstacle('pillar', pillarLane, ctx.baseZ),
+        makeObstacle('phaseGate', gateLane, ctx.baseZ, { phase: randomPhase(ctx.rng) }),
+      ],
+      shards: (c) => addShardLine(c, gateLane, ctx.baseZ + 2, 3, 3.0),
+      rows: [{ offset: 0, solid: [pillarLane] }],
+      length: ctx.beat * 1.35,
+      safe: gateLane,
+    };
+  },
+
+  phaseSplitChoice(ctx) {
+    const sides = sideLanes(ctx.allowed);
+    if (sides.length === 0) return null;
+    const phaseA = randomPhase(ctx.rng);
+    const chosen = ctx.rng.pick(sides);
+    return {
+      obstacles: [
+        makeObstacle('phaseGate', -1, ctx.baseZ, { phase: phaseA }),
+        makeObstacle('pillar', 0, ctx.baseZ),
+        makeObstacle('phaseGate', 1, ctx.baseZ, { phase: otherPhase(phaseA) }),
+      ],
+      shards: (c) => addShardLine(c, chosen, ctx.baseZ + 3, 3, 2.8),
+      rows: [{ offset: 0, solid: [0] }],
+      length: ctx.beat * 1.45,
+      safe: chosen,
+    };
+  },
+
+  phaseWallFull(ctx) {
+    const phase = randomPhase(ctx.rng);
+    const safe = ctx.rng.pick(ctx.allowed);
+    return {
+      obstacles: LANES.map((l) => makeObstacle('phaseGate', l, ctx.baseZ, { phase })),
+      shards: (c) => addShardLine(c, safe, ctx.baseZ + 3, 3, 3.0),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.45,
+      safe,
+    };
+  },
+
+  doublePhaseSequence(ctx) {
+    const p1 = randomPhase(ctx.rng);
+    const safe = ctx.rng.pick(ctx.allowed);
+    const z2 = ctx.baseZ + ctx.beat * 1.28;
+    return {
+      obstacles: [
+        ...LANES.map((l) => makeObstacle('phaseGate', l, ctx.baseZ, { phase: p1 })),
+        ...LANES.map((l) => makeObstacle('phaseGate', l, z2, { phase: otherPhase(p1) })),
+      ],
+      shards: (c) => addShardLine(c, safe, ctx.baseZ + 3, 3, 3.0),
+      rows: [
+        { offset: 0, solid: [] },
+        { offset: ctx.beat * 1.28, solid: [] },
+      ],
+      length: ctx.beat * 2.6,
+      safe,
+    };
+  },
+
+  droneSweep(ctx) {
+    // The drone sweeps the centre and one side; the clear side must be reachable
+    // (the old version flipped a coin here, AUDIT B11).
+    const clears = sideLanes(ctx.allowed);
+    if (clears.length === 0) return null;
+    const clearLane = ctx.rng.pick(clears);
+    const droneCenter = -clearLane * 0.5;
+    return {
+      obstacles: [
+        makeObstacle('drone', droneCenter, ctx.baseZ, {
+          baseX: droneCenter * 2.45,
+          sweepAmp: 1.22,
+          sweepFreq: 2.3 + ctx.rng.range(0, 0.8),
+          sweepPhase: ctx.rng.range(0, Math.PI * 2),
+        }),
+      ],
+      shards: (c) => addShardLine(c, clearLane, ctx.baseZ - 3, 4, 2.8),
+      rows: [{ offset: 0, solid: [0, -clearLane] }],
+      length: ctx.beat * 1.45,
+      safe: clearLane,
+    };
+  },
+
+  gauntletMix(ctx) {
+    const safe = ctx.rng.pick(ctx.allowed);
+    const pillarLane = ctx.rng.pick(without(LANES, safe));
+    const z2 = ctx.baseZ + ctx.beat * 1.18;
+    const phase = randomPhase(ctx.rng);
+    return {
+      obstacles: [
+        ...LANES.map((l) => makeObstacle(l === pillarLane ? 'pillar' : 'beam', l, ctx.baseZ)),
+        ...LANES.map((l) => makeObstacle('phaseGate', l, z2, { phase })),
+      ],
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 2, 3, 2.8, 0.45),
+      rows: [
+        { offset: 0, solid: [pillarLane] },
+        { offset: ctx.beat * 1.18, solid: [] },
+      ],
+      length: ctx.beat * 2.45,
+      safe,
+    };
+  },
+};
+
+// Which patterns are available, and from when (metres along the run).
+const POOL = [
+  { id: 'singlePillarLine', from: 0 },
+  { id: 'twinPillarsGap', from: 0 },
+  { id: 'lowBarrierJump', from: 0 },
+  { id: 'overheadBeamDuck', from: 0 },
+  { id: 'barrierAndPillar', from: 0 },
+  { id: 'boostCorridor', from: 0 },
+  { id: 'slalomPillars', from: TIMELINE_METERS.slalom, key: 'slalom' },
+  { id: 'jumpThenDuck', from: TIMELINE_METERS.jumpThenDuck, key: 'jumpThenDuck' },
+  { id: 'chasmBridge', from: TIMELINE_METERS.pits, key: 'pits' },
+  { id: 'chasmJumpArc', from: TIMELINE_METERS.pits, key: 'pits' },
+  { id: 'phaseAndPillar', from: TIMELINE_METERS.phase, key: 'phase' },
+  { id: 'phaseSplitChoice', from: TIMELINE_METERS.phaseSplit, key: 'phaseSplit' },
+  { id: 'phaseWallFull', from: TIMELINE_METERS.phaseWall, key: 'phaseWall' },
+  { id: 'doublePhaseSequence', from: TIMELINE_METERS.phaseDouble, key: 'phaseDouble' },
+  { id: 'droneSweep', from: TIMELINE_METERS.drones, key: 'drones' },
+  { id: 'gauntletMix', from: TIMELINE_METERS.gauntlet, key: 'gauntlet' },
+].map((entry) => ({
+  ...entry,
+  // A freshly unlocked pattern shows up more often for about one minute.
+  featuredUntil: entry.key ? minutesToMeters(RUN_TIMELINE[entry.key] + 1) : 0,
+}));
+
+const OPENERS = ['singlePillarLine', 'lowBarrierJump', 'boostCorridor', 'overheadBeamDuck'];
+const POWERUP_KINDS = ['shield', 'magnet', 'chrono', 'multiplier', 'ghost', 'repair'];
+
+function weightedPick(rng, entries) {
+  let total = 0;
+  for (const e of entries) total += e.weight;
+  let roll = rng.next() * total;
+  for (const e of entries) {
+    roll -= e.weight;
+    if (roll < 0) return e.id;
+  }
+  return entries[entries.length - 1].id;
+}
+
+/** Lanes a player can surely reach for the next row, given where they might be. */
+export function reachableLanes(entryLanes, gapSeconds) {
+  const maxShift = Math.max(
+    1,
+    Math.min(2, Math.floor((gapSeconds - REACTION_SECONDS) / LANE_CHANGE_SECONDS + 1e-9))
+  );
+  return LANES.filter((lane) => entryLanes.every((e) => Math.abs(lane - e) <= maxShift));
+}
+
+function passableLanes(row) {
+  return LANES.filter((l) => !row.solid.includes(l));
 }
 
 /**
- * Generates a guaranteed-solvable wave with escalating world behaviors:
- *  - < 350m: static
- *  - 350m+: moving/gliding obstacles
- *  - 750m+: self-rearranging waves (telegraphed lane swap)
- *  - 1200m+: Phantom Hand physically grabbing & rearranging obstacles in 3D!
+ * Applies a living-world modifier to the first row: a gliding pillar (10:00+),
+ * a self-rearranging row (13:00+), or a Phantom-Hand move (20:00+). Returns the
+ * phantom hand (if any). Modifiers that would break the path guarantee are skipped.
  */
-export function generateWave({
-  rng,
-  baseZ,
-  speed,
-  sectorId,
-  waveIndex,
-  prevSafeLane = 0,
-  distanceMeters = 0,
-  needsHealth = false,
-}) {
-  const obstacles = [];
-  const collectibles = [];
-  let phantomHand = null;
+function applyModifier(rng, built, ctx, absZ, speed, chaos) {
+  const front = built.obstacles.filter((o) => o.kind === 'pillar' && Math.abs(o.z - ctx.baseZ) < 1.5);
+  if (front.length === 0 || front.length > 2) return null;
+  const row0 = built.rows[0];
 
-  // Scale beat distance smoothly with velocity all the way up to 350 km/h!
-  const beat = Math.max(15.5, speed * 0.54);
+  const handChance = chaos ? 0.6 : 0.5;
+  const rearrangeChance = chaos ? 0.55 : 0.4;
+  const glideChance = chaos ? 0.6 : 0.45;
 
-  const pool = [
-    'singlePillarLine',
-    'twinPillarsGap',
-    'lowBarrierJump',
-    'slalomPillars',
-    'overheadBeamDuck',
-    'barrierAndPillar',
-    'boostCorridor',
-  ];
-
-  if (sectorId >= 2 || distanceMeters >= 240) {
-    pool.push('phaseWallFull', 'phaseSplitChoice', 'phaseAndPillar', 'jumpThenDuck');
-  }
-  if (sectorId >= 3 || distanceMeters >= 520) {
-    pool.push('droneSweep', 'chasmBridge', 'doublePhaseSequence', 'chasmJumpArc');
-  }
-  if (sectorId >= 4 || distanceMeters >= 900) {
-    pool.push('gauntletMix', 'phaseWallFull', 'droneSweep', 'boostCorridor');
-  }
-
-  let patternId;
-  if (waveIndex === 0) {
-    patternId = 'singlePillarLine';
-  } else if (waveIndex === 1) {
-    patternId = 'lowBarrierJump';
-  } else if (waveIndex === 2) {
-    patternId = 'boostCorridor';
-  } else if (waveIndex === 3) {
-    patternId = 'overheadBeamDuck';
-  } else {
-    patternId = rng.pick(pool);
-  }
-
-  const reachableLanes = LANES.filter((l) => Math.abs(l - prevSafeLane) <= 1);
-  const safeLane = rng.pick(reachableLanes);
-  let exitLane = safeLane;
-  let length = beat * 1.35;
-
-  switch (patternId) {
-    case 'singlePillarLine': {
-      const blocked = rng.pick(LANES.filter((l) => l !== safeLane));
-      obstacles.push(makeObstacle('pillar', blocked, baseZ, rng));
-      addShardLine(collectibles, safeLane, baseZ - 4, 4, 3.0);
-      length = beat * 1.15;
-      break;
-    }
-
-    case 'twinPillarsGap': {
-      for (const lane of LANES) {
-        if (lane !== safeLane) {
-          obstacles.push(makeObstacle('pillar', lane, baseZ, rng));
-        }
-      }
-      addShardLine(collectibles, safeLane, baseZ - 3, 4, 2.8);
-      length = beat * 1.25;
-      break;
-    }
-
-    case 'boostCorridor': {
-      const blocked = rng.pick(LANES.filter((l) => l !== safeLane));
-      obstacles.push(makeObstacle('pillar', blocked, baseZ, rng));
-      obstacles.push(makeObstacle('boostPad', safeLane, baseZ, rng));
-      addShardLine(collectibles, safeLane, baseZ + 4, 5, 2.8);
-      length = beat * 1.35;
-      break;
-    }
-
-    case 'lowBarrierJump': {
-      for (const lane of LANES) {
-        obstacles.push(makeObstacle('barrier', lane, baseZ, rng));
-      }
-      addShardJumpArc(collectibles, safeLane, baseZ, 5, 11, 2.4);
-      length = beat * 1.35;
-      break;
-    }
-
-    case 'overheadBeamDuck': {
-      for (const lane of LANES) {
-        obstacles.push(makeObstacle('beam', lane, baseZ, rng));
-      }
-      addShardLine(collectibles, safeLane, baseZ - 4, 4, 2.8, 0.45);
-      length = beat * 1.35;
-      break;
-    }
-
-    case 'barrierAndPillar': {
-      const pillarLane = rng.pick(LANES.filter((l) => l !== safeLane));
-      const barrierLane = safeLane;
-      const openLane = LANES.find((l) => l !== pillarLane && l !== barrierLane);
-      obstacles.push(makeObstacle('pillar', pillarLane, baseZ, rng));
-      obstacles.push(makeObstacle('barrier', barrierLane, baseZ, rng));
-      addShardJumpArc(collectibles, barrierLane, baseZ, 3, 7, 2.3);
-      addShardLine(collectibles, openLane, baseZ - 2, 2, 3.0);
-      exitLane = openLane;
-      length = beat * 1.3;
-      break;
-    }
-
-    case 'slalomPillars': {
-      const startSide = safeLane === 1 ? 1 : -1;
-      const midLane = 0;
-      const endSide = -startSide;
-      for (const l of LANES) {
-        if (l !== startSide) obstacles.push(makeObstacle('pillar', l, baseZ, rng));
-      }
-      const z2 = baseZ + beat * 0.98;
-      obstacles.push(makeObstacle('pillar', -1, z2, rng));
-      obstacles.push(makeObstacle('pillar', 1, z2, rng));
-      const z3 = baseZ + beat * 1.96;
-      for (const l of LANES) {
-        if (l !== endSide) obstacles.push(makeObstacle('pillar', l, z3, rng));
-      }
-      addShardLine(collectibles, startSide, baseZ - 2, 2, 3.0);
-      addShardLine(collectibles, midLane, z2 - 2, 2, 3.0);
-      addShardLine(collectibles, endSide, z3 - 2, 2, 3.0);
-      exitLane = endSide;
-      length = beat * 3.0;
-      break;
-    }
-
-    case 'phaseWallFull': {
-      const phase = randomPhase(rng);
-      for (const lane of LANES) {
-        obstacles.push(makeObstacle('phaseGate', lane, baseZ, rng, { phase }));
-      }
-      addShardLine(collectibles, safeLane, baseZ + 3, 3, 3.0);
-      length = beat * 1.45;
-      break;
-    }
-
-    case 'phaseSplitChoice': {
-      const phaseA = randomPhase(rng);
-      const phaseB = otherPhase(phaseA);
-      obstacles.push(makeObstacle('phaseGate', -1, baseZ, rng, { phase: phaseA }));
-      obstacles.push(makeObstacle('pillar', 0, baseZ, rng));
-      obstacles.push(makeObstacle('phaseGate', 1, baseZ, rng, { phase: phaseB }));
-      const chosen = safeLane === 1 ? 1 : -1;
-      addShardLine(collectibles, chosen, baseZ + 3, 3, 2.8);
-      exitLane = chosen;
-      length = beat * 1.45;
-      break;
-    }
-
-    case 'phaseAndPillar': {
-      const phase = randomPhase(rng);
-      const pillarLane = rng.pick(LANES.filter((l) => l !== safeLane));
-      const gateLane = safeLane;
-      obstacles.push(makeObstacle('pillar', pillarLane, baseZ, rng));
-      obstacles.push(makeObstacle('phaseGate', gateLane, baseZ, rng, { phase }));
-      addShardLine(collectibles, gateLane, baseZ + 2, 3, 3.0);
-      length = beat * 1.35;
-      break;
-    }
-
-    case 'jumpThenDuck': {
-      for (const lane of LANES) {
-        obstacles.push(makeObstacle('barrier', lane, baseZ, rng));
-      }
-      const z2 = baseZ + beat * 1.18;
-      for (const lane of LANES) {
-        obstacles.push(makeObstacle('beam', lane, z2, rng));
-      }
-      addShardJumpArc(collectibles, safeLane, baseZ, 3, 8, 2.35);
-      addShardLine(collectibles, safeLane, z2 - 2, 3, 2.6, 0.45);
-      length = beat * 2.4;
-      break;
-    }
-
-    case 'droneSweep': {
-      const sweepDir = rng.chance(0.5) ? 1 : -1;
-      const droneCenter = sweepDir * 0.5;
-      const clearLane = -sweepDir;
-      obstacles.push(
-        makeObstacle('drone', droneCenter, baseZ, rng, {
-          baseX: droneCenter * 2.45,
-          sweepAmp: 1.22,
-          sweepFreq: 2.3 + rng.range(0, 0.8),
-          sweepPhase: rng.range(0, Math.PI * 2),
-        })
-      );
-      addShardLine(collectibles, clearLane, baseZ - 3, 4, 2.8);
-      exitLane = clearLane;
-      length = beat * 1.45;
-      break;
-    }
-
-    case 'chasmBridge': {
-      for (const lane of LANES) {
-        if (lane !== safeLane) {
-          obstacles.push(makeObstacle('gap', lane, baseZ, rng));
-        }
-      }
-      addShardLine(collectibles, safeLane, baseZ - 3, 4, 2.8);
-      length = beat * 1.5;
-      break;
-    }
-
-    case 'chasmJumpArc': {
-      obstacles.push(makeObstacle('gap', safeLane, baseZ, rng));
-      const altPillar = rng.pick(LANES.filter((l) => l !== safeLane));
-      obstacles.push(makeObstacle('pillar', altPillar, baseZ, rng));
-      addShardJumpArc(collectibles, safeLane, baseZ, 5, 11, 2.5);
-      length = beat * 1.5;
-      break;
-    }
-
-    case 'doublePhaseSequence': {
-      const p1 = randomPhase(rng);
-      const p2 = otherPhase(p1);
-      for (const lane of LANES) {
-        obstacles.push(makeObstacle('phaseGate', lane, baseZ, rng, { phase: p1 }));
-      }
-      const z2 = baseZ + beat * 1.28;
-      for (const lane of LANES) {
-        obstacles.push(makeObstacle('phaseGate', lane, z2, rng, { phase: p2 }));
-      }
-      addShardLine(collectibles, safeLane, baseZ + 3, 3, 3.0);
-      length = beat * 2.6;
-      break;
-    }
-
-    case 'gauntletMix':
-    default: {
-      const pillarLane = rng.pick(LANES.filter((l) => l !== safeLane));
-      for (const lane of LANES) {
-        if (lane === pillarLane) {
-          obstacles.push(makeObstacle('pillar', lane, baseZ, rng));
-        } else {
-          obstacles.push(makeObstacle('beam', lane, baseZ, rng));
-        }
-      }
-      const z2 = baseZ + beat * 1.18;
-      const phase = randomPhase(rng);
-      for (const lane of LANES) {
-        obstacles.push(makeObstacle('phaseGate', lane, z2, rng, { phase }));
-      }
-      addShardLine(collectibles, safeLane, baseZ - 2, 3, 2.8, 0.45);
-      length = beat * 2.45;
-      break;
-    }
-  }
-
-  // --- Apply Living-World Escalation Stages (350m Moving -> 750m Rearranging -> 1200m Phantom Hand!) ---
-  const frontSlicePillars = obstacles.filter(
-    (o) => o.kind === 'pillar' && Math.abs(o.z - baseZ) < 1.5
-  );
-
-  // Stage 4 (1200m+): Phantom Hand descends and physically rearranges the front slice!
-  if (
-    distanceMeters >= ESCALATION.phantomHandStartMeters &&
-    frontSlicePillars.length >= 1 &&
-    frontSlicePillars.length <= 2 &&
-    rng.chance(0.55)
-  ) {
-    const newSafe = rng.pick(LANES.filter((l) => l !== safeLane));
-    const targetLanes = LANES.filter((l) => l !== newSafe).slice(0, frontSlicePillars.length);
-    const triggerZ = Math.min(110, Math.max(70, speed * 1.45));
-    const finishZ = Math.min(54, Math.max(34, speed * 0.72));
-
-    frontSlicePillars.forEach((obs, i) => {
-      obs.moveType = 'hand';
+  const tryRearrange = (byHand) => {
+    // Lanes blocked by things that don't move (chasms, other pillars) stay blocked.
+    const fixedSolid = row0.solid.filter((l) => !front.some((o) => o.lane === l));
+    const candidates = ctx.allowed.filter((l) => l !== built.safe && !fixedSolid.includes(l));
+    if (candidates.length === 0) return null;
+    const newSafe = rng.pick(candidates);
+    const targets = without(LANES, newSafe).slice(0, front.length);
+    const triggerZ = byHand ? Math.min(150, Math.max(80, speed * 1.6)) : Math.min(130, Math.max(62, speed * 1.45));
+    const finishZ = byHand ? Math.min(80, Math.max(34, speed * 0.78)) : Math.min(70, Math.max(30, speed * 0.72));
+    front.forEach((obs, i) => {
+      obs.moveType = byHand ? 'hand' : 'rearrange';
       obs.startX = obs.x;
-      obs.targetLane = targetLanes[i];
-      obs.targetX = laneToX(targetLanes[i]);
+      obs.targetLane = targets[i];
+      obs.targetX = laneToX(targets[i]);
       obs.rearrangeTriggerZ = triggerZ;
       obs.rearrangeFinishZ = finishZ;
       obs.rearrangeProgress = 0;
     });
-    exitLane = newSafe;
-    phantomHand = {
+    // The final layout is what matters: the old lanes of moved pillars open up,
+    // the target lanes close.
+    row0.solid = Array.from(new Set([...fixedSolid, ...targets]));
+    built.safe = newSafe;
+    built.movedRow = true;
+    if (!byHand) return null;
+    return {
       id: nextEntityId++,
-      obstacleIds: frontSlicePillars.map((o) => o.id),
-      anchorZ: baseZ,
+      obstacleIds: front.map((o) => o.id),
+      anchorZ: ctx.baseZ,
       triggerZ: triggerZ + 12,
       finishZ,
       side: rng.chance(0.5) ? 1 : -1,
       alpha: 0,
       progress: 0,
+      x: 0,
+      gripY: 0,
+      seen: false,
+      targets: [],
       done: false,
     };
-  }
-  // Stage 3 (750m+): Self-rearranging obstacles telegraph & snap to new lanes!
-  else if (
-    distanceMeters >= ESCALATION.rearrangeStartMeters &&
-    frontSlicePillars.length >= 1 &&
-    frontSlicePillars.length <= 2 &&
-    rng.chance(0.48)
-  ) {
-    const newSafe = rng.pick(LANES.filter((l) => l !== safeLane));
-    const targetLanes = LANES.filter((l) => l !== newSafe).slice(0, frontSlicePillars.length);
-    const triggerZ = Math.min(98, Math.max(62, speed * 1.28));
-    const finishZ = Math.min(48, Math.max(30, speed * 0.64));
+  };
 
-    frontSlicePillars.forEach((obs, i) => {
-      obs.moveType = 'rearrange';
-      obs.startX = obs.x;
-      obs.targetLane = targetLanes[i];
-      obs.targetX = laneToX(targetLanes[i]);
-      obs.rearrangeTriggerZ = triggerZ;
-      obs.rearrangeFinishZ = finishZ;
-      obs.rearrangeProgress = 0;
-    });
-    exitLane = newSafe;
+  if (absZ >= TIMELINE_METERS.hands && rng.chance(handChance)) {
+    return tryRearrange(true) || null;
   }
-  // Stage 2 (350m+): Individual pillars begin gliding smoothly between two lanes!
-  else if (
-    distanceMeters >= ESCALATION.movingStartMeters &&
-    frontSlicePillars.length === 1 &&
-    rng.chance(0.55)
-  ) {
-    const obs = frontSlicePillars[0];
+  if (absZ >= TIMELINE_METERS.rearrange && rng.chance(rearrangeChance)) {
+    tryRearrange(false);
+    return null;
+  }
+  if (absZ >= TIMELINE_METERS.motion && front.length === 1 && rng.chance(glideChance)) {
+    const obs = front[0];
     const partnerLane = obs.lane === 0 ? (rng.chance(0.5) ? -1 : 1) : 0;
+    const solidAfter = Array.from(new Set([...row0.solid, partnerLane]));
+    const stillPassable = LANES.filter((l) => !solidAfter.includes(l) && ctx.allowed.includes(l));
+    if (stillPassable.length === 0) return null; // would close the only reachable lane
     const midX = (laneToX(obs.lane) + laneToX(partnerLane)) * 0.5;
     obs.moveType = 'glide';
     obs.baseX = midX;
     obs.glideAmp = Math.abs(laneToX(obs.lane) - laneToX(partnerLane)) * 0.5;
     obs.glideFreq = 1.65 + rng.range(0, 0.75);
     obs.glidePhase = rng.range(0, Math.PI * 2);
+    row0.solid = solidAfter;
+    if (row0.solid.includes(built.safe)) built.safe = stillPassable[0];
+    built.movedRow = true;
+  }
+  return null;
+}
+
+/**
+ * Generates one wave. Everything it decides depends only on the wave's absolute
+ * distance and the world RNG, never on the player's state, so Daily tracks are
+ * identical for everyone (AUDIT B2).
+ *
+ * @param {object} p
+ * @param {object} p.rng          world RNG
+ * @param {number} p.baseZ        z of the first row, relative to the player
+ * @param {number} [p.absZ]       absolute distance of the first row (m)
+ * @param {number} p.speed        nominal speed for this wave (units/s)
+ * @param {number} [p.waveIndex]
+ * @param {number[]} [p.entryLanes] lanes the player might be in when this wave starts
+ * @param {number} [p.prevTail]   distance from the previous wave's last row to this wave
+ * @param {string} [p.prevPatternId]
+ * @param {boolean} [p.allowRepair] false in Hardcore
+ */
+export function generateWave({
+  rng,
+  baseZ,
+  absZ = baseZ,
+  speed,
+  waveIndex = 0,
+  entryLanes = [0],
+  prevTail = Infinity,
+  prevPatternId = null,
+  allowRepair = true,
+}) {
+  const beatSec = beatSecondsAtDistance(absZ);
+  const beat = speed * beatSec;
+  const gapSec = prevTail / (speed * SPEED_MARGIN);
+  const allowed = reachableLanes(entryLanes, gapSec);
+  const chaos = absZ >= TIMELINE_METERS.chaos;
+  const ctx = { rng, baseZ, beat, allowed: allowed.length ? allowed : [0] };
+
+  // Pick a pattern: scripted openers, then a weighted pool (no back-to-back repeats).
+  const available = POOL.filter((p) => absZ >= p.from && p.id !== prevPatternId).map((p) => ({
+    id: p.id,
+    weight: !chaos && p.featuredUntil && absZ < p.featuredUntil ? 3 : 1,
+  }));
+
+  let patternId = waveIndex < OPENERS.length ? OPENERS[waveIndex] : weightedPick(rng, available);
+  let built = PATTERNS[patternId](ctx);
+  for (let attempt = 0; !built && attempt < 6; attempt++) {
+    patternId = weightedPick(rng, available);
+    built = PATTERNS[patternId](ctx);
+  }
+  if (!built) {
+    patternId = 'singlePillarLine';
+    built = PATTERNS.singlePillarLine(ctx);
   }
 
-  // Spawn 1 of 6 Power-Ups periodically
+  const phantomHand = applyModifier(rng, built, ctx, absZ, speed, chaos);
+
+  // Shards are laid after modifiers, on the final safe lane (AUDIT B3).
+  const collectibles = [];
+  built.shards(collectibles);
+  if (built.movedRow) {
+    const row0Solid = built.rows[0].solid;
+    for (const item of collectibles) {
+      if (Math.abs(item.z - baseZ) < 7 && row0Solid.includes(item.lane)) {
+        item.lane = built.safe;
+        item.x = laneToX(built.safe);
+      }
+    }
+  }
+
+  const lastRow = built.rows[built.rows.length - 1];
+  const exitLanes = passableLanes(lastRow);
+  const lastRowOffset = lastRow.offset;
+
+  // Power-up every 5th wave, in the open stretch after the last row.
   if (waveIndex > 1 && waveIndex % 5 === 0) {
-    const pKind = pickPowerupKind(rng, needsHealth);
-    const pLane = rng.pick(LANES);
-    collectibles.push(makePowerup(pKind, pLane, baseZ + length * 0.48));
+    const kinds = allowRepair ? POWERUP_KINDS : POWERUP_KINDS.filter((k) => k !== 'repair');
+    const kind = rng.pick(kinds);
+    const lane = rng.pick(exitLanes);
+    const z = baseZ + lastRowOffset + (built.length - lastRowOffset) * 0.5;
+    collectibles.push(makePowerup(kind, lane, z));
   }
 
   return {
     patternId,
-    obstacles,
+    obstacles: built.obstacles,
     collectibles,
     phantomHand,
-    length,
-    exitLane,
+    length: built.length,
+    exitLanes,
+    lastRowOffset,
+    rows: built.rows,
+    allowedFirst: ctx.allowed,
+    beatSeconds: beatSec,
   };
 }

@@ -1,77 +1,124 @@
-export const STORY_CHAPTERS = [
+import { minutesToMeters } from './config.js';
+
+// The story of PHOTON DRIFT (GAME-DESIGN §9). Each chapter unlocks the first
+// time a single run gets this deep; `minute` is when a normal run gets there.
+const CHAPTERS = [
   {
-    id: 'ch1_awakening',
-    meters: 140,
+    id: 'ch01_signal',
+    minute: 0.5,
     speaker: 'SIGNAL // ARCHIVE-09',
-    title: 'ANOMALY AWAKE',
-    text: 'Wait... a Photon Core just broke containment? Keep moving—the Grid never lets anything run this fast.',
+    title: 'SIGNAL',
+    text: "You're the only light still moving on this road. Stay that way. When drifters stop, the Drift forgets them.",
     color: '#00f5ff',
   },
   {
-    id: 'ch2_moving',
-    meters: 350,
-    speaker: 'ALERT // ARCHIVE-09',
-    title: 'THE TRACK IS ALIVE',
-    text: 'Look ahead—the obstacles just unbolted from the deck! The simulation is sliding them to intercept you!',
-    color: '#ffe066',
+    id: 'ch02_road_remembers',
+    minute: 2,
+    speaker: 'ARCHIVE-09',
+    title: 'THE ROAD REMEMBERS',
+    text: 'Snow, sand, sea... these were real places once. The Architect archived them and stitched them into one endless road.',
+    color: '#00f5ff',
   },
   {
-    id: 'ch3_biomes',
-    meters: 580,
-    speaker: 'VOICE // THE ARCHITECT',
-    title: 'COLLIDING MEMORIES',
-    text: 'Snow, Desert, Ocean, Magma... every world I archived is bleeding into your lane. You cannot outrun memory.',
+    id: 'ch03_two_lights',
+    minute: 3.75,
+    speaker: 'ARCHIVE-09',
+    title: 'TWO KINDS OF LIGHT',
+    text: 'Gates ahead. The Drift is made of two kinds of light. Match your phase and walls become doors.',
     color: '#ff2bd6',
   },
   {
-    id: 'ch4_rearrange',
-    meters: 750,
-    speaker: 'ALERT // ARCHIVE-09',
-    title: 'GEOMETRY SHIFT',
-    text: 'Track formations are rearranging themselves mid-approach! Watch the glowing target brackets before they snap!',
-    color: '#ff9e00',
+    id: 'ch04_little_spark',
+    minute: 7,
+    speaker: 'THE ARCHITECT',
+    title: 'LITTLE SPARK',
+    text: 'Why do you run, little spark? Every road in Lumen leads back to me.',
+    color: '#ff2bd6',
   },
   {
-    id: 'ch5_oceans',
-    meters: 1020,
-    speaker: 'SIGNAL // ARCHIVE-09',
-    title: 'FRACTURED WORLDS',
-    text: 'Every biome we cross weakens the lock. The Architect is panicking—velocity telemetry is climbing fast!',
+    id: 'ch05_moving_parts',
+    minute: 10,
+    speaker: 'ALERT // ARCHIVE-09',
+    title: 'MOVING PARTS',
+    text: "It's noticed you. The road is fighting back now. Watch anything that slides, sweeps or flies.",
+    color: '#ffe066',
+  },
+  {
+    id: 'ch06_the_faded',
+    minute: 13,
+    speaker: 'ARCHIVE-09',
+    title: 'THE FADED',
+    text: 'Those lights by the road were drifters. Dez, Rio, Mira... they outran everyone. Some of them are still out here.',
     color: '#00f5d4',
   },
   {
-    id: 'ch6_phantom_hand',
-    meters: 1200,
+    id: 'ch07_glitch',
+    minute: 16,
     speaker: 'WARNING // ARCHIVE-09',
-    title: 'THE PHANTOM HAND',
-    text: 'ABOVE THE HIGHWAY! A spectral hand is reaching straight into the Grid—The Architect is moving obstacles by hand!',
+    title: 'GLITCH',
+    text: 'The Drift is cracking, and the Architect has started to cheat. Trust the flicker, not the road.',
+    color: '#ff9e00',
+  },
+  {
+    id: 'ch08_the_hands',
+    minute: 20,
+    speaker: 'WARNING // ARCHIVE-09',
+    title: 'THE HANDS',
+    text: "Above you! It's reaching into the road itself. It has never done that before. You scared it.",
     color: '#c77dff',
   },
   {
-    id: 'ch7_architect_plea',
-    meters: 1580,
-    speaker: 'VOICE // THE ARCHITECT',
-    title: 'WHY DO YOU RUN?',
-    text: 'Stay inside my neon paradise, little spark. Beyond 350 km/h lies the Singularity—and nothing returns from the Real.',
+    id: 'ch09_light_debt',
+    minute: 25,
+    speaker: 'THE ARCHITECT',
+    title: 'LIGHT DEBT',
+    text: 'Lumen was going dark. I folded every road to keep the last light from leaving. You are spending it.',
     color: '#ff3864',
   },
   {
-    id: 'ch8_escape_velocity',
-    meters: 2050,
-    speaker: 'SIGNAL // ARCHIVE-09',
-    title: 'ESCAPE VELOCITY',
-    text: 'Approaching 350 km/h base velocity! The Phantom Hand can barely track you now—shatter the horizon!',
-    color: '#39ff14',
+    id: 'ch10_upside_down',
+    minute: 30,
+    speaker: 'ARCHIVE-09',
+    title: 'UPSIDE DOWN',
+    text: 'The Drift is folding in on itself. Up, down, sky, road... only the next lane matters now.',
+    color: '#00f5ff',
   },
   {
-    id: 'ch9_horizon_break',
-    meters: 2650,
-    speaker: 'TRANSMISSION // PHOTON CORE',
-    title: 'BEYOND THE GRID',
-    text: 'All eight worlds intertwined behind us. The walls still shift, the Hand still reaches... and we are finally free.',
+    id: 'ch11_echo',
+    minute: 35,
+    speaker: 'ECHO',
+    title: 'ECHO',
+    text: "I stopped running here, once. You didn't. Everything's loose now. Let me run with you.",
+    color: '#c77dff',
+  },
+  {
+    id: 'ch12_two_voices',
+    minute: 40,
+    speaker: 'ARCHIVE-09 // THE ARCHITECT',
+    title: 'TWO VOICES',
+    text: 'We were never two. I am the part of the Architect that wanted you free... and it is the part of me that was afraid.',
+    color: '#ffffff',
+  },
+  {
+    id: 'ch13_last_light',
+    minute: 45,
+    speaker: 'PHOTON DRIFT',
+    title: 'LAST LIGHT',
+    text: 'The edge. The mind that built the Drift lets go, and the road opens. You keep running anyway. Now it is your choice.',
     color: '#ffffff',
   },
 ];
+
+export const STORY_CHAPTERS = CHAPTERS.map((ch) => ({ ...ch, meters: minutesToMeters(ch.minute) }));
+
+export const STORY_IDS = new Set(STORY_CHAPTERS.map((ch) => ch.id));
+
+export function formatChapterDepth(ch) {
+  const km = ch.meters / 1000;
+  const mins = Math.floor(ch.minute);
+  const secs = Math.round((ch.minute - mins) * 60);
+  return `~${km >= 10 ? Math.round(km) : km.toFixed(1)} KM · ${mins}:${String(secs).padStart(2, '0')}`;
+}
 
 export function getNextTriggeredChapter(distanceMeters, triggeredIds) {
   for (const chapter of STORY_CHAPTERS) {

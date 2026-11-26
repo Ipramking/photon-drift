@@ -7,14 +7,59 @@ export const PHASE = {
   MAGENTA: 'magenta',
 };
 
-export const ESCALATION = {
-  movingStartMeters: 350,
-  rearrangeStartMeters: 750,
-  phantomHandStartMeters: 1200,
-  biomeCycleMeters: 320,
-  biomeBlendMeters: 48,
-  lethalRatio: 0.8, // 8 out of 10 obstacles are instant-kill; 2 out of 10 deal Hull damage
+// Run timeline in minutes of nominal running (owner's pacing, 2026-11-26).
+// Converted to metres with the nominal speed curve below, so content unlocks by
+// distance (Daily stays identical for everyone) but lands at these run times.
+export const RUN_TIMELINE = {
+  slalom: 0.75,
+  jumpThenDuck: 1.0,
+  pits: 1.5,
+  phase: 4, // first colour gates
+  phaseSplit: 5.5,
+  phaseWall: 7,
+  phaseDouble: 8.5,
+  motion: 10, // moving obstacles (sliders first)
+  drones: 11,
+  gauntlet: 12,
+  rearrange: 13,
+  glitch: 16, // glitch traps (milestone M5)
+  hands: 20, // the Architect's Hands
+  deep: 30, // deepest effects (milestone M5)
+  chaos: 35, // everything mixed at random
 };
+
+export const ACTS = [
+  { id: 'warmup', name: 'WARM-UP', minute: 0, subtitle: 'DODGE · JUMP · SLIDE' },
+  { id: 'phase', name: 'PHASE', minute: RUN_TIMELINE.phase, subtitle: 'COLOUR GATES AHEAD — MATCH YOUR PHASE' },
+  { id: 'motion', name: 'MOTION', minute: RUN_TIMELINE.motion, subtitle: 'THE ROAD STARTS TO MOVE' },
+  { id: 'glitch', name: 'GLITCH', minute: RUN_TIMELINE.glitch, subtitle: 'THE ARCHITECT STARTS TO CHEAT' },
+  { id: 'hands', name: 'THE HANDS', minute: RUN_TIMELINE.hands, subtitle: 'THE ARCHITECT REACHES IN' },
+  { id: 'deep', name: 'DEEP DRIFT', minute: RUN_TIMELINE.deep, subtitle: 'NOTHING IS WHERE IT SHOULD BE' },
+  { id: 'chaos', name: 'CHAOS', minute: RUN_TIMELINE.chaos, subtitle: 'EVERYTHING, ALL AT ONCE' },
+];
+
+// Nominal speed curve: [run seconds, km/h]. Fast climb to 300 km/h in 45 s,
+// then a slow climb for the whole 35-minute arc, capped at 500 km/h.
+export const SPEED_CURVE_KMH = [
+  [0, 150],
+  [45, 300],
+  [240, 340],
+  [600, 390],
+  [960, 430],
+  [1200, 455],
+  [1800, 490],
+  [2100, 500],
+];
+
+// Seconds between decisions ("tempo"), by run minute. Never below 0.55 s.
+export const BEAT_SECONDS_BY_MINUTE = [
+  [0, 0.72],
+  [4, 0.66],
+  [10, 0.62],
+  [20, 0.58],
+  [30, 0.56],
+  [35, 0.55],
+];
 
 export const PHASE_PALETTES = {
   cyber: {
@@ -366,71 +411,69 @@ export const WORLD_THEMES = {
   void: { id: 'void', name: 'VOID SPACE', desc: 'Event horizon singularity', cost: 160, fixedBiomeIndex: 7 },
 };
 
+// Health design (GAME-DESIGN §1): every hit costs 1 hull cell; chasms are the
+// only instant end. startSpeedBonus is in world units/s (1 unit = 1 m).
 export const GAME_MODES = {
   endless: {
     id: 'endless',
     name: 'ENDLESS',
-    badge: '8/10 LETHAL',
-    desc: '3 Hull HP · 8/10 Instant-Kill · Full Story',
+    badge: '3 HULL',
+    desc: '3 hull cells · every hit costs 1 · chasms are fatal',
     startSpeedBonus: 0,
     scoreMult: 1.0,
     shardMult: 1.0,
     noCrash: false,
-    allDamageOnly: false,
+    allowRepair: true,
     maxHealth: 3,
-    startDifficulty: 1,
   },
-  survival: {
-    id: 'survival',
-    name: 'SURVIVAL',
-    badge: '4 HP MODE',
-    desc: 'Health-Bar Endless · All hits cost 1 HP',
+  hardcore: {
+    id: 'hardcore',
+    name: 'HARDCORE',
+    badge: '1 HULL',
+    desc: 'One hit ends it · no repairs · 2x shards',
     startSpeedBonus: 0,
-    scoreMult: 1.0,
-    shardMult: 1.1,
+    scoreMult: 1.5,
+    shardMult: 2.0,
     noCrash: false,
-    allDamageOnly: true,
-    maxHealth: 4,
-    startDifficulty: 1,
+    allowRepair: false,
+    fixedHealth: true,
+    maxHealth: 1,
   },
   turbo: {
     id: 'turbo',
     name: 'TURBO',
     badge: '1.5x LOOT',
-    desc: 'High speed start · 8/10 Lethal · 1.5x Loot',
-    startSpeedBonus: 16,
+    desc: '+45 km/h from the start · 2 hull cells · 1.5x loot',
+    startSpeedBonus: 12.5,
     scoreMult: 1.5,
     shardMult: 1.5,
     noCrash: false,
-    allDamageOnly: false,
+    allowRepair: true,
     maxHealth: 2,
-    startDifficulty: 2,
   },
   zen: {
     id: 'zen',
     name: 'ZEN DRIFT',
-    badge: 'NO CRASH',
-    desc: 'Explore all 8 terrains & story with zero deaths',
-    startSpeedBonus: -2,
+    badge: 'NO DAMAGE',
+    desc: 'No damage, no game over · explore and read the story',
+    startSpeedBonus: -4.2,
     scoreMult: 0.75,
     shardMult: 0.85,
     noCrash: true,
-    allDamageOnly: false,
+    allowRepair: true,
     maxHealth: 3,
-    startDifficulty: 1,
   },
   daily: {
     id: 'daily',
     name: 'DAILY',
     badge: 'SEEDED',
-    desc: 'Identical daily track · 8/10 Lethal',
-    startSpeedBonus: 4,
+    desc: 'Same track for everyone today (UTC) · 3 hull cells',
+    startSpeedBonus: 0,
     scoreMult: 1.25,
     shardMult: 1.25,
     noCrash: false,
-    allDamageOnly: false,
+    allowRepair: true,
     maxHealth: 3,
-    startDifficulty: 1,
   },
 };
 
@@ -452,7 +495,7 @@ export const UPGRADES = {
   aegis: {
     id: 'aegis',
     name: 'AEGIS LAUNCH',
-    desc: 'Lv1: Start runs with Shield · Lv2+: +1 Max Hull HP',
+    desc: 'Lv1: start with a shield · Lv2: +1 hull cell · Lv3: +2 hull cells',
     maxLevel: 3,
     costs: [120, 260, 440],
   },
@@ -510,7 +553,8 @@ export const QUALITY_PRESETS = {
   },
 };
 
-// Base speed scales smoothly from 130 km/h up to 350 km/h (83.33 u/s * 4.2 = 350 km/h)!
+// Units: 1 world unit = 1 metre, km/h = m/s × 3.6 (AUDIT B10).
+// Speeds follow SPEED_CURVE_KMH: 150 km/h (41.67 m/s) up to 500 km/h (138.89 m/s).
 export const PHYSICS = {
   orbRadius: 0.56,
   standingHeight: 1.12,
@@ -522,12 +566,18 @@ export const PHYSICS = {
   coyoteTime: 0.11,
   jumpBufferTime: 0.14,
   duckDuration: 0.58,
-  spawnZ: 168,
+  spawnZ: 168, // minimum look-ahead distance (m)
+  lookAheadSeconds: 2.1, // obstacles appear ~2 s before you reach them
+  maxViewZ: 300,
   despawnZ: -14,
-  speedToKmh: 4.2,
-  baseSpeed: 31,          // ~130 km/h start
-  maxSpeed: 83.34,        // 350 km/h max base speed!
-  speedAccelPerMeter: 0.024, // smoothly hits 350 km/h around ~2180m!
+  speedToKmh: 3.6,
+  baseSpeed: 41.67, // 150 km/h
+  maxSpeed: 138.89, // 500 km/h
+  fixedDt: 1 / 120, // fixed simulation step (AUDIT B1/B8)
+  maxStepsPerFrame: 10,
+  repairPitySeconds: 22, // a Repair Cell arrives ~25 s after a hit
+  repairPityLowSeconds: 9, // ...or ~12 s when down to the last cell
+  repairOverchargeSeconds: 3,
   hyperSurgeSpeedBonus: 14,
   hyperSurgeDuration: 5.5,
   boostPadSpeedBonus: 11,
@@ -543,7 +593,7 @@ export const PHYSICS = {
 };
 
 export const SCORING = {
-  distancePointsPerMeter: 1.2,
+  distancePointsPerMeter: 0.6,
   shardBasePoints: 25,
   phaseShatterPoints: 150,
   closeCallPoints: 75,
@@ -615,34 +665,195 @@ export const OBSTACLE_SPECS = {
   },
 };
 
-export function getBiomeStateForDistance(distanceMeters, fixedBiomeIndex = null) {
+// ---------------------------------------------------------------------------
+// Nominal speed curve helpers. Speed is piecewise-linear in time, so distance is
+// piecewise-quadratic and speed-at-distance is v = sqrt(v0² + 2a(d − d0)).
+// ---------------------------------------------------------------------------
+const KMH_TO_MS = 1 / 3.6;
+
+const SPEED_SEGMENTS = (() => {
+  const segs = [];
+  let d = 0;
+  for (let i = 0; i < SPEED_CURVE_KMH.length - 1; i++) {
+    const [t0, k0] = SPEED_CURVE_KMH[i];
+    const [t1, k1] = SPEED_CURVE_KMH[i + 1];
+    const v0 = k0 * KMH_TO_MS;
+    const v1 = k1 * KMH_TO_MS;
+    const span = t1 - t0;
+    const a = (v1 - v0) / span;
+    const len = v0 * span + 0.5 * a * span * span;
+    segs.push({ t0, t1, v0, v1, a, d0: d, d1: d + len });
+    d += len;
+  }
+  return segs;
+})();
+const CURVE_END = SPEED_SEGMENTS[SPEED_SEGMENTS.length - 1];
+
+export function nominalDistanceAtSeconds(t) {
+  if (t <= 0) return 0;
+  for (const s of SPEED_SEGMENTS) {
+    if (t < s.t1) {
+      const tau = t - s.t0;
+      return s.d0 + s.v0 * tau + 0.5 * s.a * tau * tau;
+    }
+  }
+  return CURVE_END.d1 + CURVE_END.v1 * (t - CURVE_END.t1);
+}
+
+export function nominalSecondsAtDistance(d) {
+  if (d <= 0) return 0;
+  for (const s of SPEED_SEGMENTS) {
+    if (d < s.d1) {
+      const dd = d - s.d0;
+      if (Math.abs(s.a) < 1e-9) return s.t0 + dd / s.v0;
+      return s.t0 + (Math.sqrt(s.v0 * s.v0 + 2 * s.a * dd) - s.v0) / s.a;
+    }
+  }
+  return CURVE_END.t1 + (d - CURVE_END.d1) / CURVE_END.v1;
+}
+
+/** Nominal (curve) speed at a distance, in world units per second. */
+export function nominalSpeedAtDistance(d) {
+  if (d <= 0) return SPEED_SEGMENTS[0].v0;
+  for (const s of SPEED_SEGMENTS) {
+    if (d < s.d1) return Math.sqrt(Math.max(0, s.v0 * s.v0 + 2 * s.a * (d - s.d0)));
+  }
+  return CURVE_END.v1;
+}
+
+export function minutesToMeters(minutes) {
+  return nominalDistanceAtSeconds(minutes * 60);
+}
+
+/** Timeline thresholds in metres, e.g. TIMELINE_METERS.phase ≈ distance at 4:00. */
+export const TIMELINE_METERS = Object.fromEntries(
+  Object.entries(RUN_TIMELINE).map(([key, minute]) => [key, minutesToMeters(minute)])
+);
+
+const ACT_METERS = ACTS.map((act) => ({ ...act, meters: minutesToMeters(act.minute) }));
+
+export function getActForDistance(d) {
+  let act = ACT_METERS[0];
+  for (let i = 1; i < ACT_METERS.length; i++) {
+    if (d >= ACT_METERS[i].meters) act = ACT_METERS[i];
+  }
+  return act;
+}
+
+export function beatSecondsAtDistance(d) {
+  const minute = nominalSecondsAtDistance(d) / 60;
+  const table = BEAT_SECONDS_BY_MINUTE;
+  if (minute <= table[0][0]) return table[0][1];
+  for (let i = 0; i < table.length - 1; i++) {
+    const [m0, b0] = table[i];
+    const [m1, b1] = table[i + 1];
+    if (minute < m1) return b0 + ((b1 - b0) * (minute - m0)) / (m1 - m0);
+  }
+  return table[table.length - 1][1];
+}
+
+// ---------------------------------------------------------------------------
+// Sector schedule: calm sectors 0–10 min, mid 10–20, deep 20–35, then any
+// sector at random (deterministic hash, no RNG). Each lasts ~2 minutes.
+// ---------------------------------------------------------------------------
+const SECTOR_MINUTES = 2;
+const SECTOR_BLEND_METERS = 600;
+const SECTOR_GROUPS = [
+  { fromMin: 0, toMin: RUN_TIMELINE.motion, ids: ['neon', 'snow', 'desert', 'ocean'] },
+  { fromMin: RUN_TIMELINE.motion, toMin: RUN_TIMELINE.hands, ids: ['jungle', 'lava'] },
+  { fromMin: RUN_TIMELINE.hands, toMin: RUN_TIMELINE.chaos, ids: ['prism', 'void'] },
+];
+
+const SECTOR_SEGMENTS = (() => {
+  const byId = Object.fromEntries(BIOMES.map((b, i) => [b.id, i]));
+  const segs = [];
+  for (const group of SECTOR_GROUPS) {
+    let k = 0;
+    for (let m = group.fromMin; m < group.toMin; m += SECTOR_MINUTES, k++) {
+      const endMin = Math.min(group.toMin, m + SECTOR_MINUTES);
+      segs.push({
+        start: minutesToMeters(m),
+        end: minutesToMeters(endMin),
+        index: byId[group.ids[k % group.ids.length]],
+      });
+    }
+  }
+  return segs;
+})();
+const CHAOS_START_M = minutesToMeters(RUN_TIMELINE.chaos);
+const CHAOS_SEG_M = minutesToMeters(RUN_TIMELINE.chaos + SECTOR_MINUTES) - CHAOS_START_M;
+
+function hash32(n) {
+  let x = n | 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+  return (x ^ (x >>> 16)) >>> 0;
+}
+
+// Deterministic "random" sector for chaos segment k, never the same twice in a row.
+const CHAOS_CACHE = new Map();
+function chaosIndexCached(k) {
+  let v = CHAOS_CACHE.get(k);
+  if (v === undefined) {
+    for (let i = CHAOS_CACHE.size; i <= k; i++) {
+      const prev = i === 0 ? SECTOR_SEGMENTS[SECTOR_SEGMENTS.length - 1].index : CHAOS_CACHE.get(i - 1);
+      let idx = hash32(i * 2654435761 + 97) % BIOMES.length;
+      if (idx === prev) idx = (idx + 1 + (hash32(i + 13) % (BIOMES.length - 1))) % BIOMES.length;
+      CHAOS_CACHE.set(i, idx);
+    }
+    v = CHAOS_CACHE.get(k);
+  }
+  return v;
+}
+
+/**
+ * Sector (biome) state at a distance. Pass `out` to reuse an object and avoid
+ * per-step allocation.
+ */
+export function getBiomeStateForDistance(distanceMeters, fixedBiomeIndex = null, out = {}) {
   if (fixedBiomeIndex !== null && BIOMES[fixedBiomeIndex]) {
     const b = BIOMES[fixedBiomeIndex];
-    return { current: b, next: b, blend: 0, index: fixedBiomeIndex };
+    out.current = b;
+    out.next = b;
+    out.blend = 0;
+    out.index = fixedBiomeIndex;
+    return out;
   }
-  const cycle = ESCALATION.biomeCycleMeters;
-  const rawIdx = Math.floor(distanceMeters / cycle);
-  const idx = rawIdx % BIOMES.length;
-  const nextIdx = (idx + 1) % BIOMES.length;
-  const within = distanceMeters % cycle;
-  const blendStart = cycle - ESCALATION.biomeBlendMeters;
-  const blend = within > blendStart ? (within - blendStart) / ESCALATION.biomeBlendMeters : 0;
-  return {
-    current: BIOMES[idx],
-    next: BIOMES[nextIdx],
-    blend: Math.max(0, Math.min(1, blend)),
-    index: idx,
-  };
+  const d = Math.max(0, distanceMeters);
+  let index;
+  let nextIndex;
+  let end;
+  if (d >= CHAOS_START_M) {
+    const k = Math.floor((d - CHAOS_START_M) / CHAOS_SEG_M);
+    index = chaosIndexCached(k);
+    nextIndex = chaosIndexCached(k + 1);
+    end = CHAOS_START_M + (k + 1) * CHAOS_SEG_M;
+  } else {
+    let i = 0;
+    while (i < SECTOR_SEGMENTS.length - 1 && d >= SECTOR_SEGMENTS[i].end) i++;
+    const seg = SECTOR_SEGMENTS[i];
+    index = seg.index;
+    nextIndex = i + 1 < SECTOR_SEGMENTS.length ? SECTOR_SEGMENTS[i + 1].index : chaosIndexCached(0);
+    end = seg.end;
+  }
+  const blendStart = end - SECTOR_BLEND_METERS;
+  const blend = d > blendStart && nextIndex !== index ? (d - blendStart) / SECTOR_BLEND_METERS : 0;
+  out.current = BIOMES[index];
+  out.next = BIOMES[nextIndex];
+  out.blend = blend < 0 ? 0 : blend > 1 ? 1 : blend;
+  out.index = index;
+  return out;
 }
 
 export function getSectorForDistance(distanceMeters) {
   return getBiomeStateForDistance(distanceMeters).current;
 }
 
+/** Daily key in UTC, so every player worldwide gets the same Daily track (AUDIT B2). */
 export function getTodayKey(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 

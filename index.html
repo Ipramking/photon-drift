@@ -135,6 +135,10 @@
               <div class="showcase-craft-perk" id="home-craft-perk">Balanced handling</div>
             </div>
             <button class="showcase-arrow" id="btn-next-craft" type="button" aria-label="Next runner">&rsaquo;</button>
+            <button class="showcase-arrow emote-btn" id="btn-emote" type="button" aria-label="Emote" title="Emote">&#10022;</button>
+            <button class="showcase-arrow dress-btn" id="btn-dressing" type="button" aria-label="Dressing room" title="Dressing room">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l-5 3 2 4 2-1v10h8V10l2 1 2-4-5-3c-.5 1.5-1.6 2.3-3 2.3S9.5 5.5 9 4z"/></svg>
+            </button>
           </div>
 
           <div class="run-cluster">
@@ -243,6 +247,25 @@
               <button class="btn-ghost" id="btn-go-hangar" type="button">BOARDS</button>
               <button class="btn-ghost" id="btn-title-go" type="button">LOBBY</button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dressing room: clear studio light, customise outfit, colours, hair and skin -->
+      <section class="dressing hidden" id="overlay-dressing" aria-label="Dressing room">
+        <div class="dressing-stage" id="dressing-stage" aria-hidden="true"></div>
+        <header class="dressing-head">
+          <button class="icon-btn dress-nav" id="btn-dress-prev" type="button" aria-label="Previous runner">&lsaquo;</button>
+          <div class="dressing-who"><div class="eyebrow">DRESSING ROOM</div><strong id="dress-runner-name">KAI VEGA</strong></div>
+          <button class="icon-btn dress-nav" id="btn-dress-next" type="button" aria-label="Next runner">&rsaquo;</button>
+        </header>
+        <div class="dressing-hint">DRAG TO TURN</div>
+        <div class="dressing-panel">
+          <div class="dressing-tabs" id="dressing-tabs" role="tablist"></div>
+          <div class="dressing-body" id="dressing-body"></div>
+          <div class="dressing-actions">
+            <button class="btn-ghost" id="btn-dress-reset" type="button">RESET</button>
+            <button class="btn-primary" id="btn-dress-done" type="button">DONE</button>
           </div>
         </div>
       </section>

@@ -66,12 +66,13 @@ function cleanClip(clip, name, positionScale) {
       if (node !== 'pelvis') continue;
       const values = new Float32Array(t.values.length);
       const v0x = t.values[0]; // lock sideways and forward drift to the first frame
-      const v0z = t.values[2];
+      const v0y = t.values[1];
       for (let i = 0; i < t.values.length; i += 3) {
-        // keep the bounce (y), remove forward/side drift so loops stay in place
+        // The rig is Z-up (root is rotated -90° on X): z is the hip height. Keep the bounce
+        // and the dips (slides, landings), lock sideways (x) and forward (y) drift.
         values[i] = v0x * positionScale;
-        values[i + 1] = t.values[i + 1] * positionScale;
-        values[i + 2] = v0z * positionScale;
+        values[i + 1] = v0y * positionScale;
+        values[i + 2] = t.values[i + 2] * positionScale;
       }
       tracks.push(new THREE.VectorKeyframeTrack(`${node}.position`, t.times, values));
       continue;
@@ -93,7 +94,7 @@ async function buildAnimations() {
   const fbx = new FBXLoader().parse(toArrayBuffer(fs.readFileSync(UAL1_FBX)), '');
   for (const c of fbx.animations) {
     const raw = c.name.replace(/^Rig\|/, '');
-    if (CLIPS_UAL1[raw]) clips.push(cleanClip(c, CLIPS_UAL1[raw], 0.01)); // FBX is in centimetres
+    if (CLIPS_UAL1[raw]) clips.push(cleanClip(c, CLIPS_UAL1[raw], 1)); // bone tracks are already in metres
   }
   const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(toArrayBuffer(fs.readFileSync(UAL2_GLB)), '', resolve, reject));
   for (const c of gltf.animations) {

@@ -70,6 +70,21 @@ async function verify() {
     await page.waitForTimeout(600);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-runner-lobby.png') });
 
+    // Dressing room: clear studio light, change a colour and hair, saved per runner.
+    await page.click('#btn-dressing');
+    await page.waitForFunction(() => window.__PHOTON_STATE__().dressing === true);
+    await page.click('[data-dress-tab="colours"]');
+    await page.click('[data-dress="top:#f2b13c"]');
+    await page.click('[data-dress-tab="hair"]');
+    await page.click('[data-dress="hair:hair_long"]');
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-dressing-room.png') });
+    await page.click('#btn-dress-done');
+    snap = await page.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(snap.dressing, false);
+    assert.equal(snap.outfits.dez.top, '#f2b13c');
+    assert.equal(snap.outfits.dez.hair, 'hair_long');
+
     // Preview CRYO SNOW biome + Nova Blade live in Hangar!
     await page.click('#btn-open-hangar');
     await page.waitForTimeout(160);

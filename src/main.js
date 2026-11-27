@@ -9,6 +9,13 @@ import {
   TRAILS,
   UPGRADES,
   WORLD_THEMES,
+  SKIN_TONES,
+  OUTFIT_COLORS,
+  ACCENT_COLORS,
+  HAIR_COLORS,
+  HAIR_STYLES,
+  OUTFIT_STYLE_OPTIONS,
+  defaultOutfit,
   getTodayKey,
   minutesToMeters,
 } from './config.js';
@@ -17,6 +24,7 @@ import { TUTORIAL_STEPS } from './patterns.js';
 import { GameEngine } from './engine.js';
 import { NeonRenderer } from './renderer.js';
 import { Renderer3D } from './render3d/Renderer3D.js';
+import { setAllOutfits, setOutfit } from './render3d/runner.js';
 import { SynthAudio } from './audio.js';
 import { HapticsManager } from './haptics.js';
 import { attachInputController } from './input.js';
@@ -324,7 +332,8 @@ function syncHomeUI() {
 
 function syncScreens() {
   const s = engine.state;
-  el.overlayTitle.classList.toggle('hidden', s !== 'title' || Boolean(firstLaunchStage));
+  el.overlayTitle.classList.toggle('hidden', s !== 'title' || Boolean(firstLaunchStage) || dressingState.open);
+  document.getElementById('overlay-dressing').classList.toggle('hidden', !dressingState.open);
   el.overlayWarning.classList.toggle('hidden', firstLaunchStage !== 'warning');
   el.overlayIntro.classList.toggle('hidden', firstLaunchStage !== 'intro');
   el.overlayReady.classList.toggle('hidden', !readyCardVisible);
@@ -461,6 +470,12 @@ const RUNNER_ROSTER = [
 
 void RUNNER_ROSTER;
 function renderRunnersPanel() {
+  const dress = document.createElement('button');
+  dress.type = 'button';
+  dress.className = 'btn-secondary archive-intro-btn';
+  dress.textContent = 'OPEN THE DRESSING ROOM';
+  dress.addEventListener('click', () => openDressingRoom(save.selectedRunner));
+  el.drawerBody.appendChild(dress);
   const grid = document.createElement('div');
   grid.className = 'item-grid';
   for (const r of Object.values(RUNNERS)) {
@@ -925,7 +940,154 @@ function renderSettingsPanel() {
   el.drawerBody.appendChild(replay);
 }
 
-// ---------------------------------------------------------------- first launch (M4)
+// ---------------------------------------------------------------- dressing room
+// Clear studio light; outfit, colours, hair and skin per runner, saved in save.outfits.
+const dressingState = { open: false, runner: 'kai', tab: 'outfit' };
+const DRESS_TABS = [
+  { id: 'outfit', label: 'OUTFIT' },
+  { id: 'colours', label: 'COLOURS' },
+  { id: 'hair', label: 'HAIR' },
+  { id: 'skin', label: 'SKIN' },
+];
+
+function dressOutfit() {
+  return (save.outfits && save.outfits[dressingState.runner]) || defaultOutfit(dressingState.runner);
+}
+
+function updateOutfit(patchObj) {
+  const next = { ...dressOutfit(), ...patchObj };
+  save = { ...save, outfits: { ...(save.outfits || {}), [dressingState.runner]: next } };
+  persistSave(save);
+  setOutfit(dressingState.runner, next);
+  haptics.trigger('uiTap');
+  renderDressingPanel();
+}
+
+function openDressingRoom(runnerId) {
+  if (renderer.kind !== '3d') {
+    showToast('The dressing room needs 3D graphics (Settings, Graphics: AUTO).');
+    return;
+  }
+  if (engine.state !== 'title') return;
+  closeDrawer();
+  dressingState.open = true;
+  dressingState.runner = RUNNERS[runnerId] ? runnerId : save.selectedRunner;
+  dressingState.tab = 'outfit';
+  renderer.setDressingRoom(true, dressingState.runner);
+  renderer.focusDressing('body');
+  audio.playUiTap();
+  renderDressingPanel();
+  syncScreens();
+}
+
+function closeDressingRoom() {
+  dressingState.open = false;
+  renderer.setDressingRoom(false);
+  audio.playUiTap();
+  syncScreens();
+  syncHomeUI();
+}
+
+function cycleDressingRunner(dir) {
+  const ids = Object.keys(RUNNERS).filter((id) => save.unlockedRunners.includes(id));
+  const idx = Math.max(0, ids.indexOf(dressingState.runner));
+  dressingState.runner = ids[(idx + dir + ids.length) % ids.length];
+  renderer.setDressingRoom(true, dressingState.runner);
+  audio.playUiTap();
+  renderDressingPanel();
+}
+
+function dressRow(title, child) {
+  const row = document.createElement('div');
+  row.className = 'dress-row';
+  const t = document.createElement('div');
+  t.className = 'dress-row-title';
+  t.textContent = title;
+  row.append(t, child);
+  return row;
+}
+
+function dressSeg(options, value, onPick, key) {
+  const wrap = document.createElement('div');
+  wrap.className = 'dress-seg';
+  for (const opt of options) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = opt.id === value ? 'on' : '';
+    b.textContent = opt.name;
+    b.dataset.dress = `${key}:${opt.id}`;
+    b.addEventListener('click', () => onPick(opt.id));
+    wrap.appendChild(b);
+  }
+  return wrap;
+}
+
+function dressSwatches(colors, value, onPick, key) {
+  const wrap = document.createElement('div');
+  wrap.className = 'swatches';
+  for (const c of colors) {
+    const hex = typeof c === 'string' ? c : c.swatch;
+    const id = typeof c === 'string' ? c : c.id;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `swatch ${id === value ? 'on' : ''}`;
+    b.style.background = hex;
+    b.setAttribute('aria-label', `${key} ${hex}`);
+    b.dataset.dress = `${key}:${id}`;
+    b.addEventListener('click', () => onPick(id));
+    wrap.appendChild(b);
+  }
+  return wrap;
+}
+
+function renderDressingPanel() {
+  const o = dressOutfit();
+  document.getElementById('dress-runner-name').textContent = (RUNNERS[dressingState.runner] || RUNNERS.kai).name;
+  const tabs = document.getElementById('dressing-tabs');
+  const body = document.getElementById('dressing-body');
+  tabs.innerHTML = '';
+  body.innerHTML = '';
+  for (const t of DRESS_TABS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `dressing-tab ${dressingState.tab === t.id ? 'active' : ''}`;
+    b.textContent = t.label;
+    b.dataset.dressTab = t.id;
+    b.addEventListener('click', () => {
+      dressingState.tab = t.id;
+      renderer.focusDressing(t.id === 'hair' || t.id === 'skin' ? 'head' : 'body');
+      audio.playUiTap();
+      renderDressingPanel();
+    });
+    tabs.appendChild(b);
+  }
+  const onOff = [{ id: true, name: 'ON' }, { id: false, name: 'OFF' }];
+  if (dressingState.tab === 'outfit') {
+    body.append(
+      dressRow('SLEEVES', dressSeg(OUTFIT_STYLE_OPTIONS.sleeve, o.sleeve, (v) => updateOutfit({ sleeve: v }), 'sleeve')),
+      dressRow('BOTTOMS', dressSeg(OUTFIT_STYLE_OPTIONS.pants, o.pants, (v) => updateOutfit({ pants: v }), 'pants')),
+      dressRow('PATTERN', dressSeg(OUTFIT_STYLE_OPTIONS.pattern, o.pattern, (v) => updateOutfit({ pattern: v }), 'pattern')),
+      dressRow('BOOTS', dressSeg(onOff, o.boots, (v) => updateOutfit({ boots: v }), 'boots')),
+      dressRow('GLOVES', dressSeg(onOff, o.gloves, (v) => updateOutfit({ gloves: v }), 'gloves')),
+      dressRow('HIGH COLLAR', dressSeg(onOff, o.collar, (v) => updateOutfit({ collar: v }), 'collar'))
+    );
+  } else if (dressingState.tab === 'colours') {
+    body.append(
+      dressRow('TOP', dressSwatches(OUTFIT_COLORS, o.top, (v) => updateOutfit({ top: v }), 'top')),
+      dressRow('BOTTOMS', dressSwatches(OUTFIT_COLORS, o.bottom, (v) => updateOutfit({ bottom: v }), 'bottom')),
+      dressRow('SHOES', dressSwatches(OUTFIT_COLORS, o.shoes, (v) => updateOutfit({ shoes: v }), 'shoes')),
+      dressRow('GLOVES', dressSwatches(OUTFIT_COLORS, o.gloveColor, (v) => updateOutfit({ gloveColor: v }), 'gloveColor')),
+      dressRow('GLOW PIPING', dressSwatches(ACCENT_COLORS, o.accent, (v) => updateOutfit({ accent: v }), 'accent'))
+    );
+  } else if (dressingState.tab === 'hair') {
+    body.append(
+      dressRow('STYLE', dressSeg(HAIR_STYLES.map((h) => ({ id: h.id, name: h.name })), o.hair, (v) => updateOutfit({ hair: v }), 'hair')),
+      dressRow('COLOUR', dressSwatches(HAIR_COLORS, o.hairColor, (v) => updateOutfit({ hairColor: v }), 'hairColor'))
+    );
+  } else {
+    body.append(dressRow('SKIN TONE', dressSwatches(SKIN_TONES, o.skin, (v) => updateOutfit({ skin: v }), 'skin')));
+  }
+}
 // Warning -> intro story -> tutorial run -> lobby. Each step is remembered in save.flags.
 let firstLaunchStage = null; // 'warning' | 'intro' | null
 let readyCardVisible = false;
@@ -1461,6 +1623,10 @@ function cycleUnlockedCraft(dir) {
 
 function handleAction(action) {
   audio.unlock();
+  if (dressingState.open) {
+    if (action === 'pause') closeDressingRoom();
+    return;
+  }
   if (firstLaunchStage === 'intro') {
     if (action === 'confirm' || action === 'space' || action === 'phase') nextIntroPanel();
     return;
@@ -1591,6 +1757,40 @@ el.btnGoHangar.addEventListener('click', () => {
 
 // Home hub selectors & drawers
 el.btnPrevCraft.addEventListener('click', () => cycleUnlockedCraft(-1));
+document.getElementById('btn-dressing').addEventListener('click', () => openDressingRoom(save.selectedRunner));
+document.getElementById('btn-dress-done').addEventListener('click', closeDressingRoom);
+document.getElementById('btn-dress-reset').addEventListener('click', () => {
+  const fresh = defaultOutfit(dressingState.runner);
+  save = { ...save, outfits: { ...(save.outfits || {}), [dressingState.runner]: fresh } };
+  persistSave(save);
+  setOutfit(dressingState.runner, fresh);
+  renderDressingPanel();
+});
+document.getElementById('btn-dress-prev').addEventListener('click', () => cycleDressingRunner(-1));
+document.getElementById('btn-dress-next').addEventListener('click', () => cycleDressingRunner(1));
+{
+  // drag anywhere on the studio to turn the runner
+  const stage = document.getElementById('dressing-stage');
+  let lastX = null;
+  stage.addEventListener('pointerdown', (e) => {
+    lastX = e.clientX;
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (lastX === null) return;
+    renderer.rotateDressing((e.clientX - lastX) * 0.012);
+    lastX = e.clientX;
+  });
+  const end = () => {
+    lastX = null;
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+}
+document.getElementById('btn-emote').addEventListener('click', () => {
+  if (renderer.emote) renderer.emote();
+  audio.playUiTap();
+});
 el.btnNextCraft.addEventListener('click', () => cycleUnlockedCraft(1));
 
 el.modeSelector.addEventListener('click', (e) => {
@@ -1717,6 +1917,10 @@ document.addEventListener('visibilitychange', () => {
 // Android Studio WebView Bridge hook for hardware Back button & native lifecycle
 window.PhotonAndroidBridge = {
   onBackPressed() {
+    if (dressingState.open) {
+      closeDressingRoom();
+      return true;
+    }
     if (activeDrawer) {
       closeDrawer();
       return true;
@@ -1760,11 +1964,14 @@ handleResize();
 attachInputController({ canvas: el.canvas.parentElement || el.canvas, onAction: handleAction });
 
 bankPendingRunFromLastSession();
+setAllOutfits(save.outfits || {});
 applyAllPreferences();
 syncHomeUI();
 syncScreens();
 runFirstLaunchFlow();
 
+// ?debug=1 only: force a crash so tests can check the RUN AGAIN path.
+if (DEBUG) window.__PHOTON_DEBUG__ = { renderer: () => renderer, crash: () => engine.state === 'playing' && engine._triggerCrash({ kind: 'debug' }) };
 window.__PHOTON_STATE__ = () => ({
   ...engine.getSnapshot(),
   drawer: activeDrawer,
@@ -1782,6 +1989,8 @@ window.__PHOTON_STATE__ = () => ({
   achievements: Object.keys(save.achievements || {}),
   renderScale: renderer.renderScale || 1,
   runnerVisible: renderer.kind === '3d' && renderer.runnerHolder ? renderer.runnerHolder.visible : false,
+  dressing: dressingState.open,
+  outfits: save.outfits,
 });
 
 // --- Main loop: fixed-step simulation, interpolated rendering, throttled when idle ---

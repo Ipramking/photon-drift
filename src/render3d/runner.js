@@ -1,19 +1,25 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { RUNNERS } from '../config.js';
+import { RUNNERS, SKIN_TONES, defaultOutfit } from '../config.js';
 
-// Human runners (milestone M3): CC0 Quaternius bodies + hair + animations, built by
-// scripts/build-runners.mjs into public/runners. Loaded lazily; until they are ready the
-// renderer keeps showing the craft.
+// Human runners (milestone M3 + dressing room): CC0 Quaternius bodies + hair + animations
+// built by scripts/build-runners.mjs into public/runners. Clothing is painted onto the body
+// in a shader (regions measured in the T-pose bind space), so every outfit is customisable.
 
 const BASE = './runners/';
 const TARGET_HEIGHT = 1.5; // metres, sized against the 1.2 m hurdles and 0.92 m beam gap
+const ARM_SPAN = { male: 0.93, female: 0.83 };
+const BODY_HEIGHT = { male: 1.81, female: 1.77 };
 
 let loader = null;
 const gltfCache = new Map();
 const textureCache = new Map();
 let clipsPromise = null;
+
+/** Current outfit per runner (from the save) and every live instance, so changes apply everywhere. */
+const outfits = {};
+const instances = new Set();
 
 function getLoader() {
   if (!loader) loader = new GLTFLoader();
@@ -49,36 +55,164 @@ function loadClips() {
   return clipsPromise;
 }
 
-/** Adds a fresnel rim (the runner's phase colour) to a standard material so it glows into the bloom. */
-function addNeonRim(material, rim) {
+export function getOutfit(runnerId) {
+  return outfits[runnerId] || defaultOutfit(runnerId);
+}
+
+/** Sets a runner's outfit everywhere it is shown (run, lobby, dressing room). */
+export function setOutfit(runnerId, outfit) {
+  outfits[runnerId] = { ...defaultOutfit(runnerId), ...outfit };
+  for (const inst of instances) if (inst.runnerId === runnerId) inst.applyOutfit(outfits[runnerId]);
+}
+
+export function setAllOutfits(map = {}) {
+  for (const [id, o] of Object.entries(map)) if (RUNNERS[id]) setOutfit(id, o);
+}
+
+// ------------------------------------------------------------------ outfit shader
+
+const REGION_GLSL = /* glsl */ `
+uniform float uBodyH; uniform float uArmSpan;
+uniform float uSleeve; uniform float uPants; uniform float uGloves; uniform float uBoots; uniform float uCollar;
+// 0 skin, 1 top, 2 sleeve, 3 bottoms, 4 shoes, 5 gloves
+float outfitRegion(vec3 p) {
+  float h = p.y / uBodyH;
+  float ax = abs(p.x);
+  float wrist = uArmSpan * 0.79;
+  if (ax > 0.2 && h > 0.66) {
+    if (ax > wrist - 0.015) return uGloves > 0.5 ? 5.0 : 0.0;
+    float sleeveEnd = uSleeve < 0.5 ? 0.205 : (uSleeve < 1.5 ? 0.36 : wrist);
+    return ax < sleeveEnd ? 2.0 : 0.0;
+  }
+  float shoeTop = uBoots > 0.5 ? 0.135 : 0.062;
+  if (h < shoeTop) return 4.0;
+  if (h < 0.5) return h > (uPants > 0.5 ? shoeTop : 0.33) ? 3.0 : 0.0;
+  if (h < (uCollar > 0.5 ? 0.838 : 0.806)) return 1.0;
+  return 0.0;
+}
+`;
+
+function makeOutfitUniforms(bodyKind) {
+  return {
+    uBodyH: { value: BODY_HEIGHT[bodyKind] || 1.8 },
+    uArmSpan: { value: ARM_SPAN[bodyKind] || 0.9 },
+    uSleeve: { value: 2 },
+    uPants: { value: 1 },
+    uGloves: { value: 0 },
+    uBoots: { value: 0 },
+    uCollar: { value: 0 },
+    uPattern: { value: 1 },
+    uTopColor: { value: new THREE.Color() },
+    uBottomColor: { value: new THREE.Color() },
+    uShoeColor: { value: new THREE.Color() },
+    uGloveColor: { value: new THREE.Color() },
+    uAccent: { value: new THREE.Color() },
+    uAccentGlow: { value: 1 },
+    uInflate: { value: 1 },
+  };
+}
+
+/** Rim glow (phase colour) for any runner material, plus the painted outfit for the body. */
+function patchMaterial(material, rim, outfitUniforms) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRimColor = rim.color;
     shader.uniforms.uRimPower = rim.power;
     shader.uniforms.uOpacityMul = rim.opacity;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor;\nuniform float uRimPower;\nuniform float uOpacityMul;')
+    shader.uniforms.uSelfLit = rim.selfLit;
+    if (outfitUniforms) Object.assign(shader.uniforms, outfitUniforms);
+    let vs = shader.vertexShader;
+    let fs = shader.fragmentShader;
+    if (outfitUniforms) {
+      vs = vs
+        .replace('#include <common>', `#include <common>\n${REGION_GLSL}\nuniform float uInflate;\nvarying vec3 vBindPos;\nvarying vec3 vBindNormal;`)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+  vBindPos = position;
+  vBindNormal = normal;
+  float reg = outfitRegion(position);
+  float puff = reg < 0.5 ? 0.0 : reg < 2.5 ? 0.011 : reg < 3.5 ? 0.008 : reg < 4.5 ? 0.016 : 0.006;
+  transformed += normal * puff * uInflate;`
+        );
+      fs = fs
+        .replace(
+          '#include <common>',
+          `#include <common>\n${REGION_GLSL}
+uniform float uPattern; uniform vec3 uTopColor; uniform vec3 uBottomColor; uniform vec3 uShoeColor; uniform vec3 uGloveColor;
+uniform vec3 uAccent; uniform float uAccentGlow;
+varying vec3 vBindPos; varying vec3 vBindNormal;
+float oHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float oLine(float v, float w) { float f = fwidth(v) + 1e-4; return 1.0 - smoothstep(w - f, w + f, abs(v)); }`
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+  float oReg = outfitRegion(vBindPos);
+  float oCloth = step(0.5, oReg);
+  float oPipe = 0.0;
+  if (oCloth > 0.5) {
+    vec3 p = vBindPos;
+    float h = p.y / uBodyH;
+    vec3 base = oReg < 2.5 ? uTopColor : oReg < 3.5 ? uBottomColor : oReg < 4.5 ? uShoeColor : uGloveColor;
+    float fabric = 0.9 + 0.1 * oHash(floor(p * 260.0));
+    float seam = 0.0;
+    if (uPattern > 0.5 && uPattern < 1.5) {
+      // panels: chest/waist seams, knee seams, a front zip
+      seam = min(1.0, oLine(h - 0.72, 0.0016) + oLine(h - 0.6, 0.0016) + oLine(h - 0.28, 0.0016));
+      oPipe = oReg < 1.5 ? oLine(p.x, 0.004) * step(0.5, vBindNormal.z) : 0.0;
+    } else if (uPattern > 1.5 && uPattern < 2.5) {
+      // racing stripes down the sides of body, sleeves and legs
+      float side = abs(vBindNormal.x);
+      oPipe = smoothstep(0.82, 0.9, side) * (1.0 - smoothstep(0.95, 0.99, side));
+      seam = oLine(abs(p.x) - 0.05, 0.004) * step(0.3, vBindNormal.z) * step(0.5, h);
+    } else if (uPattern > 2.5) {
+      // digital camo
+      base *= 0.72 + 0.5 * oHash(floor(p * vec3(28.0, 22.0, 28.0)));
+    }
+    if (oReg > 3.5 && oReg < 4.5) {
+      // sneakers: a contrasting sole, a toe cap line and a glowing welt
+      float sole = 1.0 - smoothstep(0.018, 0.021, h);
+      base = mix(base, vec3(dot(base, vec3(0.33)) > 0.5 ? 0.08 : 0.92), sole);
+      seam = max(seam, oLine(h - 0.034, 0.0015));
+      oPipe = max(oPipe, oLine(h - 0.0215, 0.0012));
+    }
+    if (oReg > 2.5 && oReg < 3.5) seam = max(seam, oLine(h - 0.5, 0.004)); // waistband
+    diffuseColor.rgb = base * fabric * (1.0 - seam * 0.45);
+  }`
+        )
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, oReg > 3.5 && oReg < 4.5 ? 0.45 : 0.82, oCloth);');
+    }
+    fs = fs
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor;\nuniform float uRimPower;\nuniform float uOpacityMul;\nuniform float uSelfLit;')
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n  float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), uRimPower);\n  totalEmissiveRadiance += uRimColor * rimF;'
+        `#include <emissivemap_fragment>
+  float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), uRimPower);
+  totalEmissiveRadiance += uRimColor * rimF;
+  totalEmissiveRadiance += diffuseColor.rgb * uSelfLit; // keeps outfit colours readable in dark sectors${outfitUniforms ? '\n  totalEmissiveRadiance += uAccent * oPipe * uAccentGlow;' : ''}`
       )
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a *= uOpacityMul;');
+    shader.vertexShader = vs;
+    shader.fragmentShader = fs;
   };
-  material.customProgramCacheKey = () => 'neon-rim';
+  material.customProgramCacheKey = () => (outfitUniforms ? 'runner-outfit' : 'runner-rim');
   material.needsUpdate = true;
 }
 
 /**
- * Creates one runner instance. Returns a controller with `group`, `ready` (promise) and
- * `update(engine, dt, speedT)`.
+ * One runner instance. opts.lobby = idle + emotes; opts.studio = dressing room (idle, soft piping).
  */
-export function createRunner(runnerId) {
+export function createRunner(runnerId, opts = {}) {
   const spec = RUNNERS[runnerId] || RUNNERS.kai;
   const group = new THREE.Group();
   const rim = {
-    color: { value: new THREE.Color('#00f5ff') },
+    color: { value: new THREE.Color(0, 0, 0) },
     power: { value: 3.0 },
     opacity: { value: spec.glitch ? 0.62 : 1 },
+    selfLit: { value: opts.studio ? 0 : opts.lobby ? 0.08 : 0.45 },
   };
+  const outfitUniforms = makeOutfitUniforms(spec.body);
+  outfitUniforms.uAccentGlow.value = opts.studio ? 0.35 : 1.4;
   const state = {
     loaded: false,
     mixer: null,
@@ -89,72 +223,18 @@ export function createRunner(runnerId) {
     wasGrounded: true,
     wasDucking: false,
     wasHealth: null,
-    wasInvuln: 0,
-    landTimer: 0,
+    idleClock: 0,
+    nextEmote: 4,
+    body: null,
+    skeleton: null,
+    bodyMaterial: null,
+    hairName: null,
+    hairMeshes: [],
+    browMeshes: [],
+    skinFile: null,
   };
   const root = new THREE.Group();
   group.add(root);
-
-  const ready = Promise.all([loadGltf(spec.body), loadGltf(spec.hair), loadClips(), loadTexture(`${spec.body}_${spec.skin}.webp`)]).then(
-    ([bodyGltf, hairGltf, clips, skinTex]) => {
-      const body = cloneSkinned(bodyGltf.scene);
-      let skeleton = null;
-      body.traverse((o) => {
-        if (o.isSkinnedMesh && !skeleton) skeleton = o.skeleton;
-        if (o.isMesh) {
-          o.frustumCulled = false;
-          o.material = o.material.clone();
-          // the body base colour is the only 1024px map (hair 512, eyes 256)
-          if (o.material.map && o.material.map.image && o.material.map.image.width >= 1024) {
-            o.material.map = skinTex;
-          }
-          if (spec.glitch) {
-            o.material.transparent = true;
-            o.material.depthWrite = true;
-          }
-          addNeonRim(o.material, rim);
-        }
-      });
-      // Hair is skinned to the same 65-bone rig: rebind it to this body's skeleton.
-      const hairSrc = cloneSkinned(hairGltf.scene);
-      const hairMeshes = [];
-      hairSrc.traverse((o) => {
-        if (o.isSkinnedMesh) hairMeshes.push(o);
-      });
-      for (const hair of hairMeshes) {
-        const bones = hair.skeleton.bones.map((b) => skeleton.getBoneByName(b.name) || b);
-        hair.bind(new THREE.Skeleton(bones, hair.skeleton.boneInverses), hair.bindMatrix);
-        hair.frustumCulled = false;
-        hair.material = hair.material.clone();
-        if (spec.hairTint) hair.material.color = new THREE.Color(spec.hairTint);
-        addNeonRim(hair.material, rim);
-        body.add(hair);
-      }
-
-      // Normalise size and face down the road (engine +z = three -z).
-      const box = new THREE.Box3().setFromObject(body);
-      const height = Math.max(0.1, box.max.y - box.min.y);
-      const s = TARGET_HEIGHT / height;
-      body.scale.setScalar(s);
-      body.position.y = -box.min.y * s;
-      body.rotation.y = Math.PI;
-      root.add(body);
-
-      const mixer = new THREE.AnimationMixer(body);
-      for (const [name, clip] of clips) {
-        const action = mixer.clipAction(clip);
-        if (!/Loop$|^jog$|^sprint$|^idle|^crouch$|^dance$/.test(name)) {
-          action.setLoop(THREE.LoopOnce, 1);
-          action.clampWhenFinished = true;
-        }
-        state.actions[name] = action;
-      }
-      state.mixer = mixer;
-      state.loaded = true;
-      play('idle', 0);
-      return true;
-    }
-  );
 
   function play(name, fade = 0.18) {
     const next = state.actions[name];
@@ -171,25 +251,155 @@ export function createRunner(runnerId) {
     play(name, fade);
   }
 
-  return {
+  function emote(name) {
+    const pick = name || (Math.random() < 0.5 ? 'dance' : 'yes');
+    const clip = state.actions[pick];
+    if (!clip) return;
+    oneShot(pick, pick === 'dance' ? 3.2 : clip.getClip().duration, 0.25);
+    state.idleClock = 0;
+    state.nextEmote = 6 + Math.random() * 6;
+  }
+
+  async function setHair(name, tint) {
+    if (!state.loaded) return;
+    if (state.hairName !== name) {
+      for (const m of state.hairMeshes) m.parent?.remove(m);
+      state.hairMeshes = [];
+      state.hairName = name;
+      if (name && name !== 'none') {
+        const hairGltf = await loadGltf(name);
+        if (state.hairName !== name) return; // changed again while loading
+        const hairSrc = cloneSkinned(hairGltf.scene);
+        hairSrc.traverse((o) => {
+          if (!o.isSkinnedMesh) return;
+          const bones = o.skeleton.bones.map((b) => state.skeleton.getBoneByName(b.name) || b);
+          o.bind(new THREE.Skeleton(bones, o.skeleton.boneInverses), o.bindMatrix);
+          o.frustumCulled = false;
+          o.material = o.material.clone();
+          patchMaterial(o.material, rim, null);
+          state.hairMeshes.push(o);
+        });
+        for (const m of state.hairMeshes) state.body.add(m);
+      }
+    }
+    const c = new THREE.Color(tint || '#1a1410');
+    for (const m of state.hairMeshes) m.material.color = c;
+    // eyebrows follow the hair colour (a touch lighter so they still read on dark skin)
+    for (const m of state.browMeshes) m.material.color = c.clone().lerp(new THREE.Color('#2a1d16'), 0.35);
+  }
+
+  async function applyOutfit(o) {
+    const u = outfitUniforms;
+    u.uSleeve.value = o.sleeve;
+    u.uPants.value = o.pants;
+    u.uGloves.value = o.gloves ? 1 : 0;
+    u.uBoots.value = o.boots ? 1 : 0;
+    u.uCollar.value = o.collar ? 1 : 0;
+    u.uPattern.value = o.pattern;
+    u.uTopColor.value.set(o.top);
+    u.uBottomColor.value.set(o.bottom);
+    u.uShoeColor.value.set(o.shoes);
+    u.uGloveColor.value.set(o.gloveColor);
+    u.uAccent.value.set(o.accent);
+    if (!state.loaded) return;
+    const tone = SKIN_TONES.find((t) => t.id === o.skin) || SKIN_TONES[0];
+    const skinFile = `${spec.body}_${tone.texture}.webp`;
+    if (state.skinFile !== skinFile) {
+      state.skinFile = skinFile;
+      const tex = await loadTexture(skinFile);
+      state.bodyMaterial.map = tex;
+      state.bodyMaterial.needsUpdate = true;
+    }
+    state.bodyMaterial.color.set(tone.tint);
+    await setHair(o.hair, o.hairColor);
+  }
+
+  const ready = Promise.all([loadGltf(spec.body), loadClips()]).then(async ([bodyGltf, clips]) => {
+    const body = cloneSkinned(bodyGltf.scene);
+    body.traverse((o) => {
+      if (o.isSkinnedMesh && !state.skeleton) state.skeleton = o.skeleton;
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      o.material = o.material.clone();
+      const isBody = o.material.map && o.material.map.image && o.material.map.image.width >= 1024;
+      if (spec.glitch) o.material.transparent = true;
+      if (isBody) {
+        state.bodyMaterial = o.material;
+        patchMaterial(o.material, rim, outfitUniforms);
+      } else {
+        if (/hair/i.test(o.material.name)) state.browMeshes.push(o);
+        patchMaterial(o.material, rim, null);
+      }
+    });
+    const box = new THREE.Box3().setFromObject(body);
+    const s = TARGET_HEIGHT / Math.max(0.1, box.max.y - box.min.y);
+    body.scale.setScalar(s);
+    body.position.y = -box.min.y * s;
+    body.rotation.y = Math.PI;
+    root.add(body);
+    state.body = body;
+
+    const mixer = new THREE.AnimationMixer(body);
+    for (const [name, clip] of clips) {
+      const action = mixer.clipAction(clip);
+      if (!/Loop$|^jog$|^sprint$|^idle|^crouch$|^dance$/.test(name)) {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      }
+      state.actions[name] = action;
+    }
+    state.mixer = mixer;
+    state.loaded = true;
+    await applyOutfit(getOutfit(runnerId));
+    play(opts.studio ? 'idle' : opts.lobby ? 'idleArms' : 'idle', 0);
+    return true;
+  });
+
+  const inst = {
+    runnerId,
     group,
     spec,
     ready,
     rim,
+    outfitUniforms,
     get loaded() {
       return state.loaded;
     },
-    /** Drives the animation from the engine's player state. */
+    emote: (name) => state.loaded && emote(name),
+    applyOutfit: (o) => applyOutfit(o),
+    dispose() {
+      instances.delete(inst);
+    },
     update(engine, dt, speedT) {
       if (!state.loaded) return;
+      if (opts.lobby || opts.studio) {
+        state.idleClock += dt;
+        if (state.oneShotTimer > 0) state.oneShotTimer -= dt;
+        if (state.oneShotTimer <= 0) {
+          play(opts.studio ? 'idle' : 'idleArms', 0.45); // studio: arms down so the outfit shows
+          if (opts.lobby && state.idleClock > state.nextEmote) emote();
+        }
+        state.mixer.update(dt);
+        if (spec.glitch) rim.opacity.value = 0.55 + 0.25 * Math.sin(engine.time * 31) * Math.sin(engine.time * 7);
+        return;
+      }
       const p = engine.player;
       const title = engine.state === 'title';
       const dead = engine.state === 'gameover';
       const ducking = engine.isDucking();
       const boarding = (p.boardTimer || 0) > 0;
-
       if (state.oneShotTimer > 0) state.oneShotTimer -= dt;
-      if (state.landTimer > 0) state.landTimer -= dt;
+      // Leaving the game-over screen (RUN AGAIN or back to the lobby): drop the held death
+      // pose so the new run starts on its feet instead of sprawled in mid-air.
+      if (!dead && state.oneShot === 'death') {
+        state.oneShot = null;
+        state.oneShotTimer = 0;
+        state.wasHealth = null;
+        state.wasGrounded = true;
+        state.wasDucking = false;
+        play('jog', 0.12);
+      }
+      if (title) state.oneShotTimer = 0;
 
       if (dead) {
         if (state.oneShot !== 'death') oneShot('death', 99, 0.1);
@@ -197,10 +407,8 @@ export function createRunner(runnerId) {
         state.oneShot = null;
         play('jog', 0.3);
       } else {
-        // hits: a short knockback over the run
         if (state.wasHealth !== null && p.health < state.wasHealth) oneShot('knockback', 0.45, 0.06);
         state.wasHealth = p.health;
-
         const busy = state.oneShotTimer > 0 && state.oneShot !== 'jumpLand';
         if (!busy) {
           if (!p.grounded) {
@@ -222,17 +430,17 @@ export function createRunner(runnerId) {
       state.wasGrounded = p.grounded;
       state.wasDucking = ducking;
 
-      // The action gets faster with speed (GAME-DESIGN §2).
-      const runRate = title ? 0.9 : 1 + speedT * 0.7;
+      // Cadence rises with speed (GAME-DESIGN §2), capped so legs never blur into noise.
+      const runRate = title ? 0.9 : Math.min(1.75, 1 + speedT * 0.75);
       for (const name of ['jog', 'sprint']) if (state.actions[name]) state.actions[name].timeScale = runRate;
       state.mixer.update(dt);
-
-      // Lean into lane changes.
       root.rotation.z = THREE.MathUtils.clamp(-p.vx * 0.022, -0.22, 0.22);
       root.rotation.y = THREE.MathUtils.clamp(p.vx * 0.018, -0.25, 0.25);
       if (spec.glitch) rim.opacity.value = 0.55 + 0.25 * Math.sin(engine.time * 31) * Math.sin(engine.time * 7);
     },
   };
+  instances.add(inst);
+  return inst;
 }
 
 /** Procedural Drift Board (the old crafts become board skins). */
@@ -252,11 +460,15 @@ export function buildBoard(craftId) {
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
   geo.rotateX(-Math.PI / 2);
-  const deck = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x12152a, metalness: 0.6, roughness: 0.3, emissive: color.clone().multiplyScalar(0.25) }));
+  const deck = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x12152a, metalness: 0.6, roughness: 0.3, emissive: color.clone().multiplyScalar(0.08) }));
+  const rimPts = shape.getPoints(24).map((p2) => new THREE.Vector3(p2.x, 0.09, -p2.y));
+  const rimPath = new THREE.CurvePath();
+  for (let i = 0; i < rimPts.length; i++) rimPath.add(new THREE.LineCurve3(rimPts[i], rimPts[(i + 1) % rimPts.length]));
+  const rimMesh = new THREE.Mesh(new THREE.TubeGeometry(rimPath, rimPts.length * 4, 0.018, 5, true), new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(2.4) }));
   const glowMat = new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.1), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1.9), glowMat);
   glow.rotation.x = -Math.PI / 2;
   glow.position.y = -0.04;
-  group.add(deck, glow);
+  group.add(deck, rimMesh, glow);
   return { group, glowMat };
 }

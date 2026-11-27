@@ -460,3 +460,24 @@ test('board ride: uses a charge, absorbs one hit, then ends; no charges means no
   assert.equal(e.useBoard(), false);
   assert.equal(e.stats.boardRides, 1);
 });
+
+test('dressing room: saved outfits are sanitised and every default uses palette colours', async () => {
+  const { sanitizeOutfit, defaultOutfit, OUTFIT_COLORS, ACCENT_COLORS, HAIR_COLORS, HAIR_STYLES, SKIN_TONES, RUNNERS } = await import('../src/config.js');
+  const bad = sanitizeOutfit('kai', { top: 'red', sleeve: 7, hair: 'mohawk', skin: 'x', gloves: 'yes', extra: 1, bottom: '#123456' });
+  const d = defaultOutfit('kai');
+  assert.equal(bad.top, d.top);
+  assert.equal(bad.sleeve, d.sleeve);
+  assert.equal(bad.hair, d.hair);
+  assert.equal(bad.skin, d.skin);
+  assert.equal(bad.gloves, d.gloves);
+  assert.equal(bad.bottom, '#123456');
+  assert.equal('extra' in bad, false);
+  for (const id of Object.keys(RUNNERS)) {
+    const o = defaultOutfit(id);
+    for (const k of ['top', 'bottom', 'shoes', 'gloveColor']) assert.ok(OUTFIT_COLORS.includes(o[k]), `${id}.${k} ${o[k]} in palette`);
+    assert.ok(ACCENT_COLORS.includes(o.accent), `${id} accent`);
+    assert.ok(HAIR_COLORS.includes(o.hairColor), `${id} hair colour`);
+    assert.ok(HAIR_STYLES.some((h) => h.id === o.hair), `${id} hair`);
+    assert.ok(SKIN_TONES.some((t) => t.id === o.skin), `${id} skin`);
+  }
+});

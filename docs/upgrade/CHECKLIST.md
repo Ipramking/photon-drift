@@ -61,7 +61,8 @@ The milestone column shows when each part is due (see README → Milestones).
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
 | E1 First launch: warning → intro → tutorial | M4 | [x] | [x] | [ ] | a new player learns all moves in ≤ 30 s; intro skippable | *(Claude, 2026-11-27)*
-| E2 3D rooftop lobby + tap-to-run swoop | M4 | [x] | [~] | [ ] | no loading screen between the lobby and the run | *(lobby + tap-to-run; camera swoop still a hard cut, polish in M7)*
+| E2 3D rooftop lobby + tap-to-run swoop | M4 | [x] | [x] | [ ] | no loading screen between the lobby and the run | *(Claude, 2026-11-27: rooftop city scene, 0.6 s dive into the run)*
+| E5 Dressing room: outfit, colours, hair, skin per runner | M4 | [x] | [x] | [ ] | clear neutral light; the look is saved and shows in the lobby and the run | *(Claude, 2026-11-27)*
 | E3 Minimal HUD + comms card + game-over | M4 | [x] | [x] | [ ] | the centre 60% of the screen stays clear; checked at 360×740 and 1280×800 | *(Claude, 2026-11-27)*
 | E4 Local font + reduced motion from the OS | M4 | [x] | [x] | [ ] | zero network requests at runtime | *(Orbitron OFL bundled; OS reduced-motion default)*
 

@@ -2333,3 +2333,208 @@ body {
 .runner-card .runner-perk {
   color: #7cf7ff;
 }
+
+/* ---------------- dressing room: light studio UI ---------------- */
+.dress-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.dressing {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  color: #1a1d29;
+}
+
+.dressing-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.dressing-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: var(--pad-t) var(--pad-r) 6px var(--pad-l);
+  pointer-events: none;
+}
+
+.dressing-head > * {
+  pointer-events: auto;
+}
+
+.dressing-who {
+  min-width: 150px;
+  text-align: center;
+}
+
+.dressing .eyebrow {
+  color: #59627a;
+}
+
+.dressing-who strong {
+  font: 900 19px var(--font-display);
+  letter-spacing: 0.06em;
+}
+
+.dressing .icon-btn.dress-nav {
+  border-color: #cdd2dd;
+  background: rgba(255, 255, 255, 0.85);
+  color: #1a1d29;
+}
+
+.dressing-hint {
+  position: absolute;
+  top: calc(var(--pad-t) + 62px);
+  left: 50%;
+  z-index: 1;
+  color: #59627a;
+  font: 700 10px var(--font-mono);
+  letter-spacing: 0.24em;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.dressing-panel {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  height: 47vh;
+  padding: 12px 14px var(--pad-b);
+  border-radius: 20px 20px 0 0;
+  background: #ffffff;
+  box-shadow: 0 -10px 30px rgba(20, 24, 40, 0.16);
+}
+
+.dressing-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dressing-tab {
+  padding: 10px 4px;
+  border: 1px solid #d5d9e3;
+  border-radius: 11px;
+  background: #f3f5f9;
+  color: #3a4152;
+  font: 800 11px var(--font-display);
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.dressing-tab.active {
+  border-color: #1a1d29;
+  background: #1a1d29;
+  color: #ffffff;
+}
+
+.dressing-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 2px;
+  overflow-y: auto;
+}
+
+.dress-row-title {
+  margin-bottom: 7px;
+  color: #59627a;
+  font: 800 10.5px var(--font-mono);
+  letter-spacing: 0.12em;
+}
+
+.dress-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dress-seg button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #d5d9e3;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #2a3040;
+  font: 700 12px var(--font-display);
+  cursor: pointer;
+}
+
+.dress-seg button.on {
+  border-color: #1a1d29;
+  background: #1a1d29;
+  color: #ffffff;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.swatch {
+  width: 36px;
+  height: 36px;
+  border: 2px solid rgba(0, 0, 0, 0.12);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatch.on {
+  outline: 3px solid #1a1d29;
+  outline-offset: 2px;
+}
+
+.dressing-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.dressing-actions .btn-primary {
+  flex: 1;
+}
+
+.dressing .btn-ghost {
+  border-color: #cfd4df;
+  background: #ffffff;
+  color: #2a3040;
+}
+
+@media (min-width: 900px), (orientation: landscape) and (min-width: 560px) {
+  .dressing-panel {
+    top: calc(var(--pad-t) + 70px);
+    right: var(--pad-r);
+    bottom: var(--pad-b);
+    left: auto;
+    width: min(390px, 46vw);
+    height: auto;
+    max-height: none;
+    border-radius: 20px;
+  }
+  .dressing-head {
+    justify-content: flex-start;
+    padding-left: max(28px, var(--pad-l));
+  }
+  .dressing-hint {
+    left: 32%;
+  }
+}

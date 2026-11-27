@@ -22,6 +22,8 @@ import {
 import { PostPipeline } from './post.js';
 import { buildCraft, buildDrone, buildHand, buildPowerup, fresnelMaterial, hdr } from './models.js';
 import { buildBoard, createRunner } from './runner.js';
+import { LobbyScene } from './lobby.js';
+import { DressingRoomScene } from './dressingroom.js';
 
 const MAX_BOXES = 220;
 const MAX_GATES = 48;
@@ -186,6 +188,10 @@ export class Renderer3D {
     this.sun = new THREE.DirectionalLight(0xffc08a, 1.6);
     this.sun.position.set(0.4, 0.9, -1);
     scene.add(this.hemi, this.sun);
+    // Neutral key from behind the camera so the runner's outfit and skin read in the run.
+    this.runnerKey = new THREE.DirectionalLight(0xffffff, 5.5);
+    this.runnerKey.position.set(0.9, 3.2, -4.5);
+    scene.add(this.runnerKey);
 
     // Blended sector colours (linear), updated every frame.
     this.col = Object.fromEntries(BIOME_KEYS.map((k) => [k, new THREE.Color()]));
@@ -593,10 +599,81 @@ export class Renderer3D {
 
   // ------------------------------------------------------------------ frame
 
+  // ---- dressing room ----
+  setDressingRoom(open, runnerId) {
+    this.dressingOpen = Boolean(open);
+    if (this.dressingOpen && !this.dressing) this.dressing = new DressingRoomScene();
+    if (this.dressing && runnerId) this.dressing.setRunner(runnerId);
+  }
+
+  rotateDressing(delta) {
+    if (this.dressing) this.dressing.rotate(delta);
+  }
+
+  focusDressing(part) {
+    if (this.dressing) this.dressing.setFocus(part);
+  }
+
+  _renderDressing(engine, dt) {
+    this.dressing.update(engine, dt, this.width, this.height);
+    const fx = this._dressFx || (this._dressFx = { center: new THREE.Vector2(0.5, 0.5), flashColor: new THREE.Color(1, 1, 1) });
+    fx.time = engine.time;
+    fx.speedLines = 0;
+    fx.aberration = 0;
+    fx.flash = 0;
+    fx.chrono = 0;
+    fx.aspect = this.width / this.height;
+    fx.bloomStrength = 0.12; // studio: true colours, no neon haze
+    fx.threshold = 4.0;
+    fx.vignette = 0.15;
+    this.post.render(this.dressing.scene, this.dressing.camera, fx);
+  }
+
+  /** Lobby emote button. */
+  emote() {
+    if (this.lobby) this.lobby.emote();
+  }
+
+  _renderLobby(engine, dt) {
+    if (!this.lobby) this.lobby = new LobbyScene();
+    const pal = engine.getPalette()[engine.player.phase] || engine.getPalette().cyan;
+    const flash = this.lobby.update(engine, dt, this.width, this.height, this._color(pal.primary));
+    const fx = this._lobbyFx || (this._lobbyFx = { center: new THREE.Vector2(0.5, 0.45), flashColor: new THREE.Color(1, 1, 1) });
+    fx.time = engine.time;
+    fx.speedLines = this.lobby.swooping && !this.reducedMotion ? Math.min(1, this.lobby.swoopT * 2) : 0;
+    fx.aberration = this.lobby.swooping ? 0.006 : 0;
+    fx.flash = flash * 0.9;
+    fx.chrono = 0;
+    fx.aspect = this.width / this.height;
+    fx.bloomStrength = 0.7;
+    fx.threshold = 1.15;
+    fx.vignette = 0.62;
+    this.post.render(this.lobby.scene, this.lobby.camera, fx);
+    for (const slot of this.popupEls) if (slot.visible) {
+      slot.el.style.opacity = '0';
+      slot.visible = false;
+    }
+  }
+
   render(engine, frameDt = 1 / 60) {
     if (this.lost) return;
     this._dynamicResolution(frameDt);
     const dt = clamp(frameDt, 0, 0.1);
+    if (this.dressingOpen && this.dressing) {
+      this._renderDressing(engine, dt);
+      return;
+    }
+    // Lobby scene while on the title screen, then a dive off the roof into the run.
+    if (this._prevState === 'title' && engine.state === 'playing' && this.lobby && !this.reducedMotion) {
+      this.lobby.startSwoop();
+    }
+    this._prevState = engine.state;
+    if (engine.state === 'title' || (this.lobby && this.lobby.swooping)) {
+      this._renderLobby(engine, dt);
+      this._flashIn = this.lobby.swooping ? 0.45 : 0;
+      return;
+    }
+    if (this.lobby && this.lobby.swoopT >= 0) this.lobby.resetSwoop();
     this._time = engine.time;
     const time = engine.time;
     const w = this.width;
@@ -733,6 +810,11 @@ export class Renderer3D {
     fx.aberration = this.reducedMotion ? 0 : (p.hyperSurgeTimer > 0 ? 0.012 : 0) + (p.boostTimer > 0 ? 0.006 : 0) + speedT * 0.002;
     fx.flashColor = this.flashColor;
     fx.flash = clamp(engine.flashAlpha * (this.reducedMotion ? 0.2 : 0.85), 0, 0.85);
+    if (this._flashIn > 0) {
+      fx.flash = Math.max(fx.flash, (this._flashIn / 0.45) * 0.85);
+      fx.flashColor = this._lobbyFx ? this._lobbyFx.flashColor : this.flashColor;
+      this._flashIn = Math.max(0, this._flashIn - dt);
+    }
     fx.chrono = p.chronoTimer > 0 ? 0.6 : 0;
     fx.center.set(0.5, 1 - horizonFrac);
     fx.aspect = w / h;
@@ -922,7 +1004,7 @@ export class Renderer3D {
       }
     }
     this.runnerHolder.position.set(p.x, p.y + (boarding ? 0.2 : 0), 0);
-    runner.rim.color.value.copy(color).multiplyScalar(0.9);
+    runner.rim.color.value.copy(color).multiplyScalar(0.55); // neon edge, outfit still readable
     runner.update(engine, dt, speedT);
     const blink = p.invulnTimer > 0 && engine.state === 'playing' && Math.floor(engine.time * 18) % 2 === 0;
     runner.group.visible = !blink;

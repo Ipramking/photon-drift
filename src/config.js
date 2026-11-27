@@ -203,6 +203,62 @@ export const RUNNERS = {
   echo: { id: 'echo', name: 'ECHO', role: 'The you that stopped running', perk: 'Balanced · unlocked by the story at 35:00', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#3b2a5a', cost: 0, storyUnlock: 'ch11_echo', glitch: true },
 };
 
+// Dressing room (outfits are painted onto the body by the runner shader).
+// Skin tones reuse the light/dark body textures with a tint; swatch is the UI colour.
+export const SKIN_TONES = [
+  { id: 't1', texture: 'light', tint: '#fff4ee', swatch: '#f3d9c9' },
+  { id: 't2', texture: 'light', tint: '#ffffff', swatch: '#e6c2a5' },
+  { id: 't3', texture: 'light', tint: '#d9ad8c', swatch: '#c79470' },
+  { id: 't4', texture: 'dark', tint: '#ffd9c2', swatch: '#9a6745' },
+  { id: 't5', texture: 'dark', tint: '#ffffff', swatch: '#774a2f' },
+  { id: 't6', texture: 'dark', tint: '#a88f82', swatch: '#4a2d1e' },
+];
+export const OUTFIT_COLORS = ['#14161f', '#2a2f3d', '#7a7f8c', '#e8eef8', '#1b2a4a', '#0f3b45', '#3a0f2e', '#4b2a6b', '#5a1f1f', '#3c4a2c', '#f2b13c', '#2a4f8f'];
+export const ACCENT_COLORS = ['#00f5ff', '#ff2bd6', '#39ff14', '#ffd166', '#c77dff', '#ff6d00', '#ff2b55', '#ffffff'];
+export const HAIR_COLORS = ['#0f0c0b', '#1c1410', '#3a1d12', '#6b3e1f', '#b07a43', '#d9c08a', '#e8e8e8', '#ff2bd6', '#00c2d1', '#7a3cff'];
+export const HAIR_STYLES = [
+  { id: 'hair_buzzed', name: 'BUZZED' },
+  { id: 'hair_simpleparted', name: 'PARTED' },
+  { id: 'hair_buns', name: 'BUNS' },
+  { id: 'hair_long', name: 'LONG' },
+  { id: 'none', name: 'NONE' },
+];
+export const OUTFIT_STYLE_OPTIONS = {
+  sleeve: [{ id: 0, name: 'NONE' }, { id: 1, name: 'SHORT' }, { id: 2, name: 'LONG' }],
+  pants: [{ id: 0, name: 'SHORTS' }, { id: 1, name: 'LONG' }],
+  pattern: [{ id: 0, name: 'PLAIN' }, { id: 1, name: 'PANELS' }, { id: 2, name: 'STRIPES' }, { id: 3, name: 'CAMO' }],
+};
+const OUTFIT_BASE = {
+  sleeve: 2, pants: 1, gloves: false, boots: false, collar: false, pattern: 1,
+  top: '#1b2a4a', bottom: '#14161f', shoes: '#e8eef8', gloveColor: '#14161f', accent: '#00f5ff',
+  hair: 'hair_buzzed', hairColor: '#1c1410', skin: 't5',
+};
+const RUNNER_OUTFITS = {
+  kai: { collar: true, top: '#2a4f8f', bottom: '#2a2f3d', shoes: '#e8eef8', accent: '#00f5ff', hair: 'hair_buzzed', hairColor: '#1c1410', skin: 't5' },
+  dez: { gloves: true, boots: true, pattern: 2, top: '#3a0f2e', bottom: '#3a0f2e', shoes: '#14161f', gloveColor: '#14161f', accent: '#ff2bd6', hair: 'hair_buns', hairColor: '#0f0c0b', skin: 't6' },
+  rio: { sleeve: 1, pattern: 3, top: '#3c4a2c', bottom: '#2a2f3d', shoes: '#f2b13c', accent: '#39ff14', hair: 'hair_simpleparted', hairColor: '#0f0c0b', skin: 't2' },
+  mira: { gloves: true, boots: true, collar: true, top: '#e8eef8', bottom: '#4b2a6b', shoes: '#4b2a6b', gloveColor: '#4b2a6b', accent: '#c77dff', hair: 'hair_long', hairColor: '#3a1d12', skin: 't1' },
+  echo: { collar: true, top: '#4b2a6b', bottom: '#4b2a6b', shoes: '#4b2a6b', accent: '#c77dff', hair: 'hair_buzzed', hairColor: '#7a3cff', skin: 't5' },
+};
+export function defaultOutfit(runnerId) {
+  return { ...OUTFIT_BASE, ...(RUNNER_OUTFITS[runnerId] || {}) };
+}
+const HEX = /^#[0-9a-f]{6}$/i;
+/** Cleans a saved outfit: unknown keys dropped, bad values replaced by the runner default. */
+export function sanitizeOutfit(runnerId, o = {}) {
+  const d = defaultOutfit(runnerId);
+  const pick = (v, ok) => (ok(v) ? v : undefined);
+  const out = { ...d };
+  for (const k of ['top', 'bottom', 'shoes', 'gloveColor', 'accent', 'hairColor']) out[k] = pick(o[k], (v) => typeof v === 'string' && HEX.test(v)) ?? d[k];
+  for (const k of ['gloves', 'boots', 'collar']) out[k] = typeof o[k] === 'boolean' ? o[k] : d[k];
+  out.sleeve = [0, 1, 2].includes(o.sleeve) ? o.sleeve : d.sleeve;
+  out.pants = [0, 1].includes(o.pants) ? o.pants : d.pants;
+  out.pattern = [0, 1, 2, 3].includes(o.pattern) ? o.pattern : d.pattern;
+  out.hair = HAIR_STYLES.some((h) => h.id === o.hair) ? o.hair : d.hair;
+  out.skin = SKIN_TONES.some((t) => t.id === o.skin) ? o.skin : d.skin;
+  return out;
+}
+
 // Board ride (GAME-DESIGN §13): double-tap to ride the Drift Board; it absorbs one hit.
 export const BOARD_RIDE = { seconds: 10, startCharges: 3, maxCharges: 9, price: 60 };
 

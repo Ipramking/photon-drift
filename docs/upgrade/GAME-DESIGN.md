@@ -280,6 +280,13 @@ Story-wise, every sector is a memory the Architect archived. Calm sectors come f
 - A **Daily Drift** card shows today's sector, your best and your rank.
 - Bottom tabs: **RUNNERS · BOARDS · MISSIONS · STORY · RANKS**.
 - Panels open as full-height sheets on phones and side panels on desktop.
+- **Built (2026-11-27):** `src/render3d/lobby.js`. A rooftop above Lumen with about 520 instanced towers with lit windows, three highway ribbons with streaming lights, hover traffic, searchlights, rain, steam, a LUMEN billboard, AC units with spinning fans, and the hovering Drift Board. Your runner stands on a white pad ring under clear white light, so you can see their face, skin tone and outfit colours properly (owner request). TAP TO RUN dives the camera off the roof into the run in 0.6 s with a light flash.
+
+**Dressing room (owner request, 2026-11-27):** opened with the shirt button next to the runner name, or from the RUNNERS tab.
+- A clean photo studio (grey backdrop, white turntable, neutral three-point light, no neon, almost no bloom) so colours look exactly as they are. Drag to turn the runner; it slowly turns by itself when you let go.
+- Tabs: **OUTFIT** (sleeves none/short/long, shorts/long trousers, pattern plain/panels/stripes/camo, boots, gloves, high collar), **COLOURS** (top, bottoms, shoes, gloves and glow piping), **HAIR** (5 styles, 10 colours) and **SKIN** (6 tones). The HAIR and SKIN tabs zoom in on the face.
+- Every runner keeps their own look in the save (`save.outfits`, cleaned on load). The same outfit shows in the lobby and in the run.
+- Clothing is painted onto the body in the shader, using regions measured in the T-pose, with a slight puff along the normals. Sneakers get a contrasting sole and a glowing welt. In the run, a white key light and a small self-lit term keep the outfit readable in dark sectors.
 
 **HUD (in-run): the centre of the screen stays clear.**
 - Top-left: pause and hull cells.

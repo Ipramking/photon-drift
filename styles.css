@@ -2293,3 +2293,43 @@ body {
     display: none;
   }
 }
+
+/* --- M3: board button --- */
+.board-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 7px 12px;
+  border: 1px solid rgba(159, 247, 255, 0.45);
+  border-radius: 999px;
+  background: rgba(6, 3, 18, 0.8);
+  color: #9ff7ff;
+  font: 800 11px var(--font-display);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.board-btn b {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(159, 247, 255, 0.18);
+}
+
+.board-btn.active {
+  border-color: #9ff7ff;
+  box-shadow: 0 0 16px rgba(159, 247, 255, 0.6);
+}
+
+.board-btn.empty {
+  opacity: 0.4;
+}
+
+.hud .board-btn + .phase-btn {
+  margin-left: 0;
+}
+
+.runner-card .runner-perk {
+  color: #7cf7ff;
+}

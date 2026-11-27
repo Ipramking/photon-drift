@@ -1,6 +1,8 @@
 import {
   ACTS,
+  BOARD_RIDE,
   CRAFTS,
+  RUNNERS,
   GAME_MODES,
   PHASE_PALETTES,
   QUALITY_PRESETS,
@@ -21,6 +23,7 @@ import { attachInputController } from './input.js';
 import { getMissionSpec } from './missions.js';
 import { STORY_CHAPTERS, formatChapterDepth } from './story.js';
 import {
+  buyBoardCharge,
   loadSave,
   persistSave,
   purchaseUpgrade,
@@ -135,6 +138,8 @@ const el = {
   btnRetry: document.getElementById('btn-retry'),
   btnGoHangar: document.getElementById('btn-go-hangar'),
   btnTitleGo: document.getElementById('btn-title-go'),
+  btnBoard: document.getElementById('btn-board'),
+  boardCount: document.getElementById('board-count'),
   goXpBlock: document.getElementById('go-xp-block'),
   goXpGain: document.getElementById('go-xp-gain'),
   goLevel: document.getElementById('go-level'),
@@ -259,6 +264,7 @@ function applyAllPreferences() {
   engine.setMaxParticles(q.maxParticles);
   engine.setPreviewLoadout({
     craft: save.selectedCraft,
+    runner: save.selectedRunner,
     trail: save.selectedTrail,
     palette: save.selectedPalette,
     theme: save.selectedTheme,
@@ -289,8 +295,10 @@ function syncHomeUI() {
 
   el.homeShards.textContent = formatInt(save.shardsWallet);
   el.drawerShards.textContent = formatInt(save.shardsWallet);
-  el.homeCraftName.textContent = `${craft.name} · ${craft.tag}`;
-  el.homeCraftPerk.textContent = craft.perk;
+  void craft;
+  const runner = RUNNERS[save.selectedRunner] || RUNNERS.kai;
+  el.homeCraftName.textContent = runner.name;
+  el.homeCraftPerk.textContent = runner.perk;
 
   el.titleBestScore.textContent = formatInt(save.bestScore);
   el.titleBestDist.textContent = formatDistance(save.bestDistance);
@@ -372,7 +380,7 @@ function renderDrawer() {
   if (activeDrawer === 'hangar') {
     el.drawerTabs.classList.remove('hidden');
     const tabs = [
-      { id: 'craft', label: 'CRAFT' },
+      { id: 'craft', label: 'BOARD' },
       { id: 'trail', label: 'TRAIL' },
       { id: 'palette', label: 'COLORS' },
       { id: 'theme', label: 'WORLD' },
@@ -390,6 +398,7 @@ function renderDrawer() {
       });
       el.drawerTabs.appendChild(btn);
     }
+    if (activeSubTab === 'craft') renderBoardCharges();
     renderHangarGrid(activeSubTab);
   } else if (activeDrawer === 'missions') {
     el.drawerTabs.classList.remove('hidden');
@@ -450,12 +459,61 @@ const RUNNER_ROSTER = [
   { name: 'ECHO', role: 'The version of you that stopped running', perk: 'Glitch traps warn earlier · story unlock at 35:00' },
 ];
 
+void RUNNER_ROSTER;
 function renderRunnersPanel() {
-  card('<div class="mission-desc">Human runners on Drift Boards arrive in the next update. Your current craft becomes your board.</div>', 'note-card');
-  for (const r of RUNNER_ROSTER) {
-    card(`<div class="mission-top"><div class="mission-title">${r.name}</div><span class="badge-chip owned">NEXT UPDATE</span></div>
-      <div class="mission-desc">${r.role}</div><div class="mission-desc runner-perk">${r.perk}</div>`);
+  const grid = document.createElement('div');
+  grid.className = 'item-grid';
+  for (const r of Object.values(RUNNERS)) {
+    const unlocked = save.unlockedRunners.includes(r.id);
+    const selected = save.selectedRunner === r.id;
+    const badge = selected
+      ? '<span class="badge-chip equipped">RUNNING</span>'
+      : unlocked
+        ? '<span class="badge-chip owned">SELECT</span>'
+        : r.storyUnlock
+          ? '<span class="badge-chip cost">STORY 35:00</span>'
+          : `<span class="badge-chip cost">&#9670; ${r.cost}</span>`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `select-card runner-card ${selected ? 'equipped' : ''} ${unlocked ? '' : 'locked'}`;
+    btn.dataset.runnerId = r.id;
+    btn.innerHTML = `<div class="select-card-top"><span class="select-card-name">${r.name}</span>${badge}</div>
+      <div class="select-card-desc">${r.role}</div><div class="select-card-desc runner-perk">${r.perk}</div>`;
+    btn.addEventListener('click', () => {
+      const res = unlockOrEquipItem(save, 'runner', r.id);
+      if (res.ok) {
+        save = res.save;
+        if (res.action === 'unlocked') audio.playUnlockChime();
+        else audio.playUiTap();
+        haptics.trigger(res.action === 'unlocked' ? 'powerup' : 'uiTap');
+        applyAllPreferences();
+        syncHomeUI();
+        renderDrawer();
+      } else {
+        showToast(res.reason === 'story_locked' ? 'Echo joins you in the story at 35:00.' : `Not enough shards (needs ${res.cost}).`);
+      }
+    });
+    grid.appendChild(btn);
   }
+  el.drawerBody.appendChild(grid);
+}
+
+function renderBoardCharges() {
+  const charges = save.boardCharges || 0;
+  const div = card(`<div class="mission-top"><div class="mission-title">DRIFT BOARD CHARGES · ${charges}/${BOARD_RIDE.maxCharges}</div>
+    <button class="seg-btn active" id="buy-board" type="button">BUY 1 · &#9670; ${BOARD_RIDE.price}</button></div>
+    <div class="mission-desc">Double-tap (or B) during a run to ride your board for ${BOARD_RIDE.seconds} s. It takes one hit for you. Level-ups give a free charge.</div>`);
+  div.querySelector('#buy-board').addEventListener('click', () => {
+    const res = buyBoardCharge(save);
+    if (res.ok) {
+      save = res.save;
+      audio.playUnlockChime();
+      syncHomeUI();
+      renderDrawer();
+    } else {
+      showToast(res.reason === 'maxed' ? 'Board charges are full.' : `Not enough shards (needs ${BOARD_RIDE.price}).`);
+    }
+  });
 }
 
 function renderStoryArchive() {
@@ -548,7 +606,7 @@ function renderHangarGrid(category) {
 
     let extraHtml = '';
     if (category === 'craft') {
-      extraHtml = `<div class="select-card-desc">${item.perk}</div>`;
+      extraHtml = `<div class="select-card-desc">${item.tag} · board skin</div>`;
     } else if (category === 'theme') {
       extraHtml = `<div class="select-card-desc">${item.desc}</div>`;
     } else if (category === 'palette') {
@@ -953,6 +1011,8 @@ function startTutorialRun() {
   engine.startRun({
     mode: 'tutorial',
     craft: save.selectedCraft,
+    runner: save.selectedRunner,
+    boardCharges: 0,
     trail: save.selectedTrail,
     palette: save.selectedPalette,
     theme: save.selectedTheme,
@@ -1000,6 +1060,8 @@ function launchNewRun() {
   engine.startRun({
     mode: save.selectedMode,
     craft: save.selectedCraft,
+    runner: save.selectedRunner,
+    boardCharges: save.boardCharges,
     trail: save.selectedTrail,
     palette: save.selectedPalette,
     theme: save.selectedTheme,
@@ -1034,6 +1096,7 @@ function runSummary(snap) {
     multiplier: snap.multiplier,
     unlockedStoryIds: [...(snap.unlockedStoryIds || [])],
     stats: { ...snap.stats },
+    boardChargesLeft: engine.mode === snap.mode ? engine.boardCharges : undefined,
   };
 }
 
@@ -1081,6 +1144,13 @@ function bankRunIfActive() {
 function persistStoryUnlock(chapterId) {
   if (engine.debugRun || (save.unlockedStoryIds || []).includes(chapterId)) return;
   save = { ...save, unlockedStoryIds: [...(save.unlockedStoryIds || []), chapterId] };
+  // Chapter 11 frees ECHO, the version of you that stopped running.
+  for (const r of Object.values(RUNNERS)) {
+    if (r.storyUnlock === chapterId && !save.unlockedRunners.includes(r.id)) {
+      save = { ...save, unlockedRunners: [...save.unlockedRunners, r.id] };
+      showToast(`${r.name} unlocked`);
+    }
+  }
   persistSave(save);
 }
 
@@ -1162,6 +1232,7 @@ const hudCache = {
   hyper: null,
   phaseKey: '',
   coach: -2,
+  board: '',
 };
 
 function resetHudCache() {
@@ -1186,6 +1257,7 @@ function resetHudCache() {
   hudCache.hyper = null;
   hudCache.phaseKey = '';
   hudCache.coach = -2;
+  hudCache.board = '';
 }
 
 function syncHUD(snap, nowMs = performance.now(), force = false) {
@@ -1277,6 +1349,15 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     }
   }
 
+  const boardKey = `${snap.boardCharges}|${snap.boardRatio > 0}`;
+  if (boardKey !== hudCache.board) {
+    hudCache.board = boardKey;
+    el.boardCount.textContent = String(snap.boardCharges);
+    el.btnBoard.classList.toggle('active', snap.boardRatio > 0);
+    el.btnBoard.classList.toggle('empty', snap.boardCharges <= 0 && !(snap.boardRatio > 0));
+    el.btnBoard.classList.toggle('hidden', snap.mode === 'tutorial');
+  }
+
   const coachIdx = snap.tutorialPrompt ? TUTORIAL_STEPS.indexOf(snap.tutorialPrompt) : -1;
   if (coachIdx !== hudCache.coach) {
     hudCache.coach = coachIdx;
@@ -1365,11 +1446,12 @@ function toggleReducedMotion() {
 }
 
 function cycleUnlockedCraft(dir) {
-  const unlocked = save.unlockedCrafts;
+  // The lobby switcher cycles runners since M3 (boards are picked in BOARDS).
+  const unlocked = Object.keys(RUNNERS).filter((id) => save.unlockedRunners.includes(id));
   if (unlocked.length <= 1) return;
-  const idx = unlocked.indexOf(save.selectedCraft);
+  const idx = Math.max(0, unlocked.indexOf(save.selectedRunner));
   const nextIdx = (idx + dir + unlocked.length) % unlocked.length;
-  save = { ...save, selectedCraft: unlocked[nextIdx] };
+  save = { ...save, selectedRunner: unlocked[nextIdx] };
   persistSave(save);
   audio.playUiTap();
   haptics.trigger('uiTap');
@@ -1455,6 +1537,9 @@ function handleAction(action) {
       break;
     case 'phase':
       engine.togglePhase();
+      break;
+    case 'board':
+      engine.useBoard();
       break;
     default:
       break;
@@ -1574,6 +1659,10 @@ el.btnIntroSkip.addEventListener('click', (e) => {
   endIntro();
 });
 el.btnSkipTutorial.addEventListener('click', () => finishTutorial(true));
+el.btnBoard.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  handleAction('board');
+});
 el.btnReadyGo.addEventListener('click', () => {
   readyCardVisible = false;
   syncScreens();
@@ -1692,6 +1781,7 @@ window.__PHOTON_STATE__ = () => ({
   level: levelFromXp(save.xp || 0).level,
   achievements: Object.keys(save.achievements || {}),
   renderScale: renderer.renderScale || 1,
+  runnerVisible: renderer.kind === '3d' && renderer.runnerHolder ? renderer.runnerHolder.visible : false,
 });
 
 // --- Main loop: fixed-step simulation, interpolated rendering, throttled when idle ---

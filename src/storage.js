@@ -1,5 +1,7 @@
 import {
+  BOARD_RIDE,
   CRAFTS,
+  RUNNERS,
   GAME_MODES,
   PHASE_PALETTES,
   QUALITY_PRESETS,
@@ -35,6 +37,9 @@ export function createDefaultSave() {
 
     selectedMode: 'endless',
     selectedCraft: 'core',
+    selectedRunner: 'kai',
+    unlockedRunners: ['kai', 'dez'],
+    boardCharges: BOARD_RIDE.startCharges,
     selectedTrail: 'ribbon',
     selectedPalette: 'cyber',
     selectedTheme: 'auto',
@@ -118,6 +123,18 @@ export function loadSave() {
       selectedTheme: WORLD_THEMES[p.selectedTheme] ? p.selectedTheme : def.selectedTheme,
 
       unlockedCrafts: safeArray(p.unlockedCrafts, def.unlockedCrafts),
+      // 1.x craft unlocks carry over to the runner with the same perk.
+      unlockedRunners: Array.from(new Set([
+        ...safeArray(p.unlockedRunners, def.unlockedRunners).filter((id) => RUNNERS[id]),
+        ...(Array.isArray(p.unlockedCrafts) ? p.unlockedCrafts : [])
+          .map((c) => Object.values(RUNNERS).find((r) => r.perkCraft === c && !r.storyUnlock)?.id)
+          .filter(Boolean),
+        ...(Array.isArray(p.unlockedStoryIds) && p.unlockedStoryIds.includes('ch11_echo') ? ['echo'] : []),
+      ])),
+      selectedRunner: RUNNERS[p.selectedRunner] ? p.selectedRunner : def.selectedRunner,
+      boardCharges: Number.isFinite(p.boardCharges)
+        ? Math.max(0, Math.min(BOARD_RIDE.maxCharges, Math.floor(p.boardCharges)))
+        : BOARD_RIDE.startCharges,
       unlockedTrails: safeArray(p.unlockedTrails, def.unlockedTrails),
       unlockedPalettes: safeArray(p.unlockedPalettes, def.unlockedPalettes),
       unlockedThemes: safeArray(p.unlockedThemes, def.unlockedThemes),
@@ -184,6 +201,7 @@ export function persistSave(save) {
 export function unlockOrEquipItem(save, category, itemId) {
   const maps = {
     craft: { catalog: CRAFTS, unlockedKey: 'unlockedCrafts', selectedKey: 'selectedCraft' },
+    runner: { catalog: RUNNERS, unlockedKey: 'unlockedRunners', selectedKey: 'selectedRunner' },
     trail: { catalog: TRAILS, unlockedKey: 'unlockedTrails', selectedKey: 'selectedTrail' },
     palette: { catalog: PHASE_PALETTES, unlockedKey: 'unlockedPalettes', selectedKey: 'selectedPalette' },
     theme: { catalog: WORLD_THEMES, unlockedKey: 'unlockedThemes', selectedKey: 'selectedTheme' },
@@ -199,6 +217,7 @@ export function unlockOrEquipItem(save, category, itemId) {
     return { save: next, ok: true, action: 'equipped' };
   }
 
+  if (item.storyUnlock) return { save, ok: false, reason: 'story_locked' };
   if (save.shardsWallet < item.cost) {
     return { save, ok: false, reason: 'insufficient_shards', cost: item.cost };
   }
@@ -211,6 +230,14 @@ export function unlockOrEquipItem(save, category, itemId) {
   };
   persistSave(next);
   return { save: next, ok: true, action: 'unlocked' };
+}
+
+export function buyBoardCharge(save) {
+  if ((save.boardCharges || 0) >= BOARD_RIDE.maxCharges) return { save, ok: false, reason: 'maxed' };
+  if (save.shardsWallet < BOARD_RIDE.price) return { save, ok: false, reason: 'insufficient_shards', cost: BOARD_RIDE.price };
+  const next = { ...save, shardsWallet: save.shardsWallet - BOARD_RIDE.price, boardCharges: (save.boardCharges || 0) + 1 };
+  persistSave(next);
+  return { save: next, ok: true };
 }
 
 export function purchaseUpgrade(save, upgradeId) {
@@ -298,9 +325,14 @@ export function recordRunResult(save, snap) {
     completedMissionIds: missionEval.completedHistory,
   };
 
-  // Levels, streak and achievements (M4).
+  // Levels, streak and achievements (M4). Board charges: what was left, +1 per level-up.
   const prog = applyProgression(updated, { ...snap, distance: runDistance, score: runScore }, today, totalShardsEarned);
-  const finalSave = { ...prog.save, shardsWallet: prog.save.shardsWallet + prog.bonusShards };
+  const chargesLeft = Number.isFinite(snap.boardChargesLeft) ? snap.boardChargesLeft : save.boardCharges;
+  const finalSave = {
+    ...prog.save,
+    shardsWallet: prog.save.shardsWallet + prog.bonusShards,
+    boardCharges: Math.min(BOARD_RIDE.maxCharges, Math.max(0, chargesLeft) + prog.levelUps.length),
+  };
   persistSave(finalSave);
 
   return {

@@ -45,17 +45,17 @@ The milestone column shows when each part is due (see README → Milestones).
 | B3 Obstacle meshes (G3 shapes) + gate shatter | M2 | [x] | [~] | [ ] | instanced; readable at 500 km/h | *(instanced shapes done; gates burst into particles, solid shard pieces come in M5)*
 | B4 Sector environments ×16 + weather + gates | M5 | [x] | [~] | [ ] | owner OKs the screenshots | *(8 existing sectors in 3D with terrain + weather; 8 new ones in M5)*
 | B5 Hands + Vertigo road and camera deformation | M5 | [ ] | [ ] | [ ] | rolls and inversions keep the HUD steady |
-| B6 Particles, trails, Drift Boards | M3 | [x] | [~] | [ ] | no opaque trail bar in portrait | *(GPU particles, rings and trail wake done; Drift Boards in M3)*
+| B6 Particles, trails, Drift Boards | M3 | [x] | [x] | [ ] | no opaque trail bar in portrait | *(GPU particles, rings and trail wake done; Drift Boards done in M3)*
 | B7 Post FX tiers (bloom etc.) | M2 | [x] | [x] | [ ] | half-res bloom fits a mid-range phone's budget | *(Claude, 2026-11-26)*
 | B8 AUTO quality + dynamic resolution + context loss | M2 | [x] | [x] | [ ] | holds 60 mid / 30+ low; recovers from a forced context loss | *(context-loss test passes; real-phone tuning in C2.1)*
 
 ## Lane H · Human characters
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| H0 Owner picks option A, B or C | M3 | [ ] | [ ] | [ ] | decision recorded in GAME-DESIGN §6 |
-| H1 Asset pipeline (glTF, meshopt, KTX2) | M3 | [ ] | [ ] | [ ] | each runner ≤ 20k tris and within the APK budget |
-| H2 Animation state machine | M3 | [ ] | [ ] | [ ] | run blends by speed; no foot sliding at 150 or 500 km/h |
-| H3 Neon suit shader + 5 runners + perks | M3 | [ ] | [ ] | [ ] | the phase colour shows on the suit; perks carried over |
+| H0 Owner picks option A, B or C | M3 | [x] | [x] | [ ] | decision recorded in GAME-DESIGN §6 | *(Quaternius CC0, see GAME-DESIGN §6)*
+| H1 Asset pipeline (glTF, meshopt, KTX2) | M3 | [x] | [x] | [ ] | each runner ≤ 20k tris and within the APK budget | *(scripts/build-runners.mjs: ~15k tris, 1024px WebP, 4 MB total)*
+| H2 Animation state machine | M3 | [x] | [~] | [ ] | run blends by speed; no foot sliding at 150 or 500 km/h | *(jog/sprint by speed, jump, slide, knockback, death, crouch; foot sliding to tune on a phone)*
+| H3 Neon suit shader + 5 runners + perks | M3 | [x] | [x] | [ ] | the phase colour shows on the suit; perks carried over | *(fresnel rim in phase colour, 5 runners)*
 
 ## Lane E · Front door
 | Part | M | Start | Done | Audited | Gate |

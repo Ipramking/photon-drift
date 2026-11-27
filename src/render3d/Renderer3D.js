@@ -21,6 +21,7 @@ import {
 } from './shaders.js';
 import { PostPipeline } from './post.js';
 import { buildCraft, buildDrone, buildHand, buildPowerup, fresnelMaterial, hdr } from './models.js';
+import { buildBoard, createRunner } from './runner.js';
 
 const MAX_BOXES = 220;
 const MAX_GATES = 48;
@@ -362,6 +363,13 @@ export class Renderer3D {
     this.drones = [];
     this.hands = [];
 
+    // Human runners (M3) load lazily; the craft is the fallback until they're ready.
+    this.runnerHolder = new THREE.Group();
+    scene.add(this.runnerHolder);
+    this.runners = {};
+    this.board = null;
+    this.boardSkin = null;
+
     // Player craft + extras
     this.player = new THREE.Group();
     scene.add(this.player);
@@ -605,8 +613,12 @@ export class Renderer3D {
 
     // --- camera: same framing as the Lite renderer (lens-shifted horizon) ---
     const horizonFrac = isTitle ? (isPortrait ? 0.33 : 0.34) : isPortrait ? 0.41 : 0.43;
+    // A human runner gets a closer chase camera (Subway-style); the craft keeps the wide one.
+    const runnerOn = this.runnerHolder.visible;
     const targetCamX = isTitle ? p.x * 0.32 : p.x * 0.44;
-    const targetCamY = isTitle ? (isPortrait ? 2.65 : 1.78) : 3.55 + p.y * 0.34;
+    const targetCamY = runnerOn
+      ? isTitle ? (isPortrait ? 2.0 : 1.55) : 2.75 + p.y * 0.32
+      : isTitle ? (isPortrait ? 2.65 : 1.78) : 3.55 + p.y * 0.34;
     const targetRoll = clamp(-p.vx * 0.0085, -0.095, 0.095) * motion;
     const speedT = clamp((engine.speed - PHYSICS.baseSpeed) / (PHYSICS.maxSpeed - PHYSICS.baseSpeed), 0, 1.2);
     const boostFov = (p.hyperSurgeTimer > 0 ? 0.15 : 0) + (p.boostTimer > 0 ? 0.08 : 0);
@@ -617,7 +629,9 @@ export class Renderer3D {
     this._camRoll += (targetRoll - this._camRoll) * camK;
     this._fov += (targetFov - this._fov) * smooth(dt, 6.3);
 
-    const camZ = isTitle ? -6.4 : -8.4;
+    const targetCamZ = runnerOn ? (isTitle ? -4.9 : -5.9) : isTitle ? -6.4 : -8.4;
+    this._camZ = this._camZ === undefined ? targetCamZ : this._camZ + (targetCamZ - this._camZ) * smooth(dt, 4);
+    const camZ = this._camZ;
     const baseFocal = Math.min(w * (isPortrait ? 1.12 : 0.74), h * 0.94);
     const focal = baseFocal / this._fov;
     const cam = this.camera;
@@ -703,7 +717,7 @@ export class Renderer3D {
     this._syncObstacles(engine, zShift, farZ, time);
     this._syncCollectibles(engine, zShift, farZ, time);
     this._syncHands(engine, zShift, time);
-    this._syncPlayer(engine, time, speedT);
+    this._syncPlayer(engine, time, speedT, dt);
     this._syncTrail(engine, zShift);
     this._syncParticles(engine, focal);
     this._syncWeather(engine, biomeA, biomeB, blendT, time, focal);
@@ -881,11 +895,49 @@ export class Renderer3D {
     for (let k = i; k < this.hands.length; k++) this.hands[k].group.visible = false;
   }
 
-  _syncPlayer(engine, time, speedT) {
+  _syncRunner(engine, dt, speedT, color) {
+    const runnerId = engine.runnerId || 'kai';
+    let runner = this.runners[runnerId];
+    if (!runner) {
+      runner = createRunner(runnerId);
+      this.runners[runnerId] = runner;
+      this.runnerHolder.add(runner.group);
+      runner.ready.catch((err) => console.warn('[photon-drift] runner assets failed to load', err));
+    }
+    for (const [id, r] of Object.entries(this.runners)) r.group.visible = id === runnerId && r.loaded;
+    if (!runner.loaded) return false;
     const p = engine.player;
+    const boarding = (p.boardTimer || 0) > 0 && engine.state === 'playing';
+    if (boarding && this.boardSkin !== engine.craftId) {
+      if (this.board) this.scene.remove(this.board.group);
+      this.board = buildBoard(engine.craftId);
+      this.boardSkin = engine.craftId;
+      this.scene.add(this.board.group);
+    }
+    if (this.board) {
+      this.board.group.visible = boarding;
+      if (boarding) {
+        this.board.group.position.set(p.x, p.y + 0.12, 0);
+        this.board.group.rotation.z = THREE.MathUtils.clamp(-p.vx * 0.03, -0.3, 0.3);
+      }
+    }
+    this.runnerHolder.position.set(p.x, p.y + (boarding ? 0.2 : 0), 0);
+    runner.rim.color.value.copy(color).multiplyScalar(0.9);
+    runner.update(engine, dt, speedT);
+    const blink = p.invulnTimer > 0 && engine.state === 'playing' && Math.floor(engine.time * 18) % 2 === 0;
+    runner.group.visible = !blink;
+    return true;
+  }
+
+  _syncPlayer(engine, time, speedT, dt = 1 / 60) {
+    const p = engine.player;
+    const pal0 = engine.getPalette()[p.phase];
+    const runnerColor = p.hyperSurgeTimer > 0 ? this._tmpColor.setRGB(1, 1, 1) : this._tmpColor.copy(this._color(p.ghostTimer > 0 ? '#c77dff' : pal0.primary));
+    const usingRunner = this._syncRunner(engine, dt, speedT, runnerColor);
+    this.runnerHolder.visible = usingRunner;
     const visible = engine.state !== 'gameover';
     this.player.visible = visible;
-    this.shadow.visible = visible;
+    this.shadow.visible = visible || usingRunner;
     if (!visible) return;
     if (this.craftId !== engine.craftId) {
       if (this.craftId && this.crafts[this.craftId]) this.crafts[this.craftId].group.visible = false;
@@ -903,8 +955,14 @@ export class Renderer3D {
     const color = hyper ? this._tmpColor.setRGB(1, 1, 1) : this._tmpColor.copy(this._color(ghost ? '#c77dff' : pal.primary));
     const ducking = engine.isDucking();
     const orbY = p.y + (ducking ? PHYSICS.duckHeight * 0.5 : PHYSICS.orbRadius);
-    this.player.position.set(p.x, orbY, 0);
-    this.player.scale.set(p.scaleX, p.scaleY, p.scaleX);
+    if (usingRunner) {
+      // the human replaces the craft; shield/aura/magnet wrap the body
+      this.player.position.set(p.x, p.y + (ducking ? 0.45 : 0.8), 0);
+      this.player.scale.setScalar(1);
+    } else {
+      this.player.position.set(p.x, orbY, 0);
+      this.player.scale.set(p.scaleX, p.scaleY, p.scaleX);
+    }
     const state = this._craftState || (this._craftState = { color: new THREE.Color(), core: new THREE.Color() });
     state.color.copy(color);
     state.core.copy(this._color(pal.core));
@@ -916,7 +974,7 @@ export class Renderer3D {
     state.boost = p.boostTimer > 0 ? 1 : 0;
     craft.update(state);
     const blink = p.invulnTimer > 0 && !ghost && Math.floor(time * 18) % 2 === 0;
-    craft.group.visible = !blink;
+    craft.group.visible = !blink && !usingRunner;
 
     this.shield.visible = p.shield;
     this.shieldMat.uniforms.uOpacity.value = 0.8 + 0.15 * Math.sin(time * 6);

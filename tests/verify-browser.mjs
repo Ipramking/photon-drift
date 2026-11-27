@@ -59,6 +59,17 @@ async function verify() {
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-lobby.png') });
 
+    // Runners (M3): pick Dez and wait for the human model to replace the craft.
+    await page.click('#tab-runners');
+    await page.waitForTimeout(160);
+    await page.click('[data-runner-id="dez"]');
+    snap = await page.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(snap.runnerId, 'dez');
+    await page.click('#btn-close-drawer');
+    await page.waitForFunction(() => window.__PHOTON_STATE__().runnerVisible === true, null, { timeout: 30000 });
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-runner-lobby.png') });
+
     // Preview CRYO SNOW biome + Nova Blade live in Hangar!
     await page.click('#btn-open-hangar');
     await page.waitForTimeout(160);

@@ -127,14 +127,15 @@ varying vec3 vEng; varying float vH;
 ${COMMON}
 float terrainH(float kind, vec2 p, float edge) {
   float ridge = 1.0 - abs(noise2(p * 0.045) * 2.0 - 1.0);
-  if (kind < 0.5) return edge * (ridge * ridge * 9.0 + fbm(p * 0.08) * 4.0);                     // neon city hills
-  if (kind < 1.5) return edge * (pow(ridge, 1.6) * 16.0 + fbm(p * 0.1) * 3.0);                  // snow peaks
-  if (kind < 2.5) return edge * (3.5 + 3.0 * sin(p.x * 0.08 + p.y * 0.05) * sin(p.y * 0.04));    // dunes
-  if (kind < 3.5) return edge * (0.8 + 0.9 * sin(p.y * 0.22 + uTime * 2.6 + p.x * 0.3) + 0.5 * sin(p.x * 0.5 - uTime * 1.7)); // waves
-  if (kind < 4.5) return edge * (ridge * 7.0 + fbm(p * 0.12) * 3.0) - 0.4;                       // lava ridges
-  if (kind < 5.5) return edge * (fbm(p * 0.07) * 8.0 + 1.0);                                      // jungle hills
-  if (kind < 6.5) return edge * (pow(abs(fract(p.x * 0.09 + p.y * 0.031) - 0.5) * 2.0, 2.0) * 12.0); // crystals
-  return edge * 0.6 * sin(p.y * 0.05 + uTime * 0.6);                                            // void
+  float h = 0.6 * sin(p.y * 0.05 + uTime * 0.6);                                               // void
+  if (kind < 0.5) h = ridge * ridge * 9.0 + fbm(p * 0.08) * 4.0;                                // neon city hills
+  else if (kind < 1.5) h = pow(ridge, 1.6) * 16.0 + fbm(p * 0.1) * 3.0;                         // snow peaks
+  else if (kind < 2.5) h = 3.5 + 3.0 * sin(p.x * 0.08 + p.y * 0.05) * sin(p.y * 0.04);          // dunes
+  else if (kind < 3.5) h = 0.8 + 0.9 * sin(p.y * 0.22 + uTime * 2.6 + p.x * 0.3) + 0.5 * sin(p.x * 0.5 - uTime * 1.7); // waves
+  else if (kind < 4.5) h = ridge * 7.0 + fbm(p * 0.12) * 3.0 - 0.4;                             // lava ridges
+  else if (kind < 5.5) h = fbm(p * 0.07) * 8.0 + 1.0;                                           // jungle hills
+  else if (kind < 6.5) h = pow(abs(fract(p.x * 0.09 + p.y * 0.031) - 0.5) * 2.0, 2.0) * 12.0;   // crystals
+  return edge * h;
 }
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);

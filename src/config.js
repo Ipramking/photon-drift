@@ -193,6 +193,19 @@ export const CRAFTS = {
   },
 };
 
+// Human runners (GAME-DESIGN §6, milestone M3). Each carries one of the 1.x craft perks;
+// the crafts themselves become Drift Board skins.
+export const RUNNERS = {
+  kai: { id: 'kai', name: 'KAI VEGA', role: 'Courier, the hero', perk: 'Balanced in every way', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#1c1410', cost: 0 },
+  dez: { id: 'dez', name: 'DEZ OKAFOR', role: 'Street racer and mechanic from the south docks', perk: '+15% flux charge', perkCraft: 'blade', body: 'female', skin: 'dark', hair: 'hair_buns', hairTint: '#140d0a', cost: 0 },
+  rio: { id: 'rio', name: 'RIO TANAKA', role: 'Parkour artist', perk: 'Snappier lane changes, +20% close calls', perkCraft: 'wheel', body: 'male', skin: 'light', hair: 'hair_simpleparted', hairTint: '#0f0c0b', cost: 220 },
+  mira: { id: 'mira', name: 'MIRA SOL', role: 'Hacker who bends light', perk: 'Pulls nearby shards in', perkCraft: 'prism', body: 'female', skin: 'light', hair: 'hair_long', hairTint: '#3a1d12', cost: 120 },
+  echo: { id: 'echo', name: 'ECHO', role: 'The you that stopped running', perk: 'Balanced · unlocked by the story at 35:00', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#3b2a5a', cost: 0, storyUnlock: 'ch11_echo', glitch: true },
+};
+
+// Board ride (GAME-DESIGN §13): double-tap to ride the Drift Board; it absorbs one hit.
+export const BOARD_RIDE = { seconds: 10, startCharges: 3, maxCharges: 9, price: 60 };
+
 export const TRAILS = {
   ribbon: { id: 'ribbon', name: 'PLASMA RIBBON', cost: 0 },
   twin: { id: 'twin', name: 'TWIN AFTERBURN', cost: 0 },

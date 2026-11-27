@@ -2,6 +2,8 @@ export function attachInputController({ canvas, onAction }) {
   // Track active touches independently by identifier for ultra-responsive mobile multi-touch
   const activeTouches = new Map();
   const SWIPE_THRESHOLD = 18;
+  const DOUBLE_TAP_MS = 300;
+  let lastTapAt = 0;
   const CHAIN_RESET_GAP = 14;
 
   function onKeyDown(e) {
@@ -32,6 +34,9 @@ export function attachInputController({ canvas, onAction }) {
     } else if (code === 'KeyM') {
       e.preventDefault();
       onAction('mute');
+    } else if (code === 'KeyB') {
+      e.preventDefault();
+      onAction('board');
     }
   }
 
@@ -101,6 +106,13 @@ export function attachInputController({ canvas, onAction }) {
       }
       if (!state.moved && !state.swiped && now - state.startTime < 260) {
         onAction('phase');
+        // Double-tap rides the Drift Board (the second tap's phase switch cancels the first).
+        if (now - lastTapAt < DOUBLE_TAP_MS) {
+          onAction('board');
+          lastTapAt = 0;
+        } else {
+          lastTapAt = now;
+        }
       }
     }
   }

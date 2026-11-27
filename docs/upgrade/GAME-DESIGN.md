@@ -118,9 +118,21 @@ All motion speeds scale with tempo (§2), and the solver test checks that every 
 
 **Fairness:** every hand move shows its shadow or bracket at least 1 s ahead (scaled by tempo). A hand never drops an obstacle into your lane less than about 0.8 s before you reach it.
 
-## 6. Human characters (owner chose **A · Mixamo**, 2026-11-26)
+## 6. Human characters (built in M3, 2026-11-27)
 
-Download list: [MIXAMO-DOWNLOADS.md](MIXAMO-DOWNLOADS.md).
+**Source changed from Mixamo to Quaternius (CC0).** The owner chose Mixamo, then asked Claude to do the downloads itself. Mixamo needs the owner's Adobe sign-in, so Claude used the free CC0 Quaternius packs instead: Universal Base Characters (male and female bodies, hairstyles, light and dark skin) and Universal Animation Library 1 and 2. They are rigged to the same skeleton, and there are no licence limits. `scripts/build-runners.mjs` turns them into `public/runners/` (about 4 MB). Mixamo is still possible later if the owner downloads it (MIXAMO-DOWNLOADS.md).
+
+**How it plays:** runners run on foot. Jog blends into sprint with speed, and there are jump, slide, knockback and death animations. The crafts became **Drift Board** skins, used for the double-tap board ride (§13).
+
+| Runner | Body · skin · hair | Perk (from the 1.x craft) |
+|---|---|---|
+| KAI VEGA | male · dark · buzzed | balanced (Photon Core) |
+| DEZ OKAFOR | female · dark · buns | +15% flux (Nova Blade) |
+| RIO TANAKA | male · light · parted | snappier lanes, +20% close calls (Volt Wheel) |
+| MIRA SOL | female · light · long | shard pull (Prism Matrix) |
+| ECHO | male · translucent glitch | balanced; unlocked by story chapter 11 (35:00) |
+
+The original option table is kept below for reference.
 
 You said "built in code" for models, and you also want **high-quality human characters**. Everything else can be built in code at high quality: the world, obstacles, hands, boards and effects. **A convincing human can't**, though. A face, a body, clothing and natural running motion built from code shapes looks like a mannequin. Honest options:
 

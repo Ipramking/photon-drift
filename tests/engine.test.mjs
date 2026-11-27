@@ -432,3 +432,31 @@ test('tutorial: seven scripted steps, no damage, fixed 150 km/h, then completes'
   assert.equal(e.player.health, e.player.maxHealth);
   assert.equal(e.getSnapshot().speedKmh, 150);
 });
+
+// ------------------------------------------------------------- M3: runners + board ride
+
+test('runners carry the old craft perks (Dez = +15% flux, Rio = snappier lanes)', () => {
+  const e = new GameEngine(8);
+  e.startRun({ seed: 8, mode: 'zen', runner: 'dez', craft: 'core' });
+  assert.equal(e.getCraftSpec().fluxMult, 1.15);
+  e.startRun({ seed: 8, mode: 'zen', runner: 'rio', craft: 'core' });
+  assert.equal(e.getCraftSpec().laneSpringMult, 1.28);
+  e.startRun({ seed: 8, mode: 'zen', runner: 'mira', craft: 'wheel' });
+  assert.ok(e.getCraftSpec().passivePullRadius > 0, 'the board skin no longer decides perks');
+});
+
+test('board ride: uses a charge, absorbs one hit, then ends; no charges means no ride', () => {
+  const e = new GameEngine(12);
+  e.startRun({ seed: 12, mode: 'endless', boardCharges: 1 });
+  isolate(e);
+  e.player.shield = false;
+  assert.equal(e.useBoard(), true);
+  assert.equal(e.boardCharges, 0);
+  assert.equal(e.useBoard(), false, 'already riding / no charges left');
+  e.obstacles = [pillar(5)];
+  stepFrames(e, 0.4);
+  assert.equal(e.player.health, e.player.maxHealth, 'the board took the hit');
+  assert.equal(e.player.boardTimer, 0);
+  assert.equal(e.useBoard(), false);
+  assert.equal(e.stats.boardRides, 1);
+});

@@ -20,10 +20,17 @@ async function bench() {
       hasTouch: true,
       isMobile: true,
     });
+    // Skip the first-launch flow and start in Zen with a runner.
+    await ctx.addInitScript(() => {
+      try {
+        localStorage.setItem('photon_drift_save_v3', JSON.stringify({ totalRuns: 1, selectedMode: 'zen', selectedRunner: 'kai', flags: { warningSeen: true, introSeen: true, tutorialDone: true } }));
+      } catch {}
+    });
     const page = await ctx.newPage();
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
-    await page.tap('[data-mode="zen"]');
+    await page.waitForFunction(() => window.__PHOTON_STATE__().runnerVisible === true, null, { timeout: 30000 }).catch(() => {});
     await page.tap('#btn-start');
+    await page.waitForTimeout(1500);
 
     const metrics = await page.evaluate(async () => {
       const frameTimes = [];

@@ -1,11 +1,13 @@
 import {
   BIOMES,
+  BOARD_RIDE,
   CRAFTS,
   GAME_MODES,
   LANES,
   PHASE,
   PHYSICS,
   POWERUP_SPECS,
+  RUNNERS,
   SCORING,
   WORLD_THEMES,
   getActForDistance,
@@ -64,7 +66,9 @@ export class GameEngine {
     this._savedY = 0;
 
     this.mode = 'endless';
-    this.craftId = 'core';
+    this.craftId = 'core'; // board skin since M3
+    this.runnerId = 'kai';
+    this.boardCharges = BOARD_RIDE.startCharges;
     this.trailId = 'ribbon';
     this.paletteId = 'cyber';
     this.themeId = 'auto';
@@ -79,8 +83,9 @@ export class GameEngine {
     this._initRunState();
   }
 
-  setPreviewLoadout({ craft, trail, palette, theme, mode, upgrades } = {}) {
+  setPreviewLoadout({ craft, runner, trail, palette, theme, mode, upgrades } = {}) {
     if (craft && CRAFTS[craft]) this.craftId = craft;
+    if (runner && RUNNERS[runner]) this.runnerId = runner;
     if (trail) this.trailId = trail;
     if (palette) this.paletteId = palette;
     if (theme && WORLD_THEMES[theme]) {
@@ -95,8 +100,23 @@ export class GameEngine {
     this.maxParticles = Math.max(40, limit || 220);
   }
 
+  /** Perks come from the runner (each carries one of the 1.x craft perks). */
   getCraftSpec() {
-    return CRAFTS[this.craftId] || CRAFTS.core;
+    const runner = RUNNERS[this.runnerId];
+    return CRAFTS[runner?.perkCraft] || CRAFTS[this.craftId] || CRAFTS.core;
+  }
+
+  /** Starts a 10 s Drift Board ride that absorbs one hit (double-tap / B). */
+  useBoard() {
+    const p = this.player;
+    if (this.state !== 'playing' || this.resumeCountdown > 0 || p.boardTimer > 0 || this.boardCharges <= 0) return false;
+    this.boardCharges--;
+    this.stats.boardRides += 1;
+    p.boardTimer = BOARD_RIDE.seconds;
+    this._spawnRing(p.x, 0.1, 0, '#00f5ff');
+    this._spawnPopup('DRIFT BOARD!', p.x, p.y + 1.9, '#9ff7ff');
+    this._emit('boardStart', { charges: this.boardCharges });
+    return true;
   }
 
   getModeSpec() {
@@ -175,6 +195,7 @@ export class GameEngine {
       ghostTimer: 0,
       boostTimer: 0,
       hyperSurgeTimer: 0,
+      boardTimer: 0,
       spinAngle: 0,
     };
 
@@ -188,6 +209,7 @@ export class GameEngine {
       zenHits: 0,
       hullHits: 0,
       repairs: 0,
+      boardRides: 0,
       handEventsSeen: 0,
       bestCleanSeconds: 0,
       biomesVisited: 1,
@@ -259,6 +281,8 @@ export class GameEngine {
     } else if (seedOrOpts && typeof seedOrOpts === 'object') {
       if (seedOrOpts.mode && GAME_MODES[seedOrOpts.mode]) this.mode = seedOrOpts.mode;
       if (seedOrOpts.craft && CRAFTS[seedOrOpts.craft]) this.craftId = seedOrOpts.craft;
+      if (seedOrOpts.runner && RUNNERS[seedOrOpts.runner]) this.runnerId = seedOrOpts.runner;
+      if (Number.isFinite(seedOrOpts.boardCharges)) this.boardCharges = Math.max(0, Math.floor(seedOrOpts.boardCharges));
       if (seedOrOpts.trail) this.trailId = seedOrOpts.trail;
       if (seedOrOpts.palette) this.paletteId = seedOrOpts.palette;
       if (seedOrOpts.theme && WORLD_THEMES[seedOrOpts.theme]) this.themeId = seedOrOpts.theme;
@@ -593,6 +617,10 @@ export class GameEngine {
     if (p.doubleScoreTimer > 0) p.doubleScoreTimer = Math.max(0, p.doubleScoreTimer - dt);
     if (p.ghostTimer > 0) p.ghostTimer = Math.max(0, p.ghostTimer - dt);
     if (p.boostTimer > 0) p.boostTimer = Math.max(0, p.boostTimer - dt);
+    if (p.boardTimer > 0) {
+      p.boardTimer = Math.max(0, p.boardTimer - dt);
+      if (p.boardTimer === 0) this._emit('boardEnd');
+    }
     if (p.hyperSurgeTimer > 0) {
       p.hyperSurgeTimer = Math.max(0, p.hyperSurgeTimer - dt);
       if (p.hyperSurgeTimer === 0) {
@@ -1117,7 +1145,24 @@ export class GameEngine {
     if (p.invulnTimer > 0) return;
     this.cleanSeconds = 0;
 
-    // 5. Aegis Shield absorbs the hit (and bounces you out of a chasm).
+    // 5. A Drift Board ride takes the hit instead of you, and ends.
+    if (p.boardTimer > 0) {
+      p.boardTimer = 0;
+      p.invulnTimer = Math.max(p.invulnTimer, 1.2);
+      this.cleanSeconds = 0;
+      this.shakeIntensity = 0.55;
+      this.flashColor = '#9ff7ff';
+      this.flashAlpha = 0.35;
+      if (isChasm) this._bouncePlayer();
+      else obs.shattered = true;
+      this._spawnRing(p.x, p.y + 0.4, 0, '#9ff7ff');
+      this._spawnBurst(p.x, p.y + 0.4, 0, '#9ff7ff', 20, 10);
+      this._spawnPopup('BOARD SMASHED!', p.x, p.y + 1.8, '#9ff7ff');
+      this._emit('boardBreak');
+      return;
+    }
+
+    // 6. Aegis Shield absorbs the hit (and bounces you out of a chasm).
     if (p.shield) {
       const aegisLv = Number(this.upgrades?.aegis || 0);
       p.shield = false;
@@ -1410,6 +1455,9 @@ export class GameEngine {
     s.phantomHandCount = this.phantomHands.length;
     s.stats = this.stats;
     s.tutorialPrompt = this.tutorialPrompt;
+    s.runnerId = this.runnerId;
+    s.boardCharges = this.boardCharges;
+    s.boardRatio = p.boardTimer / BOARD_RIDE.seconds;
     s.tutorialComplete = this.tutorialComplete;
     return s;
   }

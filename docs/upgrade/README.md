@@ -1,6 +1,6 @@
 # Photon Drift: Max-Quality Upgrade Plan
 
-Status: **M1, M2 and M4 done (APK v2.0.0-m4).** Next: M3 "Runners" using the CC0 Quaternius characters (downloaded 2026-11-27; owner asked Claude to do the downloads, and Mixamo needs the owner's Adobe sign-in). Commits stay local (baseline `a0af378`); nothing is pushed.
+Status: **M1, M2, M3 and M4 done (APK v2.0.0-m3, 2026-11-27).** Next: M5 "Living Drift". Commits stay local; nothing is pushed.
 
 Owner decisions:
 - WebGL **yes** · HP design **delegated** (GAME-DESIGN §1) · models **built in code**, except humans: **Mixamo** · Play Store **not yet** · Daily leaderboard **yes, on Cloudflare** · story and names **approved**.

@@ -298,7 +298,7 @@ test('story chapters unlock in order at their run depth', () => {
 
 function solidLanes(o) {
   if (o.kind === 'spanEdge') return [];
-  if (o.kind === 'gap' || o.kind === 'popup') return [o.lane];
+  if (o.kind === 'gap' || o.kind === 'popup' || o.kind === 'finger') return [o.lane];
   if (o.kind === 'car') return [o.targetLane ?? o.lane];
   if (o.kind !== 'pillar' && o.kind !== 'drone') return [];
   const half = o.width * 0.44 + 0.44;
@@ -328,8 +328,8 @@ test('path guarantee: from any lane you could be in, a free lane is always reach
         const speed = nominalSpeedAtDistance(abs);
         const wave = generateWave({ rng, baseZ: abs, absZ: abs, speed, waveIndex: w, entryLanes: entry, prevTail: tail, prevPatternId: prevId });
         for (const o of wave.obstacles) {
-          if (o.kind === 'boostPad') continue;
-          if (o.kind === 'train' || o.kind === 'ramp') {
+          if (o.kind === 'boostPad' || o.kind === 'flick') continue; // never collide
+          if (o.kind === 'train' || o.kind === 'ramp' || o.kind === 'pinch') {
             const near = o.span ? o.span[0] : o.z - o.depth / 2;
             const far = o.span ? o.span[1] : o.z + o.depth / 2;
             spans.push({ near, far, lane: o.lane });
@@ -618,4 +618,68 @@ test('hover-cars blink first, then finish their lane change well before reaching
   assert.ok(signalled, 'indicator event fired');
   assert.ok(Math.abs(xWhenAt100 - laneToX(1)) < 0.01, 'still in its lane while blinking');
   assert.ok(Math.abs(car.x) < 0.01, 'in the new lane by the finish distance');
+});
+
+// ---------------------------------------------------------------- the Architect's Hands (M5)
+
+test('hands: the slam shows its shadow ~1.9 s ahead, lands ≥ 0.8 s out, and the crater costs one cell, never the run', () => {
+  const e = livingRun(41);
+  const crater = { ...thing('popup', 0), kind: 'crater', width: 2.25, depth: 5, height: 0.2, bottomY: -0.2, z: e.speed * 2.6 };
+  e.obstacles = [crater];
+  let slamAtZ = null;
+  for (let i = 0; i < 600 && crater.z > -3; i++) {
+    e.step(1 / 120);
+    if (slamAtZ === null && crater.slammed) slamAtZ = crater.z;
+  }
+  assert.ok(slamAtZ !== null && slamAtZ / e.speed >= 0.8, `slam lands ${(slamAtZ / e.speed).toFixed(2)} s before you`);
+  assert.equal(e.state, 'playing');
+  assert.equal(e.player.health, e.player.maxHealth - 1);
+});
+
+test('hands: a low sweep is cleared by jumping, a high one by sliding', () => {
+  for (const high of [false, true]) {
+    const e = livingRun(high ? 43 : 42);
+    const sweep = { ...thing('popup', 0), kind: 'sweep', high, width: 7.8, depth: 1.4, bottomY: high ? 0.95 : 0, height: high ? 1.7 : 1.0, z: 14, side: 1 };
+    e.obstacles = [sweep];
+    const reach = 14 / e.speed;
+    const lead = high ? 0.15 : 0.18;
+    for (let i = 0; i < Math.round((reach - lead) * 120); i++) e.step(1 / 120);
+    if (high) e.duck(true);
+    else e.jump();
+    stepFrames(e, 0.5);
+    assert.equal(e.player.health, e.player.maxHealth, high ? 'slid under' : 'jumped over');
+  }
+});
+
+test('hands: a flick throws the shard line away and never hurts', () => {
+  const e = livingRun(44);
+  e.obstacles = [{ ...thing('popup', 0), kind: 'flick', width: 2, depth: 1, height: 0, z: 60, lane: 0, side: 1 }];
+  e.collectibles = [0, 3, 6, 9].map((dz, i) => ({ id: 500 + i, kind: 'shard', lane: 0, x: 0, y: 0.72, z: 54 + dz, collected: false }));
+  const before = e.stats.shards;
+  stepFrames(e, 2);
+  assert.equal(e.player.health, e.player.maxHealth);
+  assert.equal(e.stats.shards, before, 'flicked shards cannot be collected');
+});
+
+test('hands: Architect Encounters start at 30:30, last 20 s, and surviving one fully repairs the hull', async () => {
+  const { getEncounterWindow, minutesToMeters: m2m } = await import('../src/config.js');
+  assert.equal(getEncounterWindow(m2m(30.4)).active, false);
+  assert.equal(getEncounterWindow(m2m(30.6)).active, true);
+  assert.equal(getEncounterWindow(m2m(31.0)).active, false);
+  assert.equal(getEncounterWindow(m2m(32.1)).active, true, 'the next one 90 s later');
+  const e = livingRun(45);
+  e.debugJumpTo(m2m(30.52));
+  isolate(e);
+  e.player.health = 1;
+  let started = false;
+  let survived = false;
+  for (let i = 0; i < 120 * 30 && !survived; i++) {
+    e.step(1 / 120);
+    for (const ev of e.consumeEvents()) {
+      if (ev.type === 'encounterStart') started = true;
+      if (ev.type === 'encounterSurvived') survived = true;
+    }
+  }
+  assert.ok(started && survived, 'encounter started and was survived');
+  assert.equal(e.player.health, e.player.maxHealth, 'full repair');
 });

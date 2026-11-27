@@ -258,13 +258,26 @@ export function buildHand() {
     update(hand, time) {
       boneIdx = 0;
       tips.length = 0;
+      // Posed hands (slam, sweep, finger wall, pinch, flick) are built at the origin and placed
+      // with the group transform; the grab-and-place hand is built in world space as before.
+      const posed = Boolean(hand.pose);
       const progress = hand.progress || 0;
-      const descend = THREE.MathUtils.smoothstep(progress, 0, 0.24);
-      const grip = THREE.MathUtils.smoothstep(progress, 0.12, 0.3) * (1 - THREE.MathUtils.smoothstep(progress, 0.85, 1.0));
-      const sway = Math.sin(time * 2.2 + hand.id) * 0.12;
-      const px = hand.x + sway;
-      const py = (hand.gripY || 2) + 1.25 + (1 - descend) * 5.5;
-      const pz = -(hand.anchorZ - 0.4); // three z
+      const descend = posed ? 1 : THREE.MathUtils.smoothstep(progress, 0, 0.24);
+      const grip = posed ? hand.curl || 0 : THREE.MathUtils.smoothstep(progress, 0.12, 0.3) * (1 - THREE.MathUtils.smoothstep(progress, 0.85, 1.0));
+      const sway = posed ? 0 : Math.sin(time * 2.2 + hand.id) * 0.12;
+      const px = posed ? 0 : hand.x + sway;
+      const py = posed ? 0 : (hand.gripY || 2) + 1.25 + (1 - descend) * 5.5;
+      const pz = posed ? 0 : -(hand.anchorZ - 0.4); // three z
+      if (posed) {
+        group.position.set(hand.px, hand.py, hand.pz);
+        group.rotation.set(hand.rx || 0, hand.ry || 0, hand.rz || 0);
+        group.scale.setScalar(hand.scale || 1);
+      } else {
+        group.position.set(0, 0, 0);
+        group.rotation.set(0, 0, 0);
+        group.scale.setScalar(1);
+      }
+      lines.visible = !posed || (!hand.rx && !hand.rz);
       const palm = new THREE.Vector3(px, py, pz);
       // palm: a flattened capsule lying along z
       tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);

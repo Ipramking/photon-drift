@@ -10,6 +10,7 @@ import {
   RUNNERS,
   SCORING,
   WORLD_THEMES,
+  getEncounterWindow,
   getActForDistance,
   getBiomeStateForDistance,
   getDailySeed,
@@ -234,6 +235,10 @@ export class GameEngine {
 
     // Track generation state: depends only on absolute distance + world RNG.
     this.nextWaveAbs = 70;
+    this.encounter = null;
+    this.encounterActive = false;
+    this.encounterProgress = 0;
+    this.bannerOverride = null;
     this.waveIndex = 0;
     this.entryLanes = [0];
     this.prevTail = Infinity;
@@ -479,7 +484,7 @@ export class GameEngine {
    */
   advance(frameDt) {
     const FIXED = PHYSICS.fixedDt;
-    if (this.state === 'paused') {
+    if (this.debugFreeze || this.state === 'paused') {
       this.accumulator = 0;
       this.renderAlpha = 1;
       this.renderZShift = 0;
@@ -612,8 +617,11 @@ export class GameEngine {
     if (act.id !== this.act.id) {
       this.act = act;
       this.actBannerTimer = 3.4;
+      this.bannerOverride = null;
       this._emit('actChange', { act });
     }
+
+    this._updateEncounter();
 
     const nextChapter = getNextTriggeredChapter(this.distance, this.triggeredStoryIds);
     if (nextChapter) {
@@ -885,6 +893,13 @@ export class GameEngine {
       const item = this.collectibles[i];
       const prevZ = item.z;
       item.z -= dz;
+      if (item.flicked) {
+        item.x += item.fvx * dt;
+        item.y += item.fvy * dt;
+        item.fvy -= 22 * dt;
+        if (item.y < -2 || Math.abs(item.x) > 14 || item.z < PHYSICS.despawnZ) this.collectibles.splice(i, 1);
+        continue;
+      }
 
       if (item.kind === 'shard' && !item.collected && pullRadius > 0) {
         const dx = p.x - item.x;
@@ -1001,6 +1016,35 @@ export class GameEngine {
         obs.rise = t;
         obs.yOffset = -(obs.height + 0.3) * (1 - smoothstep(t));
         if (prevRise === 0 && t > 0) this._emit('popupRise');
+      }
+      if (obs.kind === 'crater' && !obs.slammed) {
+        // the palm's shadow grows from ~1.9 s out; it slams ~0.95 s out, leaving the crater
+        // (GAME-DESIGN §5: never later than ~0.8 s before you reach it)
+        const trig = this.speed * 1.9;
+        const slamZ = this.speed * 0.95;
+        obs.slamProgress = clamp((trig - obs.z) / Math.max(1, trig - slamZ), 0, 1);
+        if (obs.slamProgress >= 1) {
+          obs.slammed = true;
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.22);
+          this._spawnBurst(obs.x, 0.3, obs.z, '#c77dff', 16, 9);
+          this._emit('handSlam');
+        }
+      }
+      if (obs.kind === 'sweep') obs.sweepT = obs.z / Math.max(1, this.speed * 0.25);
+      if (obs.kind === 'flick' && !obs.triggered && obs.z < this.speed * 0.9) {
+        obs.triggered = true;
+        obs.flickTime = this.time;
+        let n = 0;
+        for (const item of this.collectibles) {
+          if (item.kind !== 'shard' || item.collected || item.lane !== obs.lane) continue;
+          if (item.z < obs.z - 10 || item.z > obs.z + 24) continue;
+          item.flicked = true;
+          item.fvx = (obs.side || 1) * (12 + n * 1.5);
+          item.fvy = 7 + n;
+          n++;
+        }
+        this._spawnPopup('HA!', laneToX(obs.lane), 2.4, '#c77dff');
+        this._emit('handFlick');
       }
       if (obs.oncoming && !obs.horn && obs.z < this.viewZ * 0.92) {
         obs.horn = true;
@@ -1123,9 +1167,40 @@ export class GameEngine {
     return ground;
   }
 
+  /** Architect Encounters: 20 s of hands only; survive it for shards and a full hull repair. */
+  _updateEncounter() {
+    const w = getEncounterWindow(this.distance, this._encWin || (this._encWin = {}));
+    if (w.active && (!this.encounter || this.encounter.k !== w.k)) {
+      this.encounter = { k: w.k, end: w.end, done: false };
+      this.actBannerTimer = 3.4;
+      this.bannerOverride = { name: 'ARCHITECT ENCOUNTER', subtitle: 'SURVIVE 20 SECONDS — FULL REPAIR IF YOU DO' };
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.3);
+      this._emit('encounterStart', { index: w.k });
+    }
+    this.encounterActive = Boolean(this.encounter && !this.encounter.done);
+    this.encounterProgress = this.encounterActive ? w.progress : 0;
+    if (this.encounter && !this.encounter.done && this.distance >= this.encounter.end) {
+      this.encounter.done = true;
+      this.encounterActive = false;
+      const p = this.player;
+      const bonus = 25;
+      this.stats.shards += bonus;
+      this.stats.encountersSurvived = (this.stats.encountersSurvived || 0) + 1;
+      this.score += Math.round(2500 * this._scoreMultiplier());
+      if (this.getModeSpec().allowRepair !== false) p.health = p.maxHealth;
+      this.actBannerTimer = 3.0;
+      this.bannerOverride = { name: 'ENCOUNTER SURVIVED', subtitle: `+${bonus} SHARDS · HULL FULLY REPAIRED` };
+      this.flashColor = '#c77dff';
+      this.flashAlpha = 0.3;
+      this._spawnRing(p.x, p.y + 0.8, 0, '#c77dff');
+      this._spawnBurst(p.x, p.y + 0.8, 0, '#c77dff', 30, 12);
+      this._emit('encounterSurvived', { index: this.encounter.k });
+    }
+  }
+
   /** Most things shatter when you hit them; a train survives and you glance off into a free lane. */
   _breakOrGlance(obs) {
-    if (obs.kind === 'train') {
+    if (obs.kind === 'train' || obs.kind === 'pinch') {
       obs.hitOnce = true;
       this._knockAside(obs);
     } else {
@@ -1141,7 +1216,7 @@ export class GameEngine {
       const lane = p.lane + d;
       if (!LANES.includes(lane)) continue;
       const blocked = this.obstacles.some(
-        (o) => !o.shattered && o !== obs && o.lane === lane && (o.kind === 'train' || o.kind === 'pillar' || o.kind === 'car') && Math.abs(o.z) < o.depth * 0.5 + 2
+        (o) => !o.shattered && o !== obs && o.lane === lane && (o.kind === 'train' || o.kind === 'pillar' || o.kind === 'car' || o.kind === 'finger' || o.kind === 'pinch') && Math.abs(o.z) < o.depth * 0.5 + 2
       );
       if (!blocked) {
         p.lane = lane;
@@ -1196,7 +1271,12 @@ export class GameEngine {
 
     const lift = obs.yOffset || 0;
     if (obs.kind === 'gap') return bounds.minY < 0.28;
-    if (obs.kind === 'ramp' || obs.hitOnce) return false;
+    if (obs.kind === 'ramp' || obs.kind === 'flick' || obs.hitOnce) return false;
+    if (obs.kind === 'crater') return Boolean(obs.slammed) && bounds.minY < 0.28;
+    if (obs.kind === 'sweep') {
+      if (obs.high) return bounds.maxY > obs.bottomY + 0.08 && bounds.minY < obs.bottomY + obs.height;
+      return bounds.minY < obs.height - 0.14;
+    }
     if (obs.kind === 'train') {
       // Standing on (or jumping over) the roof is safe; the front and sides are not.
       if (!obs.oncoming && bounds.minY >= obs.height - 0.35) return false;
@@ -1573,8 +1653,11 @@ export class GameEngine {
     s.sectorSubtitle = this.sector.subtitle;
     s.sectorBannerTimer = this.sectorBannerTimer;
     s.actId = this.act.id;
-    s.actName = this.act.name;
-    s.actSubtitle = this.act.subtitle;
+    s.actName = this.actBannerTimer > 0 && this.bannerOverride ? this.bannerOverride.name : this.act.name;
+    s.actSubtitle = this.actBannerTimer > 0 && this.bannerOverride ? this.bannerOverride.subtitle : this.act.subtitle;
+    s.bannerOverride = this.actBannerTimer > 0 && this.bannerOverride ? this.bannerOverride.name : null;
+    s.encounterActive = Boolean(this.encounterActive);
+    s.encounterProgress = this.encounterProgress || 0;
     s.actBannerTimer = this.actBannerTimer;
     s.escalationStage = this.act.name;
     s.activeTransmission = this.activeTransmission;

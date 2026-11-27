@@ -251,7 +251,9 @@ export class SynthAudio {
     boost = false,
     chrono = false,
     comboMult = 1,
+    boss = false,
   }) {
+    this._boss = Boolean(boss);
     this._speedKmh = speedKmh;
     this._hyper = Boolean(hyper);
     this._boost = Boolean(boost);
@@ -338,7 +340,7 @@ export class SynthAudio {
     const bar = Math.floor(step / 16);
     const barStep = step % 16;
     const chord = track.chords[bar % 4];
-    const isDrop = bar >= 4 || this._hyper || this._boost;
+    const isDrop = bar >= 4 || this._hyper || this._boost || this._boss;
     const isBuildBar = bar === 3;
     const rushRatio = Math.max(0, Math.min(1, (this._speedKmh - 130) / 220));
 
@@ -353,8 +355,13 @@ export class SynthAudio {
       return;
     }
 
+    // Architect Encounter: a driving low ostinato under the drop (boss variation)
+    if (this._boss && barStep % 2 === 0) {
+      this._playVoice('sawtooth', midiToHz(chord.notes[0] - 24 + (barStep % 8 === 6 ? 3 : 0)), t, dur * 0.9, 0.075, this.leadBus);
+    }
+
     // 1. Drums
-    const isKick = barStep % 4 === 0 || (isBuildBar && barStep >= 12 && barStep % 2 === 0);
+    const isKick = barStep % 4 === 0 || (isBuildBar && barStep >= 12 && barStep % 2 === 0) || (this._boss && barStep % 4 === 2);
     if (isKick) {
       this._playKick(t, isDrop ? 0.56 : 0.46);
     }
@@ -649,6 +656,24 @@ export class SynthAudio {
           break;
         case 'popupRise':
           this._tone({ type: 'sine', freqStart: 70, freqEnd: 140, duration: 0.3, volume: 0.2 });
+          count++;
+          break;
+        case 'handSlam':
+          this._tone({ type: 'sine', freqStart: 90, freqEnd: 30, duration: 0.35, volume: 0.34 });
+          this._playNoise(now, 0.2, 0.25, this.sfxGain);
+          count++;
+          break;
+        case 'handFlick':
+          this._tone({ type: 'triangle', freqStart: 900, freqEnd: 1800, duration: 0.08, volume: 0.14 });
+          count++;
+          break;
+        case 'encounterStart':
+          this._tone({ type: 'sawtooth', freqStart: 55, freqEnd: 220, duration: 1.2, volume: 0.22 });
+          count++;
+          break;
+        case 'encounterSurvived':
+          this._tone({ type: 'triangle', freqStart: 523, freqEnd: 1046, duration: 0.5, volume: 0.24 });
+          this._tone({ type: 'triangle', freqStart: 659, freqEnd: 1318, duration: 0.5, volume: 0.18, delay: 0.08 });
           count++;
           break;
         case 'stomp':

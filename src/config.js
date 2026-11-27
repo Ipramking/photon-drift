@@ -29,8 +29,13 @@ export const RUN_TIMELINE = {
   glitch: 16, // glitch traps (milestone M5)
   swing: 16.5, // neon swing arms
   popups: 17, // pop-up pillars
-  hands: 20, // the Architect's Hands
+  hands: 20, // the Architect's Hands (grab and place, slam)
+  handFlick: 21, // troll: flicks a shard line away
+  handSweep: 22, // a hand sweeps across all lanes
+  fingerWall: 24, // both hands form a wall with one gap
+  handPinch: 26, // squeezes the road to two lanes
   deep: 30, // deepest effects (milestone M5)
+  encounters: 30.5, // Architect Encounters: 20 s set pieces, one every 90 s
   chaos: 35, // everything mixed at random
 };
 
@@ -999,6 +1004,16 @@ export const OBSTACLE_SPECS = {
   },
 };
 
+// The Architect's Hands (M5): obstacles the hands make. A crater is jumped (it costs a cell,
+// never the run); a sweep is jumped or slid; fingers are solid; a pinch closes an outer lane.
+Object.assign(OBSTACLE_SPECS, {
+  crater: { width: 2.25, depth: 5.0, height: 0.2, bottomY: -0.2, color: '#c77dff', accent: '#e0b3ff' },
+  sweep: { width: 7.8, depth: 1.4, height: 1.0, bottomY: 0, color: '#c77dff', accent: '#e0b3ff' },
+  finger: { width: 1.8, depth: 1.6, height: 4.2, bottomY: 0, color: '#c77dff', accent: '#e0b3ff' },
+  pinch: { width: 2.3, depth: 150, height: 3.4, bottomY: 0, color: '#c77dff', accent: '#e0b3ff' },
+  flick: { width: 2.0, depth: 1.0, height: 0, bottomY: 0, color: '#c77dff', accent: '#e0b3ff' },
+});
+
 // Kinds that form a walkable second level (roofs), and kinds that never collide.
 export const ROOF_KINDS = new Set(['train']);
 export const WALKABLE_KINDS = new Set(['ramp']);
@@ -1181,6 +1196,31 @@ export function getBiomeStateForDistance(distanceMeters, fixedBiomeIndex = null,
   out.next = BIOMES[nextIndex];
   out.blend = blend < 0 ? 0 : blend > 1 ? 1 : blend;
   out.index = index;
+  return out;
+}
+
+/**
+ * Architect Encounters (GAME-DESIGN §5): from 30:30 of run time, one every 90 s, lasting 20 s.
+ * Laid out by distance, so Daily runs get the same encounters.
+ */
+const ENCOUNTER_EVERY_SECONDS = 90;
+const ENCOUNTER_SECONDS = 20;
+export function getEncounterWindow(distanceMeters, out = {}) {
+  const t0 = RUN_TIMELINE.encounters * 60;
+  const t = nominalSecondsAtDistance(Math.max(0, distanceMeters)) - t0;
+  if (t < 0) {
+    out.active = false;
+    out.k = -1;
+    out.progress = 0;
+    out.end = 0;
+    return out;
+  }
+  const k = Math.floor(t / ENCOUNTER_EVERY_SECONDS);
+  const into = t - k * ENCOUNTER_EVERY_SECONDS;
+  out.k = k;
+  out.active = into < ENCOUNTER_SECONDS;
+  out.progress = Math.min(1, into / ENCOUNTER_SECONDS);
+  out.end = nominalDistanceAtSeconds(t0 + k * ENCOUNTER_EVERY_SECONDS + ENCOUNTER_SECONDS);
   return out;
 }
 

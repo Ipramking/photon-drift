@@ -1487,7 +1487,7 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
   const bannerKey = showStory
     ? `story:${snap.activeTransmission.id}`
     : showAct
-    ? `act:${snap.actId}`
+    ? `act:${snap.actId}:${snap.bannerOverride || ''}`
     : showSector
     ? `sector:${snap.sectorId}`
     : 'none';
@@ -1503,7 +1503,7 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
       el.storyText.textContent = `"${snap.activeTransmission.text}"`;
     } else if (showAct) {
       const actNo = Math.max(0, ACTS.findIndex((a) => a.id === snap.actId));
-      el.sectorBannerTitle.textContent = `ACT ${actNo} // ${snap.actName}`;
+      el.sectorBannerTitle.textContent = snap.bannerOverride ? snap.actName : `ACT ${actNo} // ${snap.actName}`;
       el.sectorBannerSub.textContent = snap.actSubtitle;
     } else if (showSector) {
       el.sectorBannerTitle.textContent = `SECTOR // ${snap.sectorName}`;
@@ -2085,6 +2085,7 @@ function tickFrame(now, dt) {
       boost: snap.boostActive,
       chrono: snap.chronoRatio > 0,
       comboMult: snap.multiplier,
+      boss: snap.encounterActive,
     });
     syncHUD(snap, now, false);
   } else if (prevState === 'playing' && engine.state === 'gameover') {

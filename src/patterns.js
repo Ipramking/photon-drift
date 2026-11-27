@@ -7,6 +7,7 @@ import {
   laneToX,
   minutesToMeters,
   RUN_TIMELINE,
+  getEncounterWindow,
 } from './config.js';
 
 let nextEntityId = 1;
@@ -514,6 +515,85 @@ const PATTERNS = {
     };
   },
 
+  // ---------------------------------------------------------------- the Architect's Hands (M5)
+
+  handSlam(ctx) {
+    // The palm slams one lane after its shadow grows (well over 1 s of warning) and leaves a
+    // crater you jump. A crater costs a cell if you run into it, never the run.
+    const lane = ctx.rng.pick(LANES);
+    return {
+      obstacles: [makeObstacle('crater', lane, ctx.baseZ, { side: ctx.rng.chance(0.5) ? 1 : -1 })],
+      shards: (c) => addShardJumpArc(c, lane, ctx.baseZ, 5, 12),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.3,
+      safe: ctx.rng.pick(ctx.allowed),
+    };
+  },
+
+  handSweep(ctx) {
+    // A hand swipes across every lane right as it reaches you: jump a low one, slide a high one.
+    const high = ctx.rng.chance(0.45);
+    const safe = ctx.rng.pick(ctx.allowed);
+    return {
+      obstacles: [
+        makeObstacle('sweep', 0, ctx.baseZ, {
+          high,
+          side: ctx.rng.chance(0.5) ? 1 : -1,
+          bottomY: high ? 0.95 : 0,
+          height: high ? 1.7 : 1.0,
+        }),
+      ],
+      shards: (c) => (high ? addShardLine(c, safe, ctx.baseZ - 4, 3, 3, 0.5) : addShardJumpArc(c, safe, ctx.baseZ, 5, 11)),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.35,
+      safe,
+    };
+  },
+
+  fingerWall(ctx) {
+    // Both hands rise as a wall; the gap between them is the way through.
+    const safe = ctx.rng.pick(ctx.allowed);
+    const solid = without(LANES, safe);
+    return {
+      obstacles: solid.map((l) => makeObstacle('finger', l, ctx.baseZ, { gapLane: safe })),
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 6, 5, 3),
+      rows: [{ offset: 0, solid }],
+      length: ctx.beat * 1.3,
+      safe,
+    };
+  },
+
+  handPinch(ctx) {
+    // A hand presses an outer lane shut for a while: the road is two lanes wide.
+    const options = sideLanes(LANES).filter((l) => ctx.allowed.some((a) => a !== l));
+    if (!options.length) return null;
+    const lane = ctx.rng.pick(options);
+    const len = Math.round(Math.min(220, Math.max(110, ctx.speed * 1.3)));
+    const rest = without(LANES, lane);
+    const safe = ctx.rng.pick(rest.filter((l) => ctx.allowed.includes(l)));
+    const obstacles = [makeObstacle('pinch', lane, ctx.baseZ + len / 2, { depth: len })];
+    if (rest.includes(0)) obstacles.push(makeObstacle('barrier', 0, ctx.baseZ + len * 0.5));
+    return {
+      obstacles,
+      shards: (c) => addShardLine(c, safe, ctx.baseZ, 6, 5),
+      rows: spanRows([{ from: 0, to: len, lane }]),
+      length: len + ctx.beat * 1.25,
+      safe,
+    };
+  },
+
+  handFlick(ctx) {
+    // Troll move: a juicy shard line... and a finger flicks it off the road. Never hurts.
+    const lane = ctx.rng.pick(LANES);
+    return {
+      obstacles: [makeObstacle('flick', lane, ctx.baseZ, { side: lane === 0 ? (ctx.rng.chance(0.5) ? 1 : -1) : lane })],
+      shards: (c) => addShardLine(c, lane, ctx.baseZ - 6, 6, 3),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.3,
+      safe: ctx.rng.pick(ctx.allowed),
+    };
+  },
+
   gauntletMix(ctx) {
     const safe = ctx.rng.pick(ctx.allowed);
     const pillarLane = ctx.rng.pick(without(LANES, safe));
@@ -559,6 +639,11 @@ const POOL = [
   { id: 'trafficWeave', from: TIMELINE_METERS.traffic, key: 'traffic', weight: 1.2 },
   { id: 'swingArm', from: TIMELINE_METERS.swing, key: 'swing' },
   { id: 'popupPillars', from: TIMELINE_METERS.popups, key: 'popups' },
+  { id: 'handSlam', from: TIMELINE_METERS.hands, key: 'hands', weight: 1.2 },
+  { id: 'handFlick', from: TIMELINE_METERS.handFlick, weight: 0.5 },
+  { id: 'handSweep', from: TIMELINE_METERS.handSweep, key: 'handSweep' },
+  { id: 'fingerWall', from: TIMELINE_METERS.fingerWall, key: 'fingerWall' },
+  { id: 'handPinch', from: TIMELINE_METERS.handPinch, key: 'handPinch' },
 ].map((entry) => ({
   ...entry,
   // A freshly unlocked pattern shows up more often for about one minute.
@@ -566,6 +651,8 @@ const POOL = [
 }));
 
 const OPENERS = ['singlePillarLine', 'lowBarrierJump', 'boostCorridor', 'overheadBeamDuck'];
+// During an Architect Encounter only the hands play (plus grab-and-place on pillar rows).
+const ENCOUNTER_IDS = new Set(['handSlam', 'handSweep', 'fingerWall', 'handPinch', 'singlePillarLine', 'twinPillarsGap']);
 const POWERUP_KINDS = ['shield', 'magnet', 'chrono', 'multiplier', 'ghost', 'repair'];
 
 function weightedPick(rng, entries) {
@@ -771,7 +858,8 @@ export function generateWave({
   const ctx = { rng, baseZ, beat, speed, allowed: allowed.length ? allowed : [0] };
 
   // Pick a pattern: scripted openers, then a weighted pool (no back-to-back repeats).
-  const available = POOL.filter((p) => absZ >= p.from && p.id !== prevPatternId).map((p) => ({
+  const encounter = getEncounterWindow(absZ).active;
+  const available = POOL.filter((p) => absZ >= p.from && p.id !== prevPatternId && (!encounter || ENCOUNTER_IDS.has(p.id))).map((p) => ({
     id: p.id,
     weight: (p.weight || 1) * (!chaos && p.featuredUntil && absZ < p.featuredUntil ? 3 : 1),
   }));
@@ -787,7 +875,7 @@ export function generateWave({
     built = PATTERNS.singlePillarLine(ctx);
   }
 
-  const phantomHand = applyModifier(rng, built, ctx, absZ, speed, chaos);
+  const phantomHand = applyModifier(rng, built, ctx, absZ, speed, chaos || encounter);
 
   // Shards are laid after modifiers, on the final safe lane (AUDIT B3).
   const collectibles = [];

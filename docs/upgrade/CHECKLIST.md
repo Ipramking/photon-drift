@@ -32,7 +32,7 @@ The milestone column shows when each part is due (see README → Milestones).
 | G2 Speed curve + act timeline + tempo scalar | M1 | [x] | [x] | [ ] | timeline test: no act content before its distance | *(Claude, 2026-11-26)*
 | G3 Shape language (jump / slide / dodge / phase) | M1 | [x] | [x] | [ ] | 5 testers name the right move from a still frame | *(Claude, 2026-11-26)*
 | G4 Moving obstacles + rooftops + stomp | M5 | [x] | [x] | [ ] | every mover shows its tell; solver passes | *(Claude, 2026-11-27: parked + oncoming light-trains, ramps onto roofs, roof-to-roof jumps, hover-cars with indicators, swing arms, pop-up pillars, stomp breaks drones + pulls shards + super-boosts)*
-| G5 Architect's Hands (6 moves) + Encounters | M5 | [ ] | [ ] | [ ] | shadow or bracket ≥ 1 s ahead; full repair on surviving |
+| G5 Architect's Hands (6 moves) + Encounters | M5 | [x] | [x] | [ ] | shadow or bracket ≥ 1 s ahead; full repair on surviving | *(Claude, 2026-11-27: grab, slam (shadow 1.9 s, lands 0.95 s out), sweep, finger wall, flick, pinch; 20 s encounters every 90 s from 30:30 with boss music, +25 shards and full repair)*
 | G6 Glitch traps ×8 + fair rules + habit learning | M5 | [ ] | [ ] | [ ] | tell ≥ 0.6 s; never kill instantly; Daily still identical |
 | G7 Vertigo V0–V5 + setting + flash limit | M5 | [ ] | [ ] | [ ] | ≤ 3 flashes/s in every sector; Off fully disables it |
 | G8 16 sectors (8 new) + memory gates | M5 | [x] | [x] | [ ] | a screenshot of each; calm → deep ordering | *(Claude, 2026-11-27: Rainlight Market, Sakura Pass, Rust Canyon, Storm Spire, Mirror Flats, Inverted Lumen, Kaleido Rift, Glitch Core + hexagonal memory gates)*

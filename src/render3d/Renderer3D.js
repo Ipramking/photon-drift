@@ -381,6 +381,7 @@ export class Renderer3D {
     this.powerups = new Map();
     this.drones = [];
     this.swings = [];
+    this.moveHands = [];
 
     // Ramps (M5): a wedge drawn with the box shader (arrows climb the slope).
     const wedge = new THREE.BoxGeometry(1, 1, 1);
@@ -840,6 +841,7 @@ export class Renderer3D {
     // --- obstacles ---
     this._syncObstacles(engine, zShift, farZ, time);
     this._syncMemoryGate(engine, zShift, farZ, time);
+    this._syncHandMoves(engine, zShift, farZ, time);
     this._syncCollectibles(engine, zShift, farZ, time);
     this._syncHands(engine, zShift, time);
     this._syncPlayer(engine, time, speedT, dt);
@@ -1006,6 +1008,35 @@ export class Renderer3D {
           dw.push({ iPos: [o.baseX, 0.03, z], iSize: [o.swingAmp * 2 + 1.4, 1, 0.45], iColor: this._color('#ff2bd6'), iKind: 3 });
           break;
         }
+        case 'crater': {
+          if (o.slammed) {
+            dw.push({ iPos: [o.x, 0.015, z], iSize: [o.width, 1, o.depth], iColor: this._color('#c77dff'), iKind: 0 });
+          } else {
+            const sp = o.slamProgress || 0;
+            const pulse = 0.6 + 0.4 * Math.sin(time * 12);
+            dw.push({ iPos: [o.x, 0.025, z], iSize: [1.2 + sp * 1.6, 1, 1.6 + sp * 2.4], iColor: this._tmpColor.copy(this._color('#c77dff')).multiplyScalar(0.4 + sp * pulse), iKind: 4 });
+          }
+          break;
+        }
+        case 'sweep': {
+          // a thin bar across the whole road at the hand's height says "jump" or "slide"
+          fill.set('#14041f');
+          edge.copy(this._color('#c77dff'));
+          const y = o.high ? o.bottomY + 0.1 : o.height - 0.1;
+          bw.push({ iPos: [0, y, z], iSize: [o.width, 0.12, 0.3], iFill: fill, iEdge: edge, iData: [0, 0.9, 0] });
+          if (!o.high) dw.push({ iPos: [0, 0.03, z], iSize: [o.width, 1, 0.5], iColor: this._color('#c77dff'), iKind: 3 });
+          break;
+        }
+        case 'finger':
+          fill.set('#12031d');
+          edge.copy(this._color('#c77dff')).multiplyScalar(0.8);
+          bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [3, 0.7, mirrorA] });
+          break;
+        case 'pinch':
+          fill.set('#100318');
+          edge.copy(this._color('#c77dff'));
+          bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [0, 0.8, mirrorA] });
+          break;
         case 'popup': {
           const risen = o.rise || 0;
           fill.set('#2a0a02');
@@ -1089,6 +1120,64 @@ export class Renderer3D {
     g.discMat.uniforms.uColor.value.copy(this._color(next.skyHorizon));
     g.discMat.uniforms.uTime.value = time;
     g.discMat.uniforms.uAlpha.value = Math.min(1, z / 30);
+  }
+
+  /** The Architect's hands for slam, sweep, finger wall, pinch and flick (GAME-DESIGN §5). */
+  _syncHandMoves(engine, zShift, farZ, time) {
+    let n = 0;
+    const speed = Math.max(20, engine.speed);
+    const pose = this._handPose || (this._handPose = {});
+    const use = (fill) => {
+      let model = this.moveHands[n];
+      if (!model) {
+        model = buildHand();
+        // brighter, whiter rim than the grab hand so the giant hands read on purple skies
+        model.material.uniforms.uRim.value.set('#ead1ff');
+        model.material.uniforms.uRimBoost.value = 4.2;
+        model.material.uniforms.uCore.value.set('#5b2391');
+        model.material.uniforms.uPower.value = 1.15;
+        this.moveHands.push(model);
+        this.scene.add(model.group);
+      }
+      n++;
+      model.group.visible = true;
+      for (const k of Object.keys(pose)) delete pose[k];
+      Object.assign(pose, { pose: true, id: 0, alpha: 1, curl: 0, scale: 1.6 }, fill);
+      model.update(pose, time);
+    };
+    for (const o of engine.obstacles) {
+      if (o.shattered) continue;
+      const kind = o.kind;
+      if (kind !== 'crater' && kind !== 'sweep' && kind !== 'finger' && kind !== 'pinch' && kind !== 'flick') continue;
+      let z = o.z + zShift;
+      if (kind === 'pinch') z = Math.max(z - o.depth / 2, Math.min(z + o.depth / 2, 6)); // the hand rides the near end
+      if (z > farZ || z < -6) continue;
+      if (kind === 'crater') {
+        const sp = o.slamProgress || 0;
+        // hovers high, drops fast, then lifts away and fades well before you arrive
+        const lift = o.slammed ? Math.min(1, (speed * 0.95 - o.z) / (speed * 0.45)) : 0;
+        const alpha = o.slammed ? 1 - lift : Math.min(1, (speed * 2.4 - o.z) / (speed * 0.4));
+        if (alpha <= 0.02) continue;
+        const y = o.slammed ? 1.2 + lift * 7 : 1.2 + Math.pow(1 - sp, 2) * 7;
+        use({ px: o.x, py: y, pz: -z + 1.5, alpha, curl: 0, scale: 3.2, id: o.id });
+      } else if (kind === 'sweep') {
+        // waits at the side, then swipes across every lane right as it reaches you
+        const tt = Math.max(-1, Math.min(1, o.sweepT ?? 1));
+        const x = -(o.side || 1) * 11 * tt;
+        use({ px: x, py: o.high ? o.bottomY + 0.85 : 0.6, pz: -z, rz: (o.side || 1) * Math.PI / 2, curl: 0.05, scale: 2.6, alpha: Math.min(1, (farZ - z) / 30) });
+      } else if (kind === 'finger') {
+        // fingers up, palm toward you: one hand per blocked lane
+        use({ px: o.x, py: 0.9, pz: -z, rx: Math.PI, curl: 0.1 + 0.08 * Math.sin(time * 3 + o.lane), scale: 2.1, alpha: 1 });
+      } else if (kind === 'pinch') {
+        use({ px: o.x, py: 3.4, pz: -z, curl: 0.15, scale: 3.0, alpha: 1 });
+      } else if (kind === 'flick') {
+        const since = o.triggered ? time - (o.flickT || (o.flickT = time)) : 0;
+        const alpha = o.triggered ? Math.max(0, 1 - since * 1.6) : Math.min(1, (speed * 1.5 - o.z) / (speed * 0.4));
+        if (alpha <= 0.02) continue;
+        use({ px: o.x - (o.side || 1) * 1.6, py: 1.8, pz: -z, curl: o.triggered ? 0 : 0.95, scale: 1.7, alpha });
+      }
+    }
+    for (let i = n; i < this.moveHands.length; i++) this.moveHands[i].group.visible = false;
   }
 
   /** Swing arm: a glowing rod from an overhead pivot down to the bob (the bob is a box). */

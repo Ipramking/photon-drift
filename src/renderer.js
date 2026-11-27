@@ -353,7 +353,7 @@ export class NeonRenderer {
     for (let i = 0; i < engine.obstacles.length; i++) {
       const obs = engine.obstacles[i];
       if (obs.z <= -6 || obs.z >= view.farZ) continue;
-      if (obs.kind === 'gap') {
+      if (obs.kind === 'gap' || (obs.kind === 'crater' && obs.slammed)) {
         this._drawGap(ctx, view, obs, engine.time);
       } else if (obs.kind === 'boostPad') {
         this._drawBoostPad(ctx, view, obs, engine.time);
@@ -1077,6 +1077,10 @@ export class NeonRenderer {
       const blink = obs.rearrangeProgress > 0 && obs.rearrangeProgress < 0.42 && Math.floor(time * 6) % 2 === 0;
       stroke = blink ? '#ffe066' : '#ff9e00';
     } else if (obs.kind === 'swing') stroke = '#ff2bd6';
+    else if (obs.kind === 'sweep') {
+      stroke = '#c77dff';
+      bottom = obs.high ? obs.bottomY : 0;
+    } else if (obs.kind === 'finger' || obs.kind === 'pinch') stroke = '#c77dff';
     else if (obs.kind === 'popup') {
       if (!(obs.rise > 0)) return;
       stroke = '#ff5a1f';

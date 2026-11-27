@@ -7,8 +7,11 @@ import {
   TRAILS,
   UPGRADES,
   WORLD_THEMES,
+  getTodayKey,
   minutesToMeters,
 } from './config.js';
+import { ACHIEVEMENTS, levelFromXp } from './progression.js';
+import { TUTORIAL_STEPS } from './patterns.js';
 import { GameEngine } from './engine.js';
 import { NeonRenderer } from './renderer.js';
 import { Renderer3D } from './render3d/Renderer3D.js';
@@ -81,10 +84,21 @@ const el = {
   btnStart: document.getElementById('btn-start'),
   btnOpenHangar: document.getElementById('btn-open-hangar'),
   btnOpenMissions: document.getElementById('btn-open-missions'),
-  btnOpenSettings: document.getElementById('btn-open-settings'),
-  navHangarSub: document.getElementById('nav-hangar-sub'),
-  navMissionsSub: document.getElementById('nav-missions-sub'),
-  navSettingsSub: document.getElementById('nav-settings-sub'),
+  lobbyTap: document.getElementById('lobby-tap'),
+  btnProfile: document.getElementById('btn-profile'),
+  lobbyLevel: document.getElementById('lobby-level'),
+  lobbyLevelRing: document.getElementById('lobby-level-ring'),
+  lobbyName: document.getElementById('lobby-name'),
+  lobbyXp: document.getElementById('lobby-xp'),
+  lobbyStreakCount: document.getElementById('lobby-streak-count'),
+  dailyDate: document.getElementById('daily-date'),
+  dailyRank: document.getElementById('daily-rank'),
+  btnMode: document.getElementById('btn-mode'),
+  modeChipName: document.getElementById('mode-chip-name'),
+  tabRunners: document.getElementById('tab-runners'),
+  tabStory: document.getElementById('tab-story'),
+  tabRanks: document.getElementById('tab-ranks'),
+  badgeStory: document.getElementById('badge-story'),
 
   // Bottom-Sheet Drawer
   drawerBackdrop: document.getElementById('drawer-backdrop'),
@@ -121,6 +135,30 @@ const el = {
   btnRetry: document.getElementById('btn-retry'),
   btnGoHangar: document.getElementById('btn-go-hangar'),
   btnTitleGo: document.getElementById('btn-title-go'),
+  goXpBlock: document.getElementById('go-xp-block'),
+  goXpGain: document.getElementById('go-xp-gain'),
+  goLevel: document.getElementById('go-level'),
+  goXpFill: document.getElementById('go-xp-fill'),
+  goXpNotes: document.getElementById('go-xp-notes'),
+
+  // HUD extras (M4)
+  storyPortrait: document.getElementById('story-portrait'),
+  coachCard: document.getElementById('coach-card'),
+  coachStep: document.getElementById('coach-step'),
+  coachText: document.getElementById('coach-text'),
+  btnSkipTutorial: document.getElementById('btn-skip-tutorial'),
+
+  // First launch (M4)
+  overlayWarning: document.getElementById('overlay-warning'),
+  btnWarningOk: document.getElementById('btn-warning-ok'),
+  overlayIntro: document.getElementById('overlay-intro'),
+  introPanel: document.getElementById('intro-panel'),
+  introSpeaker: document.getElementById('intro-speaker'),
+  introText: document.getElementById('intro-text'),
+  introProgress: document.getElementById('intro-progress'),
+  btnIntroSkip: document.getElementById('btn-intro-skip'),
+  overlayReady: document.getElementById('overlay-ready'),
+  btnReadyGo: document.getElementById('btn-ready-go'),
 };
 
 let save = loadSave();
@@ -239,6 +277,9 @@ function applyAllPreferences() {
   el.btnToggleSound.textContent = `SOUND: ${save.muted ? 'OFF' : 'ON'}`;
   el.btnToggleMotion.textContent = `REDUCED MOTION: ${save.reducedMotion ? 'ON' : 'OFF'}`;
   el.touchPad.classList.toggle('hidden', save.controlScheme !== 'buttons');
+  el.hud.classList.toggle('scheme-buttons', save.controlScheme === 'buttons');
+  el.hud.classList.toggle('layout-left', save.controlLayout === 'left');
+  el.hud.classList.toggle('layout-one', save.controlLayout === 'one');
 }
 
 function syncHomeUI() {
@@ -255,9 +296,18 @@ function syncHomeUI() {
   el.titleBestDist.textContent = formatDistance(save.bestDistance);
   el.titleDailyBest.textContent = formatInt(save.dailyBestScore);
 
-  el.navHangarSub.textContent = `${craft.name.split(' ')[0]} · ${pal.name}`;
-  el.navMissionsSub.textContent = `${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length} Lore · Lv.${Object.values(save.upgrades).reduce((a, b) => a + b, 0)}`;
-  el.navSettingsSub.textContent = `${q.name} · ${save.controlScheme === 'buttons' ? 'Buttons' : 'Swipe'}`;
+  void pal;
+  void q;
+  const lv = levelFromXp(save.xp || 0);
+  el.lobbyLevel.textContent = String(lv.level);
+  el.lobbyLevelRing.style.setProperty('--p', (lv.into / lv.needed).toFixed(3));
+  el.lobbyName.textContent = save.nickname || 'DRIFTER';
+  el.lobbyXp.textContent = `${formatInt(lv.into)} / ${formatInt(lv.needed)} XP`;
+  el.lobbyStreakCount.textContent = String(save.streak?.count || 0);
+  el.dailyDate.textContent = getTodayKey();
+  el.dailyRank.textContent = '—';
+  el.modeChipName.textContent = GAME_MODES[save.selectedMode]?.name || 'ENDLESS';
+  el.badgeStory.textContent = `${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length}`;
 
   for (const btn of el.modeSelector.querySelectorAll('.mode-pill')) {
     btn.classList.toggle('active', btn.dataset.mode === save.selectedMode);
@@ -266,7 +316,11 @@ function syncHomeUI() {
 
 function syncScreens() {
   const s = engine.state;
-  el.overlayTitle.classList.toggle('hidden', s !== 'title');
+  el.overlayTitle.classList.toggle('hidden', s !== 'title' || Boolean(firstLaunchStage));
+  el.overlayWarning.classList.toggle('hidden', firstLaunchStage !== 'warning');
+  el.overlayIntro.classList.toggle('hidden', firstLaunchStage !== 'intro');
+  el.overlayReady.classList.toggle('hidden', !readyCardVisible);
+  el.hud.classList.toggle('tutorial', engine.mode === 'tutorial');
   el.overlayPause.classList.toggle('hidden', s !== 'paused');
   el.overlayGameOver.classList.toggle('hidden', s !== 'gameover');
   el.hud.classList.toggle('hidden', s === 'title');
@@ -277,14 +331,24 @@ function syncScreens() {
 
 function openDrawer(kind, subTab) {
   activeDrawer = kind;
+  const heads = {
+    hangar: ['LIVE 3D PREVIEW', 'BOARDS'],
+    missions: ['MISSIONS · TECH · ACHIEVEMENTS', 'MISSIONS'],
+    runners: ['THE DRIFTERS', 'RUNNERS'],
+    story: ['MEMORY ARCHIVE', 'STORY'],
+    ranks: ['RECORDS · DAILY DRIFT', 'RANKS'],
+    profile: ['LEVEL · STREAK · ACHIEVEMENTS', 'PROFILE'],
+  };
   if (kind === 'hangar') {
     activeSubTab = subTab || 'craft';
-    el.drawerEyebrow.textContent = '3D LIVE PREVIEW';
-    el.drawerTitle.textContent = 'HANGAR';
   } else if (kind === 'missions') {
     activeSubTab = subTab || 'missions';
-    el.drawerEyebrow.textContent = 'PROGRESSION, STORY & TECH';
-    el.drawerTitle.textContent = 'STORY & TECH';
+  } else if (heads[kind]) {
+    activeSubTab = kind;
+  }
+  if (heads[kind]) {
+    el.drawerEyebrow.textContent = heads[kind][0];
+    el.drawerTitle.textContent = heads[kind][1];
   } else {
     activeSubTab = 'settings';
     el.drawerEyebrow.textContent = 'MOBILE & GRAPHICS';
@@ -332,7 +396,7 @@ function renderDrawer() {
     const tabs = [
       { id: 'missions', label: 'MISSIONS' },
       { id: 'upgrades', label: 'TECH' },
-      { id: 'story', label: `STORY (${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length})` },
+      { id: 'achievements', label: `ACHIEVEMENTS (${Object.keys(save.achievements || {}).length}/${ACHIEVEMENTS.length})` },
     ];
     for (const t of tabs) {
       const btn = document.createElement('button');
@@ -349,11 +413,111 @@ function renderDrawer() {
     }
     if (activeSubTab === 'missions') renderMissionsList();
     else if (activeSubTab === 'upgrades') renderUpgradesList();
-    else renderStoryLog();
+    else renderAchievementsList();
+  } else if (activeDrawer === 'runners') {
+    el.drawerTabs.classList.add('hidden');
+    renderRunnersPanel();
+  } else if (activeDrawer === 'story') {
+    el.drawerTabs.classList.add('hidden');
+    renderStoryArchive();
+  } else if (activeDrawer === 'ranks') {
+    el.drawerTabs.classList.add('hidden');
+    renderRanksPanel();
+  } else if (activeDrawer === 'profile') {
+    el.drawerTabs.classList.add('hidden');
+    renderProfilePanel();
   } else {
     el.drawerTabs.classList.add('hidden');
     renderSettingsPanel();
   }
+}
+
+// --- M4 drawer panels ---
+
+function card(html, extraClass = '') {
+  const div = document.createElement('div');
+  div.className = `mission-card ${extraClass}`;
+  div.innerHTML = html;
+  el.drawerBody.appendChild(div);
+  return div;
+}
+
+const RUNNER_ROSTER = [
+  { name: 'KAI VEGA', role: 'Courier, the hero', perk: 'Balanced in every way' },
+  { name: 'DEZ OKAFOR', role: 'Street racer and mechanic from the south docks', perk: '+15% flux charge' },
+  { name: 'RIO TANAKA', role: 'Parkour artist', perk: 'Snappier lane changes, +20% close calls' },
+  { name: 'MIRA SOL', role: 'Hacker who bends light', perk: 'Pulls nearby shards in' },
+  { name: 'ECHO', role: 'The version of you that stopped running', perk: 'Glitch traps warn earlier · story unlock at 35:00' },
+];
+
+function renderRunnersPanel() {
+  card('<div class="mission-desc">Human runners on Drift Boards arrive in the next update. Your current craft becomes your board.</div>', 'note-card');
+  for (const r of RUNNER_ROSTER) {
+    card(`<div class="mission-top"><div class="mission-title">${r.name}</div><span class="badge-chip owned">NEXT UPDATE</span></div>
+      <div class="mission-desc">${r.role}</div><div class="mission-desc runner-perk">${r.perk}</div>`);
+  }
+}
+
+function renderStoryArchive() {
+  const watch = document.createElement('button');
+  watch.type = 'button';
+  watch.className = 'btn-secondary archive-intro-btn';
+  watch.textContent = 'WATCH THE INTRO AGAIN';
+  watch.addEventListener('click', () => {
+    closeDrawer();
+    showIntro(null);
+  });
+  el.drawerBody.appendChild(watch);
+  renderStoryLog();
+}
+
+function renderRanksPanel() {
+  const rows = [
+    ['BEST SCORE', formatInt(save.bestScore)],
+    ['BEST DISTANCE', formatDistance(save.bestDistance)],
+    ['TOP SPEED', `${formatInt(save.peakSpeedKmh || 0)} km/h`],
+    ['RUNS', formatInt(save.totalRuns)],
+    [`DAILY DRIFT ${getTodayKey()}`, formatInt(save.dailyBestScore)],
+  ];
+  for (const [label, value] of rows) {
+    card(`<div class="mission-top"><div class="mission-title">${label}</div><strong class="rank-value">${value}</strong></div>`);
+  }
+  card('<div class="mission-desc">Online Daily Drift rankings and ghost racing arrive with the Ranks update.</div>', 'note-card');
+}
+
+function renderAchievementsList() {
+  const unlocked = save.achievements || {};
+  for (const a of ACHIEVEMENTS) {
+    const done = Boolean(unlocked[a.id]);
+    card(`<div class="mission-top"><div class="mission-title" style="${done ? '' : 'opacity:0.6'}">${a.title}</div>
+      <span class="badge-chip ${done ? 'equipped' : 'owned'}">${done ? 'UNLOCKED' : `+${a.reward} &#9670;`}</span></div>
+      <div class="mission-desc">${a.desc}</div>`, done ? 'achieved' : '');
+  }
+}
+
+function renderProfilePanel() {
+  const lv = levelFromXp(save.xp || 0);
+  card(`<div class="mission-top"><div class="mission-title">LEVEL ${lv.level}</div><span class="badge-chip equipped">${formatInt(lv.into)} / ${formatInt(lv.needed)} XP</span></div>
+    <div class="xp-track"><div class="xp-fill" style="transform:scaleX(${(lv.into / lv.needed).toFixed(3)})"></div></div>
+    <div class="mission-desc">Every run earns XP. Each level pays shards.</div>`);
+  card(`<div class="mission-top"><div class="mission-title">DAILY STREAK</div><span class="badge-chip equipped">${save.streak?.count || 0} DAYS</span></div>
+    <div class="mission-desc">Play once a day for bonus shards (up to 140 at 7 days).</div>`);
+  const nameCard = card(`<div class="mission-title">RUNNER NAME</div>
+    <div class="name-row"><input class="name-input" id="name-input" maxlength="16" autocomplete="off" spellcheck="false" aria-label="Runner name" /><button class="seg-btn active" id="name-save" type="button">SAVE</button></div>`);
+  const input = nameCard.querySelector('#name-input');
+  input.value = save.nickname || 'DRIFTER';
+  nameCard.querySelector('#name-save').addEventListener('click', () => {
+    const name = input.value.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 16).toUpperCase() || 'DRIFTER';
+    save = { ...save, nickname: name };
+    persistSave(save);
+    syncHomeUI();
+    showToast(`Name saved: ${name}`);
+  });
+  const title = document.createElement('div');
+  title.className = 'section-label';
+  title.textContent = `ACHIEVEMENTS ${Object.keys(save.achievements || {}).length}/${ACHIEVEMENTS.length}`;
+  el.drawerBody.appendChild(title);
+  renderAchievementsList();
 }
 
 function renderHangarGrid(category) {
@@ -563,7 +727,7 @@ function renderSettingsPanel() {
     },
     {
       title: 'SOUNDTRACK MIX',
-      desc: 'Euphoric adaptive rush music — scales energy up to 350 km/h',
+      desc: 'Adaptive synth music that rises with your speed, up to 500 km/h',
       options: [
         { id: 'neonRush', label: 'NEON RUSH' },
         { id: 'solarEuphoria', label: 'SOLAR JOY' },
@@ -600,6 +764,34 @@ function renderSettingsPanel() {
       value: save.sfxEnabled ? 'on' : 'off',
       onChange: (val) => {
         save = { ...save, sfxEnabled: val === 'on' };
+        persistSave(save);
+      },
+    },
+    {
+      title: 'CONTROL LAYOUT',
+      desc: 'For on-screen buttons: standard, mirrored for left hands, or everything under one thumb',
+      options: [
+        { id: 'standard', label: 'STANDARD' },
+        { id: 'left', label: 'LEFT-HANDED' },
+        { id: 'one', label: 'ONE HAND' },
+      ],
+      value: save.controlLayout || 'standard',
+      onChange: (val) => {
+        save = { ...save, controlLayout: val };
+        persistSave(save);
+      },
+    },
+    {
+      title: 'VERTIGO FX',
+      desc: 'How far the Drift twists, rolls and flips deep into a run (flashes are always limited)',
+      options: [
+        { id: 'full', label: 'FULL' },
+        { id: 'reduced', label: 'REDUCED' },
+        { id: 'off', label: 'OFF' },
+      ],
+      value: save.vertigoFx || 'full',
+      onChange: (val) => {
+        save = { ...save, vertigoFx: val };
         persistSave(save);
       },
     },
@@ -650,8 +842,152 @@ function renderSettingsPanel() {
   const help = document.createElement('div');
   help.className = 'controls-help';
   help.innerHTML =
-    '<strong>HOW TO PLAY:</strong> Swipe L/R (or A/D) to steer · Swipe Up (or W/Space) to Jump · Swipe Down (or S) to Slide/Slam · Tap screen or hit <strong>PHASE</strong> (Shift/E) to match Phase Gate colors and shatter them!';
+    '<strong>HOW TO PLAY:</strong> Swipe left/right (A/D) to dodge · Swipe up (W/Space) to jump yellow ▲ · Swipe down (S) to slide under blue ▼ · Tap (Shift/E) to switch colour and break matching gates. Every hit costs a hull cell; chasms end the run.';
   el.drawerBody.appendChild(help);
+
+  const replay = document.createElement('div');
+  replay.className = 'toggle-row replay-row';
+  const intro = document.createElement('button');
+  intro.type = 'button';
+  intro.className = 'btn-ghost';
+  intro.textContent = 'REPLAY INTRO';
+  intro.addEventListener('click', () => {
+    closeDrawer();
+    showIntro(null);
+  });
+  const tut = document.createElement('button');
+  tut.type = 'button';
+  tut.className = 'btn-ghost';
+  tut.textContent = 'REPLAY TUTORIAL';
+  tut.addEventListener('click', () => {
+    closeDrawer();
+    startTutorialRun();
+  });
+  replay.append(intro, tut);
+  el.drawerBody.appendChild(replay);
+}
+
+// ---------------------------------------------------------------- first launch (M4)
+// Warning -> intro story -> tutorial run -> lobby. Each step is remembered in save.flags.
+let firstLaunchStage = null; // 'warning' | 'intro' | null
+let readyCardVisible = false;
+const INTRO_PANELS = [
+  { speaker: '', text: 'LUMEN. The city that ran on light.', color: '#00f5ff' },
+  { speaker: '', text: 'At midnight, the Architect folded every road into one. No exits. No mornings. The Drift.', color: '#ff2bd6' },
+  { speaker: '', text: 'Thousands of drifters were on the road. The ones who stopped… faded.', color: '#c77dff' },
+  { speaker: 'ARCHIVE-09', text: "You're still moving. Good. Listen: the Drift has an edge, and every kilometre you run brings back something it stole.", color: '#00f5ff' },
+  { speaker: '', text: "Don't stop.", color: '#ffffff' },
+];
+let introIndex = 0;
+let introTimer = null;
+let introOnDone = null;
+let introLastAdvance = 0;
+
+function showIntro(onDone) {
+  firstLaunchStage = 'intro';
+  introIndex = 0;
+  introOnDone = onDone;
+  el.introProgress.innerHTML = INTRO_PANELS.map(() => '<i></i>').join('');
+  renderIntroPanel();
+  syncScreens();
+}
+
+function renderIntroPanel() {
+  const panel = INTRO_PANELS[introIndex];
+  el.introSpeaker.textContent = panel.speaker;
+  el.introText.textContent = panel.text;
+  el.introPanel.style.setProperty('--accent', panel.color);
+  el.introPanel.classList.remove('show');
+  void el.introPanel.offsetWidth;
+  el.introPanel.classList.add('show');
+  Array.from(el.introProgress.children).forEach((dot, i) => dot.classList.toggle('on', i <= introIndex));
+  clearTimeout(introTimer);
+  introTimer = setTimeout(nextIntroPanel, Math.max(4200, panel.text.length * 80));
+}
+
+function nextIntroPanel() {
+  if (firstLaunchStage !== 'intro') return;
+  const now = performance.now();
+  if (now - introLastAdvance < 350) return; // a tap fires both touch and click
+  introLastAdvance = now;
+  introIndex++;
+  if (introIndex >= INTRO_PANELS.length) {
+    endIntro();
+    return;
+  }
+  renderIntroPanel();
+}
+
+function endIntro() {
+  clearTimeout(introTimer);
+  firstLaunchStage = null;
+  save = { ...save, flags: { ...(save.flags || {}), introSeen: true } };
+  persistSave(save);
+  syncScreens();
+  const done = introOnDone;
+  introOnDone = null;
+  if (done) done();
+}
+
+function runFirstLaunchFlow() {
+  const flags = save.flags || {};
+  if (!flags.warningSeen) {
+    firstLaunchStage = 'warning';
+    syncScreens();
+    return;
+  }
+  if (!flags.introSeen) {
+    showIntro(runFirstLaunchFlow);
+    return;
+  }
+  if (!flags.tutorialDone) {
+    startTutorialRun();
+    return;
+  }
+  firstLaunchStage = null;
+  syncScreens();
+}
+
+function startTutorialRun() {
+  audio.unlock();
+  engine.startRun({
+    mode: 'tutorial',
+    craft: save.selectedCraft,
+    trail: save.selectedTrail,
+    palette: save.selectedPalette,
+    theme: save.selectedTheme,
+    upgrades: save.upgrades,
+  });
+  clearPendingRun();
+  resetHudCache();
+  syncScreens();
+  syncHUD(engine.getSnapshot(), performance.now(), true);
+}
+
+function finishTutorial(skipped = false) {
+  if (engine.mode !== 'tutorial' || engine.state === 'title') return;
+  save = recordRunResult(save, runSummary(engine.getSnapshot())).save;
+  engine.returnToTitle();
+  audio.setMusicState({ active: false });
+  applyAllPreferences();
+  syncHomeUI();
+  readyCardVisible = !skipped;
+  syncScreens();
+}
+
+function inputHintKind() {
+  if (save.controlScheme === 'buttons') return 'buttons';
+  const finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+  return finePointer && !('ontouchstart' in window) ? 'keys' : 'touch';
+}
+
+function portraitFor(speaker = '') {
+  const s = speaker.toUpperCase();
+  if (s.includes('ARCHITECT') && s.includes('ARCHIVE')) return '∞';
+  if (s.includes('ARCHITECT')) return 'Λ';
+  if (s.includes('ECHO')) return 'E';
+  if (s.includes('ARCHIVE')) return 'A9';
+  return '◆';
 }
 
 // --- Run Lifecycle ---
@@ -751,6 +1087,7 @@ function persistStoryUnlock(chapterId) {
 function handleEngineEvents(events) {
   for (const ev of events) {
     if (ev.type === 'storyTransmission' && ev.chapter) persistStoryUnlock(ev.chapter.id);
+    if (ev.type === 'tutorialComplete') finishTutorial(false);
   }
 }
 
@@ -770,11 +1107,13 @@ function handleCrashOverlay(snap) {
       ? `+${formatInt(result.totalShardsEarned)} SHARDS (+${result.missionBonusShards} MISSION BONUS!)`
       : `+${formatInt(result.totalShardsEarned)} SHARDS BANKED`;
 
-  if (result.completedMissions.length > 0) {
+  const toasts = [
+    ...result.completedMissions.map((m) => `<div class="mission-toast">MISSION COMPLETE: ${m.title} (+${m.reward} &#9670;)</div>`),
+    ...(result.newAchievements || []).map((a) => `<div class="mission-toast achievement">ACHIEVEMENT: ${a.title} (+${a.reward} &#9670;)</div>`),
+  ];
+  if (toasts.length > 0) {
     el.gameoverMissions.classList.remove('hidden');
-    el.gameoverMissions.innerHTML = result.completedMissions
-      .map((m) => `<div class="mission-toast">MISSION COMPLETE: ${m.title} (+${m.reward} &#9670;)</div>`)
-      .join('');
+    el.gameoverMissions.innerHTML = toasts.join('');
     audio.playUnlockChime();
   } else {
     el.gameoverMissions.classList.add('hidden');
@@ -789,6 +1128,15 @@ function handleCrashOverlay(snap) {
   el.goBreaks.textContent = formatInt(snap.stats.phaseBreaks);
   el.goClose.textContent = formatInt(snap.stats.closeCalls);
   el.goBoosts.textContent = formatInt(snap.stats.boostPads || 0);
+  const lvAfter = result.levelAfter || levelFromXp(save.xp || 0);
+  el.goXpGain.textContent = `+${formatInt(result.xpGained || 0)} XP`;
+  el.goLevel.textContent = `LEVEL ${lvAfter.level}`;
+  el.goXpFill.style.transform = `scaleX(${(lvAfter.into / lvAfter.needed).toFixed(3)})`;
+  const notes = [];
+  for (const up of result.levelUps || []) notes.push(`LEVEL ${up.level}! +${up.reward} ◆`);
+  if (result.streakBonus) notes.push(`DAY ${save.streak?.count || 1} STREAK +${result.streakBonus} ◆`);
+  el.goXpNotes.innerHTML = notes.map((n) => `<span>${n}</span>`).join('');
+  el.goXpBlock.classList.toggle('hidden', Boolean(engine.debugRun));
   syncScreens();
 }
 
@@ -813,6 +1161,7 @@ const hudCache = {
   fluxPct: -1,
   hyper: null,
   phaseKey: '',
+  coach: -2,
 };
 
 function resetHudCache() {
@@ -836,6 +1185,7 @@ function resetHudCache() {
   hudCache.fluxPct = -1;
   hudCache.hyper = null;
   hudCache.phaseKey = '';
+  hudCache.coach = -2;
 }
 
 function syncHUD(snap, nowMs = performance.now(), force = false) {
@@ -896,7 +1246,7 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     if (comboText) el.hudCombo.textContent = comboText;
   }
 
-  const live = snap.state === 'playing' && snap.resumeCountdown <= 0;
+  const live = snap.state === 'playing' && snap.resumeCountdown <= 0 && snap.mode !== 'tutorial';
   const showStory = Boolean(snap.activeTransmission && snap.transmissionTimer > 0 && live);
   const showAct = !showStory && snap.actBannerTimer > 0 && live;
   const showSector = !showStory && (showAct || (snap.sectorBannerTimer > 0 && live));
@@ -913,6 +1263,8 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     el.sectorBanner.classList.toggle('hidden', !showSector);
     if (showStory) {
       el.storySpeaker.textContent = `${snap.activeTransmission.speaker} // ${snap.activeTransmission.title}`;
+      el.storyPortrait.textContent = portraitFor(snap.activeTransmission.speaker);
+      el.storyPortrait.style.color = snap.activeTransmission.color || '#c77dff';
       el.storySpeaker.style.color = snap.activeTransmission.color || '#c77dff';
       el.storyText.textContent = `"${snap.activeTransmission.text}"`;
     } else if (showAct) {
@@ -922,6 +1274,16 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     } else if (showSector) {
       el.sectorBannerTitle.textContent = `SECTOR // ${snap.sectorName}`;
       el.sectorBannerSub.textContent = snap.sectorSubtitle;
+    }
+  }
+
+  const coachIdx = snap.tutorialPrompt ? TUTORIAL_STEPS.indexOf(snap.tutorialPrompt) : -1;
+  if (coachIdx !== hudCache.coach) {
+    hudCache.coach = coachIdx;
+    el.coachCard.classList.toggle('hidden', coachIdx < 0);
+    if (coachIdx >= 0) {
+      el.coachStep.textContent = `STEP ${coachIdx + 1} / ${TUTORIAL_STEPS.length}`;
+      el.coachText.textContent = snap.tutorialPrompt[inputHintKind()] || snap.tutorialPrompt.touch;
     }
   }
 
@@ -944,25 +1306,25 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
   if (magStr !== hudCache.magnet) {
     hudCache.magnet = magStr;
     el.chipMagnet.classList.toggle('hidden', !magStr);
-    if (magStr) el.chipMagnet.textContent = magStr;
+    if (magStr) el.chipMagnet.style.setProperty('--p', Math.min(1, snap.magnetRatio).toFixed(2));
   }
   const chronoStr = snap.chronoRatio > 0 ? `CHRONO ${Math.ceil(snap.chronoRatio * 100)}%` : '';
   if (chronoStr !== hudCache.chrono) {
     hudCache.chrono = chronoStr;
     el.chipChrono.classList.toggle('hidden', !chronoStr);
-    if (chronoStr) el.chipChrono.textContent = chronoStr;
+    if (chronoStr) el.chipChrono.style.setProperty('--p', Math.min(1, snap.chronoRatio).toFixed(2));
   }
   const multStr = snap.doubleScoreRatio > 0 ? `2X ${Math.ceil(snap.doubleScoreRatio * 100)}%` : '';
   if (multStr !== hudCache.mult) {
     hudCache.mult = multStr;
     el.chipMult.classList.toggle('hidden', !multStr);
-    if (multStr) el.chipMult.textContent = multStr;
+    if (multStr) el.chipMult.style.setProperty('--p', Math.min(1, snap.doubleScoreRatio).toFixed(2));
   }
   const ghostStr = snap.ghostRatio > 0 ? `GHOST ${Math.ceil(snap.ghostRatio * 100)}%` : '';
   if (ghostStr !== hudCache.ghost) {
     hudCache.ghost = ghostStr;
     el.chipGhost.classList.toggle('hidden', !ghostStr);
-    if (ghostStr) el.chipGhost.textContent = ghostStr;
+    if (ghostStr) el.chipGhost.style.setProperty('--p', Math.min(1, snap.ghostRatio).toFixed(2));
   }
 
   // GPU transform: scaleX(...) on flux fill (zero layout reflow!)
@@ -1017,6 +1379,11 @@ function cycleUnlockedCraft(dir) {
 
 function handleAction(action) {
   audio.unlock();
+  if (firstLaunchStage === 'intro') {
+    if (action === 'confirm' || action === 'space' || action === 'phase') nextIntroPanel();
+    return;
+  }
+  if (firstLaunchStage === 'warning' || readyCardVisible) return;
 
   if (action === 'mute') {
     toggleMute();
@@ -1148,6 +1515,8 @@ el.modeSelector.addEventListener('click', (e) => {
   if (!GAME_MODES[mode]) return;
   save = { ...save, selectedMode: mode };
   persistSave(save);
+  el.modeSelector.classList.add('hidden');
+  el.btnMode.setAttribute('aria-expanded', 'false');
   audio.playUiTap();
   haptics.trigger('uiTap');
   applyAllPreferences();
@@ -1164,10 +1533,50 @@ el.btnOpenMissions.addEventListener('click', () => {
   haptics.trigger('uiTap');
   openDrawer('missions', 'missions');
 });
-el.btnOpenSettings.addEventListener('click', () => {
+function bindTab(btn, kind, sub) {
+  btn.addEventListener('click', () => {
+    audio.playUiTap();
+    haptics.trigger('uiTap');
+    openDrawer(kind, sub);
+  });
+}
+bindTab(el.tabRunners, 'runners');
+bindTab(el.tabStory, 'story');
+bindTab(el.tabRanks, 'ranks');
+bindTab(el.btnProfile, 'profile');
+el.lobbyTap.addEventListener('click', () => {
+  if (!el.modeSelector.classList.contains('hidden')) {
+    el.modeSelector.classList.add('hidden');
+    el.btnMode.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  launchNewRun();
+});
+el.btnMode.addEventListener('click', () => {
+  const open = el.modeSelector.classList.toggle('hidden') === false;
+  el.btnMode.setAttribute('aria-expanded', String(open));
   audio.playUiTap();
   haptics.trigger('uiTap');
-  openDrawer('settings');
+});
+el.btnWarningOk.addEventListener('click', () => {
+  save = { ...save, flags: { ...(save.flags || {}), warningSeen: true } };
+  persistSave(save);
+  firstLaunchStage = null;
+  audio.unlock();
+  runFirstLaunchFlow();
+});
+el.overlayIntro.addEventListener('click', (e) => {
+  if (e.target === el.btnIntroSkip) return;
+  nextIntroPanel();
+});
+el.btnIntroSkip.addEventListener('click', (e) => {
+  e.stopPropagation();
+  endIntro();
+});
+el.btnSkipTutorial.addEventListener('click', () => finishTutorial(true));
+el.btnReadyGo.addEventListener('click', () => {
+  readyCardVisible = false;
+  syncScreens();
 });
 el.btnHomeSettings.addEventListener('click', () => {
   audio.playUiTap();
@@ -1265,6 +1674,7 @@ bankPendingRunFromLastSession();
 applyAllPreferences();
 syncHomeUI();
 syncScreens();
+runFirstLaunchFlow();
 
 window.__PHOTON_STATE__ = () => ({
   ...engine.getSnapshot(),
@@ -1275,6 +1685,12 @@ window.__PHOTON_STATE__ = () => ({
   bestDistance: save.bestDistance,
   totalRuns: save.totalRuns,
   renderer: renderer.kind === '3d' ? '3d' : '2d',
+  firstLaunch: firstLaunchStage,
+  ready: readyCardVisible,
+  flags: save.flags,
+  xp: save.xp,
+  level: levelFromXp(save.xp || 0).level,
+  achievements: Object.keys(save.achievements || {}),
   renderScale: renderer.renderScale || 1,
 });
 

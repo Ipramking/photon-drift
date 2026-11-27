@@ -10,8 +10,8 @@ android {
         applicationId "com.photondrift.game"
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName "2.0.0-m2"
+        versionCode 4
+        versionName "2.0.0-m4"
     }
 
     buildTypes {

@@ -60,15 +60,15 @@ The milestone column shows when each part is due (see README → Milestones).
 ## Lane E · Front door
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| E1 First launch: warning → intro → tutorial | M4 | [ ] | [ ] | [ ] | a new player learns all moves in ≤ 30 s; intro skippable |
-| E2 3D rooftop lobby + tap-to-run swoop | M4 | [ ] | [ ] | [ ] | no loading screen between the lobby and the run |
-| E3 Minimal HUD + comms card + game-over | M4 | [ ] | [ ] | [ ] | the centre 60% of the screen stays clear; checked at 360×740 and 1280×800 |
-| E4 Local font + reduced motion from the OS | M4 | [ ] | [ ] | [ ] | zero network requests at runtime |
+| E1 First launch: warning → intro → tutorial | M4 | [x] | [x] | [ ] | a new player learns all moves in ≤ 30 s; intro skippable | *(Claude, 2026-11-27)*
+| E2 3D rooftop lobby + tap-to-run swoop | M4 | [x] | [~] | [ ] | no loading screen between the lobby and the run | *(lobby + tap-to-run; camera swoop still a hard cut, polish in M7)*
+| E3 Minimal HUD + comms card + game-over | M4 | [x] | [x] | [ ] | the centre 60% of the screen stays clear; checked at 360×740 and 1280×800 | *(Claude, 2026-11-27)*
+| E4 Local font + reduced motion from the OS | M4 | [x] | [x] | [ ] | zero network requests at runtime | *(Orbitron OFL bundled; OS reduced-motion default)*
 
 ## Lane S · Story
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| S1 Intro motion-comic (5 panels) | M4 | [ ] | [ ] | [ ] | the owner approves the text and look |
+| S1 Intro motion-comic (5 panels) | M4 | [x] | [x] | [ ] | the owner approves the text and look | *(text panels over the live 3D scene; awaiting owner OK)*
 | S2 12 chapters + Story archive pages | M6 | [ ] | [ ] | [ ] | each unlocks once, at its distance, and persists |
 | S3 Bios, ECHO unlock, ending + Overdrive | M6 | [ ] | [ ] | [ ] | unlocks survive an app restart |
 

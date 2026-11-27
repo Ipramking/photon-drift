@@ -206,8 +206,8 @@ export const BIOMES = [
   {
     id: 'neon',
     index: 0,
-    name: 'NEON METROPOLIS',
-    subtitle: 'OPTICAL HIGHWAY INITIALIZED',
+    name: 'NEON LUMEN',
+    subtitle: 'HOME CITY AT MIDNIGHT — THE ROADS NEVER END',
     terrain: 'neon',
     weather: 'none',
     skyTop: '#040210',

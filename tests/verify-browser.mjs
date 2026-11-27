@@ -33,8 +33,31 @@ async function verify() {
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     await page.waitForTimeout(350);
 
+    // First launch: photosensitivity warning -> intro -> tutorial (skipped here) -> lobby.
     let snap = await page.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(snap.firstLaunch, 'warning');
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-warning.png') });
+    await page.click('#btn-warning-ok');
+    await page.waitForTimeout(400);
+    snap = await page.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(snap.firstLaunch, 'intro');
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-intro.png') });
+    await page.click('#btn-intro-skip');
+    await page.waitForTimeout(700);
+    snap = await page.evaluate(() => window.__PHOTON_STATE__());
+    assert.equal(snap.mode, 'tutorial');
+    assert.equal(snap.state, 'playing');
+    await page.waitForFunction(() => !document.querySelector('#coach-card').classList.contains('hidden'), null, { timeout: 15000 });
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-tutorial.png') });
+    await page.click('#btn-skip-tutorial');
+    await page.waitForTimeout(400);
+    snap = await page.evaluate(() => window.__PHOTON_STATE__());
     assert.equal(snap.state, 'title');
+    assert.equal(snap.flags.tutorialDone, true);
+    assert.equal(snap.renderer, '3d', 'desktop should use the WebGL renderer');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-lobby.png') });
 
     // Preview CRYO SNOW biome + Nova Blade live in Hangar!
     await page.click('#btn-open-hangar');
@@ -53,14 +76,22 @@ async function verify() {
     await page.click('#btn-close-drawer');
     await page.waitForTimeout(140);
 
-    // Check Story Log tab inside Story & Tech drawer
+    // Story archive, achievements and profile drawers
+    await page.click('#tab-story');
+    await page.waitForTimeout(160);
+    await page.click('#btn-close-drawer');
     await page.click('#btn-open-missions');
     await page.waitForTimeout(140);
-    await page.click('.subtab-btn:has-text("STORY")');
+    await page.click('.subtab-btn:has-text("ACHIEVEMENTS")');
+    await page.waitForTimeout(140);
+    await page.click('#btn-close-drawer');
+    await page.click('#btn-profile');
     await page.waitForTimeout(160);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-profile.png') });
     await page.click('#btn-close-drawer');
 
     // HARDCORE: one hull cell.
+    await page.click('#btn-mode');
     await page.click('[data-mode="hardcore"]');
     await page.click('#btn-start');
     await page.waitForTimeout(350);
@@ -82,6 +113,7 @@ async function verify() {
     assert.ok(snap.bestDistance > 0, 'quitting from pause should bank the run');
 
     // ENDLESS: three hull cells.
+    await page.click('#btn-mode');
     await page.click('[data-mode="endless"]');
     await page.click('#btn-start');
     await page.waitForTimeout(350);
@@ -130,6 +162,17 @@ async function verify() {
 
     await mPage.goto(baseUrl, { waitUntil: 'networkidle' });
     await mPage.waitForTimeout(320);
+    // Phone first launch: play the whole tutorial this time.
+    await mPage.tap('#btn-warning-ok');
+    await mPage.waitForTimeout(300);
+    await mPage.tap('#btn-intro-skip');
+    await mPage.waitForTimeout(1200);
+    await mPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-tutorial.png') });
+    await mPage.waitForFunction(() => window.__PHOTON_STATE__().ready === true, null, { timeout: 40000 });
+    await mPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-ready.png') });
+    await mPage.tap('#btn-ready-go');
+    await mPage.waitForTimeout(500);
+    await mPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-lobby.png') });
 
     const overflowHome = await mPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     assert.equal(overflowHome, false, 'mobile home should not overflow horizontally');
@@ -146,7 +189,7 @@ async function verify() {
     await mPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-desert-home.png') });
 
     // LITE 2D fallback and back to AUTO 3D.
-    await mPage.tap('#btn-open-settings');
+    await mPage.tap('#btn-home-settings');
     await mPage.waitForTimeout(140);
     await mPage.tap('[data-setting-option="GRAPHICS QUALITY:lite"]');
     await mPage.waitForTimeout(250);
@@ -155,7 +198,7 @@ async function verify() {
     await mPage.tap('#btn-close-drawer');
     await mPage.waitForTimeout(300);
     await mPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-lite-home.png') });
-    await mPage.tap('#btn-open-settings');
+    await mPage.tap('#btn-home-settings');
     await mPage.waitForTimeout(140);
     await mPage.tap('[data-setting-option="GRAPHICS QUALITY:auto"]');
     await mPage.waitForTimeout(250);
@@ -165,7 +208,7 @@ async function verify() {
     await mPage.waitForTimeout(140);
 
     // Enable Mobile Arcade Buttons and launch Endless mode (3 HP, 8/10 Lethal)
-    await mPage.tap('#btn-open-settings');
+    await mPage.tap('#btn-home-settings');
     await mPage.waitForTimeout(140);
     await mPage.tap('[data-setting-option="MOBILE CONTROLS:buttons"]');
     await mPage.tap('#btn-close-drawer');
@@ -184,6 +227,7 @@ async function verify() {
     for (const [minute, actId] of [[4.2, 'phase'], [20.5, 'hands'], [36, 'chaos']]) {
       await mPage.goto(`${baseUrl}/?debug=1&start=${minute}`, { waitUntil: 'networkidle' });
       await mPage.waitForTimeout(250);
+      await mPage.tap('#btn-mode');
       await mPage.tap('[data-mode="zen"]'); // no damage, so the run survives long enough to look at
       await mPage.tap('#btn-start');
       await mPage.waitForTimeout(2600);

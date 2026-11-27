@@ -217,6 +217,27 @@ void main() {
   if (pattern > 0.5 && pattern < 1.5) mark = chevrons(uv, 0.05, 1.0) * front;                 // jump
   else if (pattern > 1.5 && pattern < 2.5) mark = chevrons(uv, 0.05, -1.0) * front;           // slide
   else if (pattern > 2.5 && pattern < 3.5) mark = front * (1.0 - smoothstep(0.03, 0.06, abs(vLocal.x))) * step(0.12, uv.y) * step(uv.y, 0.88); // dodge spine
+  else if (pattern > 4.5 && pattern < 6.5) {
+    // light-train: a lit window band down both sides, a windscreen and lamps on the front
+    float yy = vLocal.y + 0.5;
+    float zm = vLocal.z * vSize.z;
+    float sideF = step(0.5, n.x);
+    float win = sideF * step(0.46, yy) * step(yy, 0.76) * step(0.2, fract(zm / 2.3));
+    float door = sideF * step(0.08, yy) * step(yy, 0.8) * (1.0 - smoothstep(0.04, 0.08, abs(fract(zm / 9.2) - 0.5)));
+    float screen = front * step(0.5, yy) * step(yy, 0.84) * step(abs(vLocal.x), 0.4);
+    float lamp = front * (1.0 - smoothstep(0.07, 0.11, length(vec2(abs(vLocal.x) - 0.32, (yy - 0.2) * 1.3))));
+    mark = win * 0.5 + door * 0.35 + screen * 0.45 + lamp * (pattern > 5.5 ? 3.2 : 0.9);
+  } else if (pattern > 6.5 && pattern < 7.5) {
+    // hover-car: a canopy stripe and tail lights on the face you see
+    float yy = vLocal.y + 0.5;
+    mark = front * (step(0.55, yy) * step(yy, 0.8) * step(abs(vLocal.x), 0.36) * 0.4);
+    mark += front * (1.0 - smoothstep(0.05, 0.09, length(vec2(abs(vLocal.x) - 0.38, (yy - 0.3) * 1.6)))) * 1.4;
+  } else if (pattern > 8.5 && pattern < 9.5) {
+    // ramp: arrows climbing the slope
+    float slope = step(0.3, vNormalE.y);
+    float cz = fract(vLocal.z * 3.0 + abs(vLocal.x) * 1.1 + uTime * 1.6);
+    mark = slope * step(0.72, cz) * step(abs(vLocal.x), 0.42);
+  }
   col += vEdge * (edge * 2.6 + halo) * vData.y;
   col += mix(vEdge, vec3(1.0), 0.55) * mark * 1.8;
   if (pattern > 2.5 && pattern < 3.5) col += vEdge * step(0.47, vLocal.y) * 0.9; // glowing cap
@@ -278,6 +299,18 @@ void main() {
     float chev = 1.0 - smoothstep(0.05, 0.1, abs(fract(vEng.x * 1.2) - 0.5 + (vUv.y * vSizeXZ.y - 0.45) * 0.8));
     col += vec3(1.0, 0.85, 0.3) * chev * nearLip * step(0.1, edgeD) * 1.6;
     alpha = 1.0;
+  } else if (vKind > 3.5 && vKind < 4.5) {
+    // pop-up warning: the floor glows and cracks where a pillar is about to rise
+    float r = length(c * vec2(1.0, vSizeXZ.y / max(vSizeXZ.x, 0.01)));
+    float crack = 1.0 - smoothstep(0.02, 0.05, abs(sin(atan(c.y, c.x) * 5.0 + r * 9.0) * r));
+    float glow = 1.0 - smoothstep(0.0, 0.5, r);
+    col = vColor * (glow * 1.4 + crack * glow * 2.2);
+    alpha = glow * 0.9;
+  } else if (vKind > 4.5) {
+    // headlight pool on the road ahead of an oncoming train
+    float fall = 1.0 - smoothstep(0.0, 0.5, abs(c.x)) ;
+    col = vColor * fall * (0.4 + 0.6 * vUv.y);
+    alpha = fall * 0.6;
   } else {
     // boost pad: chevrons streaming forward
     float t = fract(vUv.y * vSizeXZ.y * 0.45 - uTime * 2.2);

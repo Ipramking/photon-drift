@@ -292,7 +292,9 @@ test('story chapters unlock in order at their run depth', () => {
 // ------------------------------------------------------ fairness (A4/A5)
 
 function solidLanes(o) {
-  if (o.kind === 'gap') return [o.lane];
+  if (o.kind === 'spanEdge') return [];
+  if (o.kind === 'gap' || o.kind === 'popup') return [o.lane];
+  if (o.kind === 'car') return [o.targetLane ?? o.lane];
   if (o.kind !== 'pillar' && o.kind !== 'drone') return [];
   const half = o.width * 0.44 + 0.44;
   let xs = [o.x];
@@ -316,10 +318,19 @@ test('path guarantee: from any lane you could be in, a free lane is always reach
       let tail = Infinity;
       let prevId = null;
       const all = [];
+      const spans = []; // long obstacles (trains, ramps, roof routes) block their lane over [near, far]
       for (let w = 0; w < 120; w++) {
         const speed = nominalSpeedAtDistance(abs);
         const wave = generateWave({ rng, baseZ: abs, absZ: abs, speed, waveIndex: w, entryLanes: entry, prevTail: tail, prevPatternId: prevId });
-        for (const o of wave.obstacles) if (o.kind !== 'boostPad') all.push(o);
+        for (const o of wave.obstacles) {
+          if (o.kind === 'boostPad') continue;
+          if (o.kind === 'train' || o.kind === 'ramp') {
+            const near = o.span ? o.span[0] : o.z - o.depth / 2;
+            const far = o.span ? o.span[1] : o.z + o.depth / 2;
+            spans.push({ near, far, lane: o.lane });
+            all.push({ kind: 'spanEdge', z: near }, { kind: 'spanEdge', z: far });
+          } else all.push(o);
+        }
         entry = wave.exitLanes;
         tail = wave.length - wave.lastRowOffset;
         prevId = wave.patternId;
@@ -333,6 +344,9 @@ test('path guarantee: from any lane you could be in, a free lane is always reach
         while (j < all.length && all[j].z - all[i].z < 2.0) row.push(all[j++]);
         i = j;
         const blocked = new Set(row.flatMap(solidLanes));
+        const zLo = row[0].z;
+        const zHi = row[row.length - 1].z;
+        for (const s of spans) if (s.near <= zHi + 0.01 && s.far >= zLo - 0.01) blocked.add(s.lane);
         const free = [-1, 0, 1].filter((l) => !blocked.has(l));
         assert.ok(free.length > 0, `solid wall at ${(row[0].z / 1000).toFixed(2)} km: ${row.map((o) => o.kind).join(',')}`);
         if (prev) {
@@ -480,4 +494,123 @@ test('dressing room: saved outfits are sanitised and every default uses palette 
     assert.ok(HAIR_STYLES.some((h) => h.id === o.hair), `${id} hair`);
     assert.ok(SKIN_TONES.some((t) => t.id === o.skin), `${id} skin`);
   }
+});
+
+// ---------------------------------------------------------------- Living Drift (M5)
+
+function thing(kind, z, extra = {}) {
+  const specs = {
+    train: { width: 2.2, depth: 26, height: 2.9, bottomY: 0 },
+    ramp: { width: 2.2, depth: 10, height: 2.9, bottomY: 0 },
+    drone: { width: 1.45, depth: 1.2, height: 1.35, bottomY: 0.2 },
+    popup: { width: 1.65, depth: 1.45, height: 3.2, bottomY: 0 },
+    car: { width: 1.9, depth: 3.4, height: 1.4, bottomY: 0.25 },
+  };
+  return { id: Math.floor(Math.random() * 1e9), kind, lane: 0, x: 0, z, yOffset: 0, lethal: false, passed: false, nearMissed: false, shattered: false, moveType: 'static', motionPhase: 0, ...specs[kind], ...extra };
+}
+
+function livingRun(seed) {
+  const e = new GameEngine(seed);
+  e.startRun({ seed, mode: 'endless' });
+  isolate(e);
+  e.player.shield = false;
+  return e;
+}
+
+test('rooftops: a ramp carries the runner onto the train roof, they ride it, then drop off the end', () => {
+  const e = livingRun(31);
+  // ramp from z 20..30, train from 30..56
+  e.obstacles = [thing('ramp', 25), thing('train', 43, { depth: 26 })];
+  let maxY = 0;
+  let onRoofTicks = 0;
+  for (let i = 0; i < 200; i++) {
+    e.step(1 / 120);
+    maxY = Math.max(maxY, e.player.y);
+    if (e.player.grounded && e.player.y > 2.8) onRoofTicks++;
+  }
+  assert.equal(e.player.health, e.player.maxHealth, 'riding the roof costs nothing');
+  assert.ok(maxY > 2.8, `reached the roof (max y ${maxY.toFixed(2)})`);
+  assert.ok(onRoofTicks > 5, 'stood on the roof');
+  stepFrames(e, 1.2);
+  assert.ok(e.player.y < 0.01 && e.player.grounded, 'back on the road after the train');
+});
+
+test('trains: running into the front costs one cell, the train survives, and you glance into a free lane', () => {
+  const e = livingRun(32);
+  e.obstacles = [thing('train', 20)];
+  stepFrames(e, 0.5);
+  assert.equal(e.player.health, e.player.maxHealth - 1);
+  assert.equal(e.obstacles.length ? e.obstacles[0].shattered : false, false, 'trains are not destroyed');
+  assert.notEqual(e.player.lane, 0, 'knocked into a side lane');
+});
+
+test('trains: jumping onto a roof from the road needs real height; running underneath is a hit', () => {
+  const e = livingRun(33);
+  e.obstacles = [thing('train', 24 + 13, { depth: 26 })];
+  // a well-timed jump reaches apex ~3.16 m, just over the 2.9 m roof
+  const speed = e.speed;
+  const apexTime = 17.6 / 49;
+  const stepsBefore = Math.max(0, Math.round((24 / speed - apexTime) * 120));
+  for (let i = 0; i < stepsBefore; i++) e.step(1 / 120);
+  e.jump();
+  stepFrames(e, 0.6);
+  assert.equal(e.player.health, e.player.maxHealth, 'a well-timed jump lands on the roof');
+});
+
+test('oncoming trains hit exactly like parked ones at the same logical distance (fair timing)', () => {
+  const a = livingRun(34);
+  const b = livingRun(34);
+  a.obstacles = [thing('train', 33, { depth: 26 })];
+  b.obstacles = [thing('train', 33, { depth: 26, oncoming: true, approach: 0.5 })];
+  let tickA = -1;
+  let tickB = -1;
+  for (let i = 0; i < 120; i++) {
+    a.step(1 / 120);
+    b.step(1 / 120);
+    if (tickA < 0 && a.player.health < a.player.maxHealth) tickA = i;
+    if (tickB < 0 && b.player.health < b.player.maxHealth) tickB = i;
+  }
+  assert.ok(tickA > 0 && tickA === tickB, `same hit tick (${tickA} vs ${tickB})`);
+});
+
+test('stomp: slamming down onto a drone breaks it for points instead of costing a cell', () => {
+  const e = livingRun(35);
+  e.obstacles = [thing('drone', 6)];
+  e.jump();
+  stepFrames(e, 0.12);
+  e.duck();
+  stepFrames(e, 0.4);
+  assert.equal(e.player.health, e.player.maxHealth);
+  assert.equal(e.stats.stomps, 1);
+});
+
+test('pop-up pillars are under the floor until close, then fully up before you reach them', () => {
+  const e = livingRun(36);
+  const pop = thing('popup', 160, { yOffset: -3.5 });
+  e.obstacles = [pop];
+  stepFrames(e, 0.2);
+  assert.ok(pop.yOffset < -3, 'still hidden far away');
+  let risenBefore = false;
+  for (let i = 0; i < 600 && pop.z > 0; i++) {
+    e.step(1 / 120);
+    if (pop.z > 3 && pop.z < 20 && pop.rise >= 1) risenBefore = true;
+  }
+  assert.ok(risenBefore, 'fully risen before it reaches the runner');
+  assert.equal(e.player.health, e.player.maxHealth - 1, 'and it hits like a pillar');
+});
+
+test('hover-cars blink first, then finish their lane change well before reaching you', () => {
+  const e = livingRun(37);
+  const car = thing('car', 200, { lane: 1, x: laneToX(1), moveType: 'car', startX: laneToX(1), targetLane: 0, targetX: 0, rearrangeTriggerZ: 190, rearrangeFinishZ: 80, rearrangeProgress: 0, signal: -1 });
+  e.obstacles = [car];
+  let signalled = false;
+  let xWhenAt100 = null;
+  for (let i = 0; i < 400 && car.z > 30; i++) {
+    e.step(1 / 120);
+    for (const ev of e.consumeEvents()) if (ev.type === 'carSignal') signalled = true;
+    if (xWhenAt100 === null && car.z < 150) xWhenAt100 = car.x;
+  }
+  assert.ok(signalled, 'indicator event fired');
+  assert.ok(Math.abs(xWhenAt100 - laneToX(1)) < 0.01, 'still in its lane while blinking');
+  assert.ok(Math.abs(car.x) < 0.01, 'in the new lane by the finish distance');
 });

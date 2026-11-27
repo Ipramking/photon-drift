@@ -635,6 +635,31 @@ export class SynthAudio {
           this._tone({ type: 'sine', freqStart: 880, freqEnd: 1120, duration: 0.09, volume: 0.14 });
           count++;
           break;
+        // ---- Living Drift (M5) tells: every mover is heard before it matters
+        case 'trainHorn':
+          // two-tone horn from far away
+          this._tone({ type: 'sawtooth', freqStart: 233, freqEnd: 228, duration: 0.42, volume: 0.13 });
+          this._tone({ type: 'sawtooth', freqStart: 294, freqEnd: 288, duration: 0.42, volume: 0.1 });
+          count++;
+          break;
+        case 'carSignal':
+          // indicator: three soft clicks
+          for (let k = 0; k < 3; k++) this._tone({ type: 'square', freqStart: 1400, freqEnd: 1100, duration: 0.025, volume: 0.07, delay: k * 0.167 });
+          count++;
+          break;
+        case 'popupRise':
+          this._tone({ type: 'sine', freqStart: 70, freqEnd: 140, duration: 0.3, volume: 0.2 });
+          count++;
+          break;
+        case 'stomp':
+          this._tone({ type: 'square', freqStart: 160, freqEnd: 60, duration: 0.18, volume: 0.26 });
+          this._playNoise(now, 0.12, 0.2, this.sfxGain);
+          count++;
+          break;
+        case 'stompPull':
+          this._tone({ type: 'sine', freqStart: 700, freqEnd: 1400, duration: 0.14, volume: 0.14 });
+          count++;
+          break;
         case 'crash':
           this._tone({ type: 'sawtooth', freqStart: 180, freqEnd: 32, duration: 0.5, volume: 0.36 });
           this._playNoise(now, 0.3, 0.3, this.sfxGain);

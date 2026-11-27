@@ -18,7 +18,7 @@ import {
   nominalSpeedAtDistance,
 } from './config.js';
 import { createRng } from './rng.js';
-import { TUTORIAL_STEPS, buildTutorialWave, generateWave, resetPatternIds } from './patterns.js';
+import { TUTORIAL_STEPS, buildTutorialWave, debugBuildPattern, generateWave, resetPatternIds } from './patterns.js';
 import { STORY_CHAPTERS, getNextTriggeredChapter } from './story.js';
 
 const TRAIL_LENGTH = 48;
@@ -197,6 +197,8 @@ export class GameEngine {
       hyperSurgeTimer: 0,
       boardTimer: 0,
       spinAngle: 0,
+      slamming: false,
+      groundY: 0, // height of what is under the runner (0 = road, train roofs, ramps)
     };
 
     this.stats = {
@@ -254,6 +256,17 @@ export class GameEngine {
    * Debug only (?debug=1&start=<minutes>): jumps a fresh run to a distance so later
    * acts can be previewed. Debug runs are never banked or saved.
    */
+  /** Debug only: clear the road and drop one named pattern ahead (screenshots, tuning). */
+  debugSpawn(patternId, z = 130) {
+    const built = debugBuildPattern(patternId, { rng: this.rng, baseZ: z, speed: this.speed });
+    if (!built) return false;
+    this.obstacles = built.obstacles;
+    this.collectibles = built.collectibles;
+    this.phantomHands = [];
+    this.nextWaveAbs = this.distance + z + 400;
+    return true;
+  }
+
   debugJumpTo(meters) {
     this.debugRun = true;
     this.distance = meters;
@@ -370,7 +383,7 @@ export class GameEngine {
       p.duckTimer = 0;
       p.scaleX = 0.76;
       p.scaleY = 1.32;
-      this._spawnBurst(p.x, 0.25, 0, this._activeOrbColor(), 10, 5.5);
+      this._spawnBurst(p.x, p.y + 0.25, 0, this._activeOrbColor(), 10, 5.5);
       this._emit('jump');
       return true;
     }
@@ -381,8 +394,9 @@ export class GameEngine {
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
     const p = this.player;
     p.duckHeld = held;
-    if (!p.grounded && p.y > 0.15) {
+    if (!p.grounded && p.y > p.groundY + 0.15) {
       p.vy = Math.min(p.vy, PHYSICS.slamVelocity);
+      p.slamming = true;
       p.duckTimer = PHYSICS.duckDuration * 0.7;
       p.scaleX = 0.72;
       p.scaleY = 1.36;
@@ -663,24 +677,44 @@ export class GameEngine {
       p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
     }
 
+    // Ground under the runner: the road, a ramp, or a train roof (the second level).
+    let ground = this._groundHeightAt(p.x);
+    p.groundY = ground;
+    if (p.grounded) {
+      if (ground < p.y - 0.02) {
+        // ran off the end of a roof or stepped sideways off it: fall
+        p.grounded = false;
+        p.vy = Math.min(p.vy, 0);
+        p.coyoteTimer = PHYSICS.coyoteTime;
+      } else if (ground <= p.y + 0.6) {
+        p.y = ground; // walking up a ramp, or standing on a roof
+      }
+      // anything taller than a step is a wall (a train front or side): collision handles it
+    }
     if (!p.grounded) {
       const prevVy = p.vy;
       p.vy += PHYSICS.gravity * dt;
       p.y += p.vy * dt;
-      if (p.y <= 0) {
-        p.y = 0;
+      // Land on the roof only when coming down onto it from above; otherwise the road.
+      const landY = p.prevY >= ground - 0.35 ? ground : 0;
+      if (p.y <= landY && p.vy <= 0) {
+        p.y = landY;
+        ground = landY;
+        p.groundY = landY;
         p.vy = 0;
         p.grounded = true;
         const hardSlam = prevVy <= PHYSICS.slamVelocity * 0.75;
+        p.slamming = false;
         p.scaleX = hardSlam ? 1.45 : 1.26;
         p.scaleY = hardSlam ? 0.55 : 0.78;
         if (hardSlam) {
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.32);
-          this._spawnRing(p.x, 0.08, 0, this._activeOrbColor());
-          this._spawnBurst(p.x, 0.15, 0, this._activeOrbColor(), 14, 7.5);
+          this._spawnRing(p.x, ground + 0.08, 0, this._activeOrbColor());
+          this._spawnBurst(p.x, ground + 0.15, 0, this._activeOrbColor(), 14, 7.5);
+          this._stompShockwave();
           this._emit('slamLand');
         } else {
-          this._spawnBurst(p.x, 0.1, 0, this._activeOrbColor(), 5, 3.5);
+          this._spawnBurst(p.x, ground + 0.1, 0, this._activeOrbColor(), 5, 3.5);
         }
         this._tryConsumeJump();
       }
@@ -954,27 +988,47 @@ export class GameEngine {
         obs.motionPhase += dt * obs.sweepFreq * motion;
         obs.x = obs.baseX + Math.sin(obs.motionPhase + obs.sweepPhase) * obs.sweepAmp;
       }
+      if (obs.kind === 'swing') {
+        obs.motionPhase += dt * obs.swingFreq * motion;
+        obs.x = obs.baseX + Math.sin(obs.motionPhase + obs.swingPhase) * obs.swingAmp;
+      }
+      if (obs.kind === 'popup') {
+        // Rises from ~1.0 s out to fully up ~0.6 s out (scaled by speed).
+        const startZ = this.speed * 1.0;
+        const endZ = this.speed * 0.6;
+        const t = clamp((startZ - obs.z) / Math.max(1, startZ - endZ), 0, 1);
+        const prevRise = obs.rise || 0;
+        obs.rise = t;
+        obs.yOffset = -(obs.height + 0.3) * (1 - smoothstep(t));
+        if (prevRise === 0 && t > 0) this._emit('popupRise');
+      }
+      if (obs.oncoming && !obs.horn && obs.z < this.viewZ * 0.92) {
+        obs.horn = true;
+        this._emit('trainHorn');
+      }
       if (obs.moveType === 'glide' && typeof obs.baseX === 'number') {
         obs.motionPhase += dt * obs.glideFreq * motion;
         obs.x = obs.baseX + Math.sin(obs.motionPhase + obs.glidePhase) * obs.glideAmp;
       }
 
       // Rearranging rows (13:00+) and Phantom Hand moves (20:00+).
-      if ((obs.moveType === 'rearrange' || obs.moveType === 'hand') && typeof obs.targetX === 'number') {
+      if ((obs.moveType === 'rearrange' || obs.moveType === 'hand' || obs.moveType === 'car') && typeof obs.targetX === 'number') {
         if (obs.z <= obs.rearrangeTriggerZ) {
           const span = Math.max(1, obs.rearrangeTriggerZ - obs.rearrangeFinishZ);
           const rawT = clamp((obs.rearrangeTriggerZ - obs.z) / span, 0, 1);
           const prevT = obs.rearrangeProgress || 0;
           obs.rearrangeProgress = rawT;
-          // First 24% is a clear telegraph; the rest slides the obstacle into place.
-          const moveT = rawT <= 0.24 ? 0 : smoothstep((rawT - 0.24) / 0.76);
+          // A clear telegraph first (cars: indicators blink 3x), then the obstacle slides into place.
+          const tell = obs.moveType === 'car' ? 0.4 : 0.24;
+          const moveT = rawT <= tell ? 0 : smoothstep((rawT - tell) / (1 - tell));
+          if (obs.moveType === 'car' && prevT === 0 && rawT > 0) this._emit('carSignal');
           obs.x = obs.startX + (obs.targetX - obs.startX) * moveT;
           if (obs.moveType === 'hand') obs.yOffset = Math.sin(moveT * Math.PI) * 1.15;
-          if (prevT === 0 && rawT > 0) this._emit('rearrangeTelegraph', { byHand: obs.moveType === 'hand' });
+          if (prevT === 0 && rawT > 0 && obs.moveType !== 'car') this._emit('rearrangeTelegraph', { byHand: obs.moveType === 'hand' });
           if (prevT < 1 && rawT >= 1) {
             obs.lane = obs.targetLane;
             obs.yOffset = 0;
-            this._spawnBurst(obs.x, 0.2, obs.z, obs.moveType === 'hand' ? '#c77dff' : '#00f5ff', 7, 5);
+            if (obs.moveType !== 'car') this._spawnBurst(obs.x, 0.2, obs.z, obs.moveType === 'hand' ? '#c77dff' : '#00f5ff', 7, 5);
           }
         }
       }
@@ -983,7 +1037,9 @@ export class GameEngine {
         const halfDepth = obs.depth * 0.5 + 0.42;
         // Swept test: did the obstacle's span cross the player's slab this tick?
         if (obs.z < halfDepth && prevZ > -halfDepth) {
-          if (obs.kind === 'boostPad') {
+          if (obs.kind === 'ramp') {
+            // walkable: handled by the ground height
+          } else if (obs.kind === 'boostPad') {
             if (!obs.triggered && bounds.minY < 0.45 && Math.abs(this.player.x - obs.x) < obs.width * 0.52) {
               obs.triggered = true;
               this._triggerBoostPad(obs);
@@ -1052,6 +1108,71 @@ export class GameEngine {
     }
   }
 
+  /** Highest walkable surface under x at the runner's position (road = 0). */
+  _groundHeightAt(x) {
+    let ground = 0;
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const o = this.obstacles[i];
+      if (o.shattered || o.oncoming || (o.kind !== 'train' && o.kind !== 'ramp')) continue;
+      const half = o.depth * 0.5;
+      if (o.z - half > 0 || o.z + half < 0) continue;
+      if (Math.abs(x - o.x) > o.width * 0.5) continue;
+      if (o.kind === 'train') ground = Math.max(ground, o.height);
+      else ground = Math.max(ground, o.height * clamp((half - o.z) / o.depth, 0, 1));
+    }
+    return ground;
+  }
+
+  /** Most things shatter when you hit them; a train survives and you glance off into a free lane. */
+  _breakOrGlance(obs) {
+    if (obs.kind === 'train') {
+      obs.hitOnce = true;
+      this._knockAside(obs);
+    } else {
+      obs.shattered = true;
+    }
+  }
+
+  /** After glancing off a train: push the runner one lane away from it, if that lane is open. */
+  _knockAside(obs) {
+    const p = this.player;
+    const dir = p.x >= obs.x ? 1 : -1;
+    for (const d of [dir, -dir]) {
+      const lane = p.lane + d;
+      if (!LANES.includes(lane)) continue;
+      const blocked = this.obstacles.some(
+        (o) => !o.shattered && o !== obs && o.lane === lane && (o.kind === 'train' || o.kind === 'pillar' || o.kind === 'car') && Math.abs(o.z) < o.depth * 0.5 + 2
+      );
+      if (!blocked) {
+        p.lane = lane;
+        return;
+      }
+    }
+  }
+
+  /** A hard slam landing pulls in shards around you and super-charges a boost pad underfoot. */
+  _stompShockwave() {
+    const p = this.player;
+    let pulled = 0;
+    for (const item of this.collectibles) {
+      if (item.kind !== 'shard' || item.collected) continue;
+      if (item.z > -2 && item.z < 16 && Math.abs(item.x - p.x) < 3.4) {
+        item.collected = true;
+        this._collectItem(item);
+        pulled++;
+      }
+    }
+    for (const o of this.obstacles) {
+      if (o.kind === 'boostPad' && !o.triggered && Math.abs(o.z) < o.depth * 0.5 + 1.5 && Math.abs(o.x - p.x) < o.width * 0.6) {
+        o.triggered = true;
+        this._triggerBoostPad(o);
+        p.boostTimer = PHYSICS.boostPadDuration * 2;
+        this._spawnPopup('SUPER BOOST', p.x, p.y + 2.3, '#39ff14');
+      }
+    }
+    if (pulled > 0) this._emit('stompPull', { count: pulled });
+  }
+
   _triggerBoostPad(obs) {
     const p = this.player;
     p.boostTimer = PHYSICS.boostPadDuration;
@@ -1075,6 +1196,16 @@ export class GameEngine {
 
     const lift = obs.yOffset || 0;
     if (obs.kind === 'gap') return bounds.minY < 0.28;
+    if (obs.kind === 'ramp' || obs.hitOnce) return false;
+    if (obs.kind === 'train') {
+      // Standing on (or jumping over) the roof is safe; the front and sides are not.
+      if (!obs.oncoming && bounds.minY >= obs.height - 0.35) return false;
+      return bounds.minY < obs.height - 0.12;
+    }
+    if (obs.kind === 'swing') {
+      if (obs.high) return bounds.maxY > obs.bottomY + 0.08 && bounds.minY < obs.bottomY + obs.height;
+      return bounds.minY < obs.height - 0.14;
+    }
     if (obs.kind === 'phaseGate') return true;
     if (obs.kind === 'barrier') return bounds.minY < obs.bottomY + lift + obs.height - 0.14;
     if (obs.kind === 'beam') {
@@ -1095,6 +1226,23 @@ export class GameEngine {
     const palette = this.getPalette();
     const modeSpec = this.getModeSpec();
     const isChasm = obs.kind === 'gap';
+
+    // Stomp (slam from above) breaks drones (GAME-DESIGN §4, Subway Surfers City's stomp).
+    if (obs.kind === 'drone' && p.slamming && p.y > obs.bottomY + obs.height * 0.35) {
+      obs.shattered = true;
+      this.stats.stomps = (this.stats.stomps || 0) + 1;
+      const pts = Math.round(200 * this._scoreMultiplier());
+      this.score += pts;
+      this._incrementCombo(2);
+      this._bouncePlayer();
+      p.slamming = false;
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.4);
+      this._spawnBurst(obs.x, obs.bottomY + 0.6, 0, '#ffd166', 20, 10);
+      this._spawnRing(obs.x, obs.bottomY + 0.5, 0, '#ffd166');
+      this._spawnPopup(`STOMP! +${pts}`, p.x, p.y + 1.8, '#ffd166');
+      this._emit('stomp', { points: pts });
+      return;
+    }
 
     // 1. Matching phase gate (or Hyper-Surge) -> shatter.
     if (obs.kind === 'phaseGate' && (p.phase === obs.phase || p.hyperSurgeTimer > 0)) {
@@ -1154,7 +1302,7 @@ export class GameEngine {
       this.flashColor = '#9ff7ff';
       this.flashAlpha = 0.35;
       if (isChasm) this._bouncePlayer();
-      else obs.shattered = true;
+      else this._breakOrGlance(obs);
       this._spawnRing(p.x, p.y + 0.4, 0, '#9ff7ff');
       this._spawnBurst(p.x, p.y + 0.4, 0, '#9ff7ff', 20, 10);
       this._spawnPopup('BOARD SMASHED!', p.x, p.y + 1.8, '#9ff7ff');
@@ -1176,9 +1324,9 @@ export class GameEngine {
       if (isChasm) {
         this._bouncePlayer();
       } else {
-        obs.shattered = true;
+        this._breakOrGlance(obs);
         for (const other of this.obstacles) {
-          if (other !== obs && other.kind !== 'gap' && other.kind !== 'boostPad' && other.z > -4 && other.z < 18) {
+          if (other !== obs && other.kind !== 'gap' && other.kind !== 'boostPad' && other.kind !== 'train' && other.kind !== 'ramp' && other.z > -4 && other.z < 18) {
             other.shattered = true;
           }
         }
@@ -1191,7 +1339,7 @@ export class GameEngine {
     // 6. Zen Drift: no damage, soft rebound.
     if (modeSpec.noCrash) {
       if (isChasm) this._bouncePlayer();
-      else obs.shattered = true;
+      else this._breakOrGlance(obs);
       this.stats.zenHits += 1;
       this.combo = 0;
       this.multiplier = 1;
@@ -1224,7 +1372,7 @@ export class GameEngine {
     this.combo = 0;
     this.multiplier = 1;
     p.invulnTimer = PHYSICS.damageInvulnDuration;
-    obs.shattered = true;
+    this._breakOrGlance(obs);
     this.hitstopTimer = 0.04;
     this.shakeIntensity = 0.62;
     this.flashColor = '#ff8c24';

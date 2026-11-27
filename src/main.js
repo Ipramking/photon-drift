@@ -1971,7 +1971,7 @@ syncScreens();
 runFirstLaunchFlow();
 
 // ?debug=1 only: force a crash so tests can check the RUN AGAIN path.
-if (DEBUG) window.__PHOTON_DEBUG__ = { renderer: () => renderer, crash: () => engine.state === 'playing' && engine._triggerCrash({ kind: 'debug' }) };
+if (DEBUG) window.__PHOTON_DEBUG__ = { renderer: () => renderer, engine: () => engine, spawn: (id, z) => engine.debugSpawn(id, z), crash: () => engine.state === 'playing' && engine._triggerCrash({ kind: 'debug' }) };
 window.__PHOTON_STATE__ = () => ({
   ...engine.getSnapshot(),
   drawer: activeDrawer,

@@ -31,7 +31,7 @@ The milestone column shows when each part is due (see README → Milestones).
 | G1 Health redesign + Repair Cell + pity timer + modes | M1 | [x] | [x] | [ ] | every hit −1; chasm is the only instant end; repair arrives ≤ 25 s after a hit | *(Claude, 2026-11-26)*
 | G2 Speed curve + act timeline + tempo scalar | M1 | [x] | [x] | [ ] | timeline test: no act content before its distance | *(Claude, 2026-11-26)*
 | G3 Shape language (jump / slide / dodge / phase) | M1 | [x] | [x] | [ ] | 5 testers name the right move from a still frame | *(Claude, 2026-11-26)*
-| G4 Moving obstacles + rooftops + stomp | M5 | [ ] | [ ] | [ ] | every mover shows its tell; solver passes |
+| G4 Moving obstacles + rooftops + stomp | M5 | [x] | [x] | [ ] | every mover shows its tell; solver passes | *(Claude, 2026-11-27: parked + oncoming light-trains, ramps onto roofs, roof-to-roof jumps, hover-cars with indicators, swing arms, pop-up pillars, stomp breaks drones + pulls shards + super-boosts)*
 | G5 Architect's Hands (6 moves) + Encounters | M5 | [ ] | [ ] | [ ] | shadow or bracket ≥ 1 s ahead; full repair on surviving |
 | G6 Glitch traps ×8 + fair rules + habit learning | M5 | [ ] | [ ] | [ ] | tell ≥ 0.6 s; never kill instantly; Daily still identical |
 | G7 Vertigo V0–V5 + setting + flash limit | M5 | [ ] | [ ] | [ ] | ≤ 3 flashes/s in every sector; Off fully disables it |

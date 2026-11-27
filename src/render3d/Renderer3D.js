@@ -25,9 +25,11 @@ import { buildBoard, createRunner } from './runner.js';
 import { LobbyScene } from './lobby.js';
 import { DressingRoomScene } from './dressingroom.js';
 
-const MAX_BOXES = 220;
+const MAX_BOXES = 320;
 const MAX_GATES = 48;
-const MAX_DECALS = 40;
+const MAX_DECALS = 64;
+const MAX_RAMPS = 8;
+const SWING_PIVOT_Y = 7.4;
 const MAX_SHARDS = 140;
 const MAX_POINTS = 256;
 const TRAIL_N = 48;
@@ -367,6 +369,23 @@ export class Renderer3D {
     scene.add(this.shards);
     this.powerups = new Map();
     this.drones = [];
+    this.swings = [];
+
+    // Ramps (M5): a wedge drawn with the box shader (arrows climb the slope).
+    const wedge = new THREE.BoxGeometry(1, 1, 1);
+    const wp = wedge.attributes.position;
+    for (let i = 0; i < wp.count; i++) {
+      // local z = +0.5 is the end nearest the runner: drop its top edge to the floor
+      if (wp.getY(i) > 0.4 && wp.getZ(i) > 0.4) wp.setY(i, -0.5);
+    }
+    wedge.computeVertexNormals();
+    const rampGeo = instancedFrom(wedge);
+    this.rampWriter = new InstanceWriter(rampGeo, { iPos: 3, iSize: 3, iFill: 3, iEdge: 3, iData: 3 }, MAX_RAMPS);
+    this.rampMat = new THREE.ShaderMaterial({ vertexShader: BOX_VERT, fragmentShader: BOX_FRAG, uniforms: { ...boxUniforms() } });
+    this.ramps = new THREE.Mesh(rampGeo, this.rampMat);
+    this.ramps.frustumCulled = false;
+    this.ramps.renderOrder = 2;
+    scene.add(this.ramps);
     this.hands = [];
 
     // Human runners (M3) load lazily; the craft is the fallback until they're ready.
@@ -830,9 +849,14 @@ export class Renderer3D {
     const bw = this.boxWriter;
     const gw = this.gateWriter;
     const dw = this.decalWriter;
+    const rw = this.rampWriter;
     bw.reset();
     gw.reset();
     dw.reset();
+    rw.reset();
+    let swingIdx = 0;
+    this.rampMat.uniforms.uTime.value = time;
+    this.rampMat.uniforms.uFog.value = this.col.fogColor;
     const pal = engine.getPalette();
     const mirrorA = this.quality.mirror ? 0.28 : 0;
     const fill = this._fillTmp || (this._fillTmp = new THREE.Color());
@@ -841,8 +865,16 @@ export class Renderer3D {
 
     for (let i = 0; i < engine.obstacles.length; i++) {
       const o = engine.obstacles[i];
-      const z = o.z + zShift;
-      if (o.shattered || z < -9 || z > farZ + 4) continue;
+      let z = o.z + zShift;
+      if (o.kind === 'train' || o.kind === 'ramp') {
+        // long obstacles: cull by their ends; oncoming trains are drawn further out and close faster
+        let near = z - o.depth / 2;
+        // It waits at the horizon (headlights on, horn), then charges and closes faster than
+        // the road; it still arrives exactly when its logical distance says (fair timing).
+        if (o.approach && near > 0) near = Math.min(near * (1 + o.approach), Math.max(near, farZ - 2));
+        if (o.shattered || near > farZ + 4 || near + o.depth < -9) continue;
+        z = near + o.depth / 2;
+      } else if (o.shattered || z < -9 || z > farZ + 4) continue;
       const lift = o.yOffset || 0;
       switch (o.kind) {
         case 'pillar': {
@@ -891,6 +923,71 @@ export class Renderer3D {
         case 'gap':
           dw.push({ iPos: [o.x, 0.015, z], iSize: [o.width, 1, o.depth], iColor: this._color('#ff5a1f'), iKind: 0 });
           break;
+        case 'train': {
+          const danger = o.oncoming;
+          fill.set(danger ? '#1c0408' : '#04161f');
+          edge.copy(this._color(danger ? '#ff2b55' : '#00e5ff')).multiplyScalar(danger ? 1.25 : 0.95);
+          bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [danger ? 6 : 5, 0.7, mirrorA] });
+          // roof light strip (the second level reads at a glance)
+          bw.push({ iPos: [o.x, o.height + 0.03, z], iSize: [o.width * 0.86, 0.06, o.depth * 0.97], iFill: fill, iEdge: this._tmpColor.copy(edge).multiplyScalar(0.8), iData: [0, 0.55, 0] });
+          if (danger && z - o.depth / 2 > 4) {
+            const nearZ = z - o.depth / 2;
+            const len = Math.min(26, nearZ - 2);
+            dw.push({ iPos: [o.x, 0.02, nearZ - len / 2], iSize: [o.width * 0.95, 1, len], iColor: this._color('#fff2d6'), iKind: 5 });
+          }
+          break;
+        }
+        case 'ramp':
+          fill.set('#04140a');
+          edge.copy(this._color('#39ff14'));
+          rw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [9, 1, 0] });
+          break;
+        case 'car': {
+          fill.set('#1a1004');
+          edge.copy(this._color('#ff9e00'));
+          const y0 = o.bottomY + lift;
+          bw.push({ iPos: [o.x, y0 + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [7, 1, mirrorA] });
+          // indicators blink 3x on the side it is moving to, before it moves
+          const signalling = o.moveType === 'car' && o.rearrangeProgress > 0 && o.rearrangeProgress < 0.42;
+          const on = signalling && Math.floor(time * 6) % 2 === 0;
+          for (const side of [-1, 1]) {
+            const lit = on && side === o.signal;
+            const c = this._tmpColor.copy(this._color('#ffb000')).multiplyScalar(lit ? 3.2 : 0.25);
+            bw.push({ iPos: [o.x + side * (o.width / 2 - 0.14), y0 + o.height * 0.42, z - o.depth / 2 - 0.03], iSize: [0.3, 0.18, 0.06], iFill: c, iEdge: c, iData: [0, 1, 0] });
+          }
+          // hover glow under the car
+          dw.push({ iPos: [o.x, 0.02, z], iSize: [o.width * 0.9, 1, o.depth * 0.9], iColor: this._color('#ff9e00'), iKind: 4 });
+          break;
+        }
+        case 'swing': {
+          fill.set('#22041c');
+          edge.copy(this._color('#ff2bd6'));
+          const by = o.bottomY + o.height / 2;
+          bw.push({ iPos: [o.x, by, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [o.high ? 2 : 1, 1, mirrorA] });
+          let model = this.swings[swingIdx];
+          if (!model) {
+            model = this._buildSwing();
+            this.swings.push(model);
+            this.scene.add(model.group);
+          }
+          swingIdx++;
+          model.group.visible = true;
+          model.update(o.x, by + o.height / 2, -z);
+          // arc trail on the floor
+          dw.push({ iPos: [o.baseX, 0.03, z], iSize: [o.swingAmp * 2 + 1.4, 1, 0.45], iColor: this._color('#ff2bd6'), iKind: 3 });
+          break;
+        }
+        case 'popup': {
+          const risen = o.rise || 0;
+          fill.set('#2a0a02');
+          edge.copy(this._color('#ff5a1f')).multiplyScalar(1.1);
+          if (risen > 0) bw.push({ iPos: [o.x, lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [3, 1, risen >= 1 ? mirrorA : 0] });
+          if (risen < 1) {
+            const pulse = 0.55 + 0.45 * Math.sin(time * 10);
+            dw.push({ iPos: [o.x, 0.025, z], iSize: [2.2, 1, 2.6], iColor: this._tmpColor.copy(this._color('#ff5a1f')).multiplyScalar(pulse), iKind: 4 });
+          }
+          break;
+        }
         case 'boostPad':
           dw.push({ iPos: [o.x, 0.02, z], iSize: [o.width, 1, o.depth], iColor: this._color('#39ff14'), iKind: 1 });
           break;
@@ -898,7 +995,9 @@ export class Renderer3D {
           break;
       }
       // Telegraphs: target bracket for rearranging rows, rail for gliders.
-      if ((o.moveType === 'rearrange' || o.moveType === 'hand') && o.rearrangeProgress > 0 && o.rearrangeProgress < 1 && z > 2) {
+      if (o.moveType === 'car' && o.rearrangeProgress > 0 && o.rearrangeProgress < 1 && z > 2) {
+        dw.push({ iPos: [o.targetX, 0.03, z], iSize: [2.2, 1, 3.6], iColor: this._tmpColor.copy(this._color('#ffb000')).multiplyScalar(0.7), iKind: 2 });
+      } else if ((o.moveType === 'rearrange' || o.moveType === 'hand') && o.rearrangeProgress > 0 && o.rearrangeProgress < 1 && z > 2) {
         const pulse = 0.6 + 0.4 * Math.sin(time * 14);
         dw.push({ iPos: [o.targetX, 0.03, z], iSize: [2.2, 1, 1.8], iColor: this._tmpColor.copy(this._color(o.moveType === 'hand' ? '#c77dff' : '#00f5ff')).multiplyScalar(pulse), iKind: 2 });
       } else if (o.moveType === 'glide' && z > 0) {
@@ -906,10 +1005,38 @@ export class Renderer3D {
       }
     }
     for (let i = droneIdx; i < this.drones.length; i++) this.drones[i].group.visible = false;
+    for (let i = swingIdx; i < this.swings.length; i++) this.swings[i].group.visible = false;
+    rw.commit();
     bw.commit();
     gw.commit();
     dw.commit();
     this.mirror.visible = mirrorA > 0;
+  }
+
+  /** Swing arm: a glowing rod from an overhead pivot down to the bob (the bob is a box). */
+  _buildSwing() {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: hdr('#ff2bd6', 2.2) });
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 6), mat);
+    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), new THREE.MeshBasicMaterial({ color: hdr('#ff9be8', 2.6) }));
+    group.add(rod, hub);
+    const from = new THREE.Vector3();
+    const to = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    return {
+      group,
+      update(x, y, z) {
+        from.set(0, SWING_PIVOT_Y, z);
+        to.set(x, y, z);
+        hub.position.copy(from);
+        dir.subVectors(to, from);
+        const len = dir.length();
+        rod.position.addVectors(from, to).multiplyScalar(0.5);
+        rod.scale.set(1, len, 1);
+        rod.quaternion.setFromUnitVectors(up, dir.normalize());
+      },
+    };
   }
 
   _syncCollectibles(engine, zShift, farZ, time) {

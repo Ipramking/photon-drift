@@ -14,15 +14,21 @@ export const RUN_TIMELINE = {
   slalom: 0.75,
   jumpThenDuck: 1.0,
   pits: 1.5,
+  trains: 2.5, // parked light-trains (static, Act 0)
   phase: 4, // first colour gates
   phaseSplit: 5.5,
   phaseWall: 7,
   phaseDouble: 8.5,
   motion: 10, // moving obstacles (sliders first)
+  rooftops: 10.25, // ramps up onto train roofs
+  oncoming: 10.75, // oncoming light-trains
   drones: 11,
+  traffic: 11.5, // hover-cars that change lanes (indicators first)
   gauntlet: 12,
   rearrange: 13,
   glitch: 16, // glitch traps (milestone M5)
+  swing: 16.5, // neon swing arms
+  popups: 17, // pop-up pillars
   hands: 20, // the Architect's Hands
   deep: 30, // deepest effects (milestone M5)
   chaos: 35, // everything mixed at random
@@ -749,7 +755,52 @@ export const OBSTACLE_SPECS = {
     color: '#00f5ff',
     accent: '#39ff14',
   },
+  // Living Drift (M5). Trains are long (depth is set per train); the roof is a second level.
+  train: {
+    width: 2.2,
+    depth: 26,
+    height: 2.9,
+    bottomY: 0,
+    color: '#00f5ff',
+    accent: '#9ff7ff',
+  },
+  ramp: {
+    width: 2.2,
+    depth: 10,
+    height: 2.9,
+    bottomY: 0,
+    color: '#39ff14',
+    accent: '#9dff8a',
+  },
+  car: {
+    width: 1.9,
+    depth: 3.4,
+    height: 1.4,
+    bottomY: 0.25,
+    color: '#ff9e00',
+    accent: '#ffd166',
+  },
+  swing: {
+    width: 1.5,
+    depth: 0.9,
+    height: 1.05,
+    bottomY: 0,
+    color: '#ff2bd6',
+    accent: '#ff9be8',
+  },
+  popup: {
+    width: 1.65,
+    depth: 1.45,
+    height: 3.2,
+    bottomY: 0,
+    color: '#ff5a1f',
+    accent: '#ffb36b',
+  },
 };
+
+// Kinds that form a walkable second level (roofs), and kinds that never collide.
+export const ROOF_KINDS = new Set(['train']);
+export const WALKABLE_KINDS = new Set(['ramp']);
 
 // ---------------------------------------------------------------------------
 // Nominal speed curve helpers. Speed is piecewise-linear in time, so distance is

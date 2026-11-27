@@ -1058,8 +1058,31 @@ export class NeonRenderer {
     else if (obs.kind === 'beam') this._drawBeam(ctx, view, obs, engine.time);
     else if (obs.kind === 'phaseGate') this._drawPhaseGate(ctx, view, obs, engine);
     else if (obs.kind === 'drone') this._drawDrone(ctx, view, obs, engine.time);
+    else this._drawLivingObstacle(ctx, view, obs, engine.time);
 
     ctx.globalAlpha = prevAlpha;
+  }
+
+  /** LITE fallback for the M5 obstacles: simple neon boxes in their signature colours. */
+  _drawLivingObstacle(ctx, view, obs, time) {
+    const lift = obs.yOffset || 0;
+    let stroke = '#00f5ff';
+    let height = obs.height;
+    let bottom = obs.bottomY || 0;
+    if (obs.kind === 'train') stroke = obs.oncoming ? '#ff2b55' : '#00e5ff';
+    else if (obs.kind === 'ramp') {
+      stroke = '#39ff14';
+      height = obs.height * 0.5;
+    } else if (obs.kind === 'car') {
+      const blink = obs.rearrangeProgress > 0 && obs.rearrangeProgress < 0.42 && Math.floor(time * 6) % 2 === 0;
+      stroke = blink ? '#ffe066' : '#ff9e00';
+    } else if (obs.kind === 'swing') stroke = '#ff2bd6';
+    else if (obs.kind === 'popup') {
+      if (!(obs.rise > 0)) return;
+      stroke = '#ff5a1f';
+      bottom = lift;
+    } else return;
+    this._drawBox3D(ctx, view, obs.x, bottom + (obs.kind === 'car' ? lift : 0), obs.z, obs.width, height, obs.depth, 'rgba(8, 14, 30, 0.92)', 'rgba(4, 8, 20, 0.92)', 'rgba(20, 30, 60, 0.9)', stroke);
   }
 
   _drawBox3D(ctx, view, x, bottomY, z, width, height, depth, fillFront, fillSide, fillTop, strokeColor) {

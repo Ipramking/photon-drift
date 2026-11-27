@@ -47,6 +47,22 @@ function makeObstacle(kind, lane, z, extra = {}) {
   };
 }
 
+function makeTrain(lane, nearZ, length, extra = {}) {
+  return makeObstacle('train', lane, nearZ + length / 2, { depth: length, ...extra });
+}
+
+/**
+ * Rows for long obstacles: one row at every start and end, each listing the lanes that are
+ * really blocked there (a short train ending early frees its lane for the next wave).
+ */
+function spanRows(spans) {
+  const edges = [...new Set(spans.flatMap((sp) => [sp.from, sp.to]))].sort((a, b) => a - b);
+  return edges.map((offset) => ({
+    offset,
+    solid: [...new Set(spans.filter((sp) => sp.from <= offset + 0.01 && sp.to >= offset - 0.01).map((sp) => sp.lane))],
+  }));
+}
+
 function makeShard(lane, z, y = 0.72) {
   return { id: nextEntityId++, kind: 'shard', lane, x: laneToX(lane), y, z, collected: false };
 }
@@ -323,6 +339,181 @@ const PATTERNS = {
     };
   },
 
+  // ---------------------------------------------------------------- Living Drift (M5)
+
+  trainYard(ctx) {
+    // Parked light-trains fill one or two lanes (same front, different lengths); the free
+    // lane carries the shards.
+    const safe = ctx.rng.pick(ctx.allowed);
+    const others = without(LANES, safe);
+    const lanes = ctx.rng.chance(0.55) ? others : [ctx.rng.pick(others)];
+    let far = 0;
+    const spans = [];
+    const obstacles = lanes.map((lane) => {
+      const len = Math.round(ctx.rng.range(18, 32));
+      far = Math.max(far, len);
+      spans.push({ from: 0, to: len, lane });
+      return makeTrain(lane, ctx.baseZ, len);
+    });
+    return {
+      obstacles,
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 2, Math.min(8, Math.round(far / 4) + 1), 4),
+      rows: spanRows(spans),
+      length: far + ctx.beat * 1.2,
+      safe,
+    };
+  },
+
+  rooftopRun(ctx) {
+    // A ramp leads up onto a train roof (the second level, with its own shards); a short
+    // gap means a roof-to-roof jump. The ground lane stays free for anyone who skips it.
+    const safe = ctx.rng.pick(ctx.allowed);
+    const others = without(LANES, safe);
+    const roofLane = ctx.rng.pick(others);
+    const otherLane = others.find((l) => l !== roofLane);
+    const rampLen = OBSTACLE_SPECS.ramp.depth;
+    const roofY = OBSTACLE_SPECS.train.height + 0.72;
+    const t1Near = ctx.baseZ + rampLen;
+    const len1 = Math.round(ctx.rng.range(22, 30));
+    const obstacles = [makeObstacle('ramp', roofLane, ctx.baseZ + rampLen / 2), makeTrain(roofLane, t1Near, len1)];
+    let roofEnd = rampLen + len1;
+    let gapAt = null;
+    if (ctx.rng.chance(0.6)) {
+      const gap = Math.round(ctx.rng.range(8, 13));
+      const len2 = Math.round(ctx.rng.range(20, 28));
+      gapAt = { z: t1Near + len1, gap };
+      obstacles.push(makeTrain(roofLane, t1Near + len1 + gap, len2));
+      roofEnd += gap + len2;
+    }
+    // The roof route (ramp, trains and the gap between them) counts as one solid block for
+    // the path solver: the guaranteed route is always on the ground.
+    for (const o of obstacles) o.span = [ctx.baseZ, ctx.baseZ + roofEnd];
+    const spans = [{ from: 0, to: roofEnd, lane: roofLane }];
+    let far = roofEnd;
+    if (ctx.rng.chance(0.5)) {
+      // parked next to the ramp, starting level with it
+      const lenOther = Math.round(ctx.rng.range(24, 34));
+      obstacles.push(makeTrain(otherLane, ctx.baseZ, lenOther));
+      spans.push({ from: 0, to: lenOther, lane: otherLane });
+      far = Math.max(far, lenOther);
+    }
+    return {
+      obstacles,
+      shards: (c) => {
+        addShardLine(c, roofLane, t1Near + 2, Math.max(3, Math.round(len1 / 4) - 1), 4, roofY);
+        if (gapAt) addShardJumpArc(c, roofLane, gapAt.z + gapAt.gap / 2, 3, gapAt.gap + 6, roofY + 1.6);
+        addShardLine(c, safe, ctx.baseZ, 3, 4);
+      },
+      rows: spanRows(spans),
+      length: far + ctx.beat * 1.2,
+      safe,
+    };
+  },
+
+  oncomingTrain(ctx) {
+    // A light-train drives at you: it is drawn further away and closes faster, but it
+    // reaches you exactly when a parked one at its logical distance would (fairness).
+    const safe = ctx.rng.pick(ctx.allowed);
+    const others = without(LANES, safe);
+    const lane = ctx.rng.pick(others);
+    const otherLane = others.find((l) => l !== lane);
+    const len = Math.round(ctx.rng.range(20, 30));
+    const obstacles = [makeTrain(lane, ctx.baseZ, len, { oncoming: true, approach: 0.5 })];
+    if (ctx.rng.chance(0.5)) obstacles.push(makeObstacle('barrier', otherLane, ctx.baseZ + 4));
+    return {
+      obstacles,
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 2, 5, 4),
+      rows: [
+        { offset: 0, solid: [lane] },
+        { offset: len, solid: [lane] },
+      ],
+      length: len + ctx.beat * 1.2,
+      safe,
+    };
+  },
+
+  trafficWeave(ctx) {
+    // Hover-cars change lanes; their indicators blink three times first (GAME-DESIGN §4).
+    const safe = ctx.rng.pick(ctx.allowed);
+    const blocked = without(LANES, safe);
+    const triggerZ = Math.min(225, Math.max(90, ctx.speed * 2.0));
+    const finishZ = Math.max(36, ctx.speed * 0.75);
+    const car = (start, target) =>
+      makeObstacle('car', start, ctx.baseZ, {
+        moveType: 'car',
+        startX: laneToX(start),
+        targetLane: target,
+        targetX: laneToX(target),
+        rearrangeTriggerZ: triggerZ,
+        rearrangeFinishZ: finishZ,
+        rearrangeProgress: 0,
+        signal: Math.sign(target - start),
+      });
+    const obstacles = [];
+    if (ctx.rng.chance(0.5)) {
+      // two cars, shifted the same way so they never cross
+      const shifts = [-1, 1].filter((d) => blocked.every((t) => LANES.includes(t - d)));
+      if (shifts.length) {
+        const d = ctx.rng.pick(shifts);
+        for (const t of blocked) obstacles.push(car(t - d, t));
+      } else {
+        // targets are the two outer lanes: one car moves out of the middle, one is parked
+        const mover = ctx.rng.pick(blocked);
+        obstacles.push(car(0, mover));
+        const parked = blocked.find((t) => t !== mover);
+        obstacles.push(makeObstacle('car', parked, ctx.baseZ));
+      }
+    } else {
+      const target = ctx.rng.pick(blocked);
+      const starts = LANES.filter((l) => Math.abs(l - target) === 1);
+      obstacles.push(car(ctx.rng.pick(starts), target));
+    }
+    return {
+      obstacles,
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 3, 4, 3),
+      rows: [{ offset: 0, solid: blocked.filter((t) => obstacles.some((o) => (o.targetLane ?? o.lane) === t)) }],
+      length: ctx.beat * 1.4,
+      safe,
+    };
+  },
+
+  swingArm(ctx) {
+    // A neon pendulum sweeps across every lane: jump the low ones, slide under the high ones.
+    const high = ctx.rng.chance(0.4);
+    const safe = ctx.rng.pick(ctx.allowed);
+    return {
+      obstacles: [
+        makeObstacle('swing', 0, ctx.baseZ, {
+          high,
+          bottomY: high ? 0.95 : 0,
+          height: high ? 1.6 : 1.05,
+          baseX: 0,
+          swingAmp: 3.5,
+          swingFreq: 1.9 + ctx.rng.range(0, 0.6),
+          swingPhase: ctx.rng.range(0, Math.PI * 2),
+        }),
+      ],
+      shards: (c) => (high ? addShardLine(c, safe, ctx.baseZ - 4, 3, 3, 0.5) : addShardJumpArc(c, safe, ctx.baseZ, 5, 11)),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.3,
+      safe,
+    };
+  },
+
+  popupPillars(ctx) {
+    // Pillars rise out of the floor as you approach; the floor glows from far away.
+    const safe = ctx.rng.pick(ctx.allowed);
+    const rest = without(LANES, safe);
+    const lanes = ctx.rng.chance(0.5) ? rest : [ctx.rng.pick(rest)];
+    return {
+      obstacles: lanes.map((l) => makeObstacle('popup', l, ctx.baseZ, { yOffset: -(OBSTACLE_SPECS.popup.height + 0.3) })),
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 4, 4, 3),
+      rows: [{ offset: 0, solid: lanes }],
+      length: ctx.beat * 1.25,
+      safe,
+    };
+  },
+
   gauntletMix(ctx) {
     const safe = ctx.rng.pick(ctx.allowed);
     const pillarLane = ctx.rng.pick(without(LANES, safe));
@@ -362,6 +553,12 @@ const POOL = [
   { id: 'doublePhaseSequence', from: TIMELINE_METERS.phaseDouble, key: 'phaseDouble' },
   { id: 'droneSweep', from: TIMELINE_METERS.drones, key: 'drones' },
   { id: 'gauntletMix', from: TIMELINE_METERS.gauntlet, key: 'gauntlet' },
+  { id: 'trainYard', from: TIMELINE_METERS.trains, key: 'trains', weight: 1.4 },
+  { id: 'rooftopRun', from: TIMELINE_METERS.rooftops, key: 'rooftops', weight: 1.3 },
+  { id: 'oncomingTrain', from: TIMELINE_METERS.oncoming, key: 'oncoming' },
+  { id: 'trafficWeave', from: TIMELINE_METERS.traffic, key: 'traffic', weight: 1.2 },
+  { id: 'swingArm', from: TIMELINE_METERS.swing, key: 'swing' },
+  { id: 'popupPillars', from: TIMELINE_METERS.popups, key: 'popups' },
 ].map((entry) => ({
   ...entry,
   // A freshly unlocked pattern shows up more often for about one minute.
@@ -571,12 +768,12 @@ export function generateWave({
   const gapSec = prevTail / (speed * SPEED_MARGIN);
   const allowed = reachableLanes(entryLanes, gapSec);
   const chaos = absZ >= TIMELINE_METERS.chaos;
-  const ctx = { rng, baseZ, beat, allowed: allowed.length ? allowed : [0] };
+  const ctx = { rng, baseZ, beat, speed, allowed: allowed.length ? allowed : [0] };
 
   // Pick a pattern: scripted openers, then a weighted pool (no back-to-back repeats).
   const available = POOL.filter((p) => absZ >= p.from && p.id !== prevPatternId).map((p) => ({
     id: p.id,
-    weight: !chaos && p.featuredUntil && absZ < p.featuredUntil ? 3 : 1,
+    weight: (p.weight || 1) * (!chaos && p.featuredUntil && absZ < p.featuredUntil ? 3 : 1),
   }));
 
   let patternId = waveIndex < OPENERS.length ? OPENERS[waveIndex] : weightedPick(rng, available);
@@ -630,4 +827,16 @@ export function generateWave({
     allowedFirst: ctx.allowed,
     beatSeconds: beatSec,
   };
+}
+
+/** Debug only (?debug=1): build one named pattern at baseZ, ignoring the timeline. */
+export function debugBuildPattern(id, { rng, baseZ, speed }) {
+  const builder = PATTERNS[id];
+  if (!builder) return null;
+  const beat = speed * beatSecondsAtDistance(0);
+  const built = builder({ rng, baseZ, beat, speed, allowed: [...LANES] });
+  if (!built) return null;
+  const collectibles = [];
+  built.shards(collectibles);
+  return { obstacles: built.obstacles, collectibles };
 }

@@ -35,7 +35,7 @@ The milestone column shows when each part is due (see README → Milestones).
 | G5 Architect's Hands (6 moves) + Encounters | M5 | [ ] | [ ] | [ ] | shadow or bracket ≥ 1 s ahead; full repair on surviving |
 | G6 Glitch traps ×8 + fair rules + habit learning | M5 | [ ] | [ ] | [ ] | tell ≥ 0.6 s; never kill instantly; Daily still identical |
 | G7 Vertigo V0–V5 + setting + flash limit | M5 | [ ] | [ ] | [ ] | ≤ 3 flashes/s in every sector; Off fully disables it |
-| G8 16 sectors (8 new) + memory gates | M5 | [ ] | [ ] | [ ] | a screenshot of each; calm → deep ordering |
+| G8 16 sectors (8 new) + memory gates | M5 | [x] | [x] | [ ] | a screenshot of each; calm → deep ordering | *(Claude, 2026-11-27: Rainlight Market, Sakura Pass, Rust Canyon, Storm Spire, Mirror Flats, Inverted Lumen, Kaleido Rift, Glitch Core + hexagonal memory gates)*
 
 ## Lane B · Renderer 2.0 (WebGL / Three.js)
 | Part | M | Start | Done | Audited | Gate |
@@ -43,7 +43,7 @@ The milestone column shows when each part is due (see README → Milestones).
 | B1 Scene, camera, interpolation, Lite fallback | M2 | [x] | [x] | [ ] | playable end to end; Lite still works | *(Claude, 2026-11-26)*
 | B2 Shader road + sky + 300 m draw distance | M2 | [x] | [x] | [ ] | crisp at native resolution; about 2 s of look-ahead at top speed | *(Claude, 2026-11-26)*
 | B3 Obstacle meshes (G3 shapes) + gate shatter | M2 | [x] | [~] | [ ] | instanced; readable at 500 km/h | *(instanced shapes done; gates burst into particles, solid shard pieces come in M5)*
-| B4 Sector environments ×16 + weather + gates | M5 | [x] | [~] | [ ] | owner OKs the screenshots | *(8 existing sectors in 3D with terrain + weather; 8 new ones in M5)*
+| B4 Sector environments ×16 + weather + gates | M5 | [x] | [x] | [ ] | owner OKs the screenshots | *(8 existing sectors in 3D with terrain + weather; 8 new ones in M5)*
 | B5 Hands + Vertigo road and camera deformation | M5 | [ ] | [ ] | [ ] | rolls and inversions keep the HUD steady |
 | B6 Particles, trails, Drift Boards | M3 | [x] | [x] | [ ] | no opaque trail bar in portrait | *(GPU particles, rings and trail wake done; Drift Boards done in M3)*
 | B7 Post FX tiers (bloom etc.) | M2 | [x] | [x] | [ ] | half-res bloom fits a mid-range phone's budget | *(Claude, 2026-11-26)*

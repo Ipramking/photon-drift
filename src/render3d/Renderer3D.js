@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH } from '../config.js';
+import { LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH, getBiomeStateForDistance, getNextSectorGate } from '../config.js';
 import {
   BOX_FRAG,
   BOX_VERT,
@@ -37,8 +37,11 @@ const RING_POOL = 14;
 const WEATHER_MAX = 720;
 const TERRAIN_INNER = TRACK_HALF_WIDTH + 1.8;
 
-const TERRAIN_KIND = { neon: 0, snow: 1, desert: 2, ocean: 3, lava: 4, jungle: 5, prism: 6, void: 7 };
-const WEATHER_KIND = { none: 0, snow: 1, sand: 2, spray: 3, embers: 4, spores: 5, sparks: 6, warp: 7 };
+const TERRAIN_KIND = {
+  neon: 0, snow: 1, desert: 2, ocean: 3, lava: 4, jungle: 5, prism: 6, void: 7,
+  market: 8, sakura: 9, canyon: 10, storm: 11, mirror: 12, inverted: 13, kaleido: 14, glitch: 15,
+};
+const WEATHER_KIND = { none: 0, snow: 1, sand: 2, spray: 3, embers: 4, spores: 5, sparks: 6, warp: 7, rain: 8, petals: 9, dust: 10, glitch: 11 };
 const WEATHER_COLOR = {
   snow: '#e6fcff',
   sand: '#ffd166',
@@ -47,6 +50,10 @@ const WEATHER_COLOR = {
   spores: '#39ff14',
   sparks: '#ff9df5',
   warp: '#e6ffff',
+  rain: '#9ec5ff',
+  petals: '#ffb3d9',
+  dust: '#ffb36b',
+  glitch: '#39ff14',
   none: '#ffffff',
 };
 const BIOME_KEYS = [
@@ -217,6 +224,10 @@ export class Renderer3D {
         uSilB: { value: 0 },
         uBlend: { value: 0 },
         uStars: { value: 1 },
+        uInvert: { value: 0 },
+        uMirrorSky: { value: 0 },
+        uFlash: { value: 0 },
+        uBoltAz: { value: 0 },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -774,6 +785,23 @@ export class Renderer3D {
     sky.uSilB.value = TERRAIN_KIND[biomeB.terrain] ?? 0;
     sky.uBlend.value = blendT;
     sky.uSil.value.copy(this.col.terrainFill).multiplyScalar(0.55);
+    // Sector specials: the city overhead (Inverted Lumen), the sky mirror (Mirror Flats) and
+    // telegraphed, flash-safe lightning (Storm Spire: one strike every 2.4–4.6 s at most).
+    const weightOf = (id) => (biomeA.id === id ? 1 - blendT : 0) + (biomeB.id === id ? blendT : 0);
+    sky.uInvert.value = weightOf('inverted');
+    sky.uMirrorSky.value = weightOf('mirror');
+    const stormW = weightOf('storm');
+    const skyDt = this._skyTime === undefined ? 0 : Math.max(0, Math.min(0.1, time - this._skyTime));
+    this._skyTime = time;
+    this._boltTimer = (this._boltTimer ?? 2) - skyDt;
+    if (stormW > 0.5 && this._boltTimer <= 0) {
+      this._boltTimer = 2.4 + Math.random() * 2.2;
+      this._bolt = 1;
+      sky.uBoltAz.value = (Math.random() - 0.5) * 1.6;
+    }
+    this._bolt = (this._bolt || 0) * Math.exp(-skyDt * 9);
+    const calm = this.reducedMotion || this.vertigoFx === 'off';
+    sky.uFlash.value = this._bolt * stormW * (calm ? 0.2 : 1);
     this.sky.position.copy(cam.position);
 
     this.hemi.color.copy(this.col.skyHorizon).lerp(this._tmpColor.set(1, 1, 1), 0.35);
@@ -811,6 +839,7 @@ export class Renderer3D {
 
     // --- obstacles ---
     this._syncObstacles(engine, zShift, farZ, time);
+    this._syncMemoryGate(engine, zShift, farZ, time);
     this._syncCollectibles(engine, zShift, farZ, time);
     this._syncHands(engine, zShift, time);
     this._syncPlayer(engine, time, speedT, dt);
@@ -1011,6 +1040,55 @@ export class Renderer3D {
     gw.commit();
     dw.commit();
     this.mirror.visible = mirrorA > 0;
+  }
+
+  /**
+   * Memory gate (GAME-DESIGN §10): a hexagonal portal where the next sector begins; the world
+   * morphs into the next memory as you run through it.
+   */
+  _syncMemoryGate(engine, zShift, farZ, time) {
+    if (!this.memoryGate) {
+      const group = new THREE.Group();
+      const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1) });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(8.6, 0.3, 8, 6), ringMat);
+      ring.rotation.z = Math.PI / 6;
+      const inner = new THREE.Mesh(new THREE.TorusGeometry(7.7, 0.08, 6, 6), ringMat);
+      inner.rotation.z = Math.PI / 6;
+      const discMat = new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color() }, uTime: { value: 0 }, uAlpha: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: 'uniform vec3 uColor; uniform float uTime; uniform float uAlpha; varying vec2 vUv; void main(){ vec2 c = vUv - 0.5; float r = length(c) * 2.0; float rings = 0.5 + 0.5 * sin(r * 26.0 - uTime * 5.0); float a = (0.08 + 0.18 * rings) * smoothstep(1.0, 0.6, r) * uAlpha; gl_FragColor = vec4(uColor * a * 2.0, a); }',
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(7.7, 6), discMat);
+      disc.rotation.z = Math.PI / 6;
+      group.add(ring, inner, disc);
+      group.visible = false;
+      this.scene.add(group);
+      this.memoryGate = { group, ringMat, discMat, state: {} };
+    }
+    const g = this.memoryGate;
+    const fixed = engine._themeFixedIndex ? engine._themeFixedIndex() : null;
+    if (engine.state !== 'playing' || fixed !== null) {
+      g.group.visible = false;
+      return;
+    }
+    const gateAbs = getNextSectorGate(engine.distance);
+    const z = gateAbs - engine.distance + zShift;
+    if (z > farZ || z < -6) {
+      g.group.visible = false;
+      return;
+    }
+    const next = getBiomeStateForDistance(gateAbs + 1, null, g.state).next;
+    g.group.visible = true;
+    g.group.position.set(0, 0.6, -z);
+    g.ringMat.color.copy(this._color(next.archColor)).multiplyScalar(2.6);
+    g.discMat.uniforms.uColor.value.copy(this._color(next.skyHorizon));
+    g.discMat.uniforms.uTime.value = time;
+    g.discMat.uniforms.uAlpha.value = Math.min(1, z / 30);
   }
 
   /** Swing arm: a glowing rod from an overhead pivot down to the bob (the bob is a box). */

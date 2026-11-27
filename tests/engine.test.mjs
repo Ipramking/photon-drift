@@ -261,20 +261,25 @@ test('the owner timeline: gates 4:00, movers 10:00, rearranging 13:00, Hands 20:
 });
 
 test('sectors: calm ones before 10:00, deep ones only from 20:00, any from 35:00', () => {
-  const calm = new Set(['neon', 'snow', 'desert', 'ocean']);
-  const deep = new Set(['prism', 'void']);
+  const calm = new Set(['neon', 'market', 'snow', 'desert', 'ocean']);
+  const deep = new Set(['storm', 'mirror', 'prism', 'inverted', 'kaleido', 'glitch', 'void']);
   for (let d = 0; d < minutesToMeters(10); d += 500) assert.ok(calm.has(getBiomeStateForDistance(d).current.id));
   for (let d = 0; d < minutesToMeters(20); d += 500) assert.ok(!deep.has(getBiomeStateForDistance(d).current.id));
   const late = new Set();
   for (let d = minutesToMeters(35); d < minutesToMeters(80); d += 2000) late.add(getBiomeStateForDistance(d).current.id);
-  assert.ok(late.size >= 6, `chaos should mix sectors, saw ${[...late]}`);
+  assert.ok(late.size >= 8, `chaos should mix sectors, saw ${[...late]}`);
+  const deepSeen = new Set();
+  for (let d = minutesToMeters(20); d < minutesToMeters(35); d += 400) deepSeen.add(getBiomeStateForDistance(d).current.id);
+  for (const id of deep) assert.ok(deepSeen.has(id), `${id} appears between 20:00 and 35:00`);
+  for (const id of deepSeen) assert.ok(deep.has(id), `only deep sectors between 20:00 and 35:00 (saw ${id})`);
   let blended = false;
   for (let d = 0; d < minutesToMeters(4); d += 50) {
     const s = getBiomeStateForDistance(d);
     if (s.blend > 0 && s.blend < 1) blended = true;
   }
   assert.ok(blended, 'sectors cross-fade');
-  assert.equal(BIOMES.length, 8);
+  assert.equal(BIOMES.length, 16);
+  BIOMES.forEach((b, i) => assert.equal(b.index, i, `${b.id} index`));
 });
 
 test('story chapters unlock in order at their run depth', () => {

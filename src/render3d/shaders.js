@@ -33,6 +33,7 @@ export const SKY_FRAG = /* glsl */ `
 uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uFog;
 uniform vec3 uSunTop; uniform vec3 uSunBottom; uniform vec3 uCity; uniform vec3 uSil;
 uniform float uTime; uniform float uSilA; uniform float uSilB; uniform float uBlend; uniform float uStars;
+uniform float uInvert; uniform float uMirrorSky; uniform float uFlash; uniform float uBoltAz;
 varying vec3 vDir;
 ${FRAG_COMMON}
 float silhouette(float kind, float az) {
@@ -44,7 +45,15 @@ float silhouette(float kind, float az) {
   if (kind < 4.5) return 0.015 + 0.09 * smoothstep(0.35, 0.0, abs(az - 0.55)) + 0.03 * noise2(vec2(az * 12.0, 1.0));
   if (kind < 5.5) return 0.03 + 0.03 * noise2(vec2(az * 22.0, 3.0));
   if (kind < 6.5) return 0.01 + 0.08 * pow(abs(fract(az * 9.0) - 0.5) * 2.0, 3.0);
-  return 0.004;
+  if (kind < 7.5) return 0.004;                                                                  // void
+  if (kind < 8.5) { float b = floor(az * 70.0); return (0.02 + hash11(b + 3.0) * 0.06) * (0.4 + 0.6 * smoothstep(0.0, 0.3, abs(az))); } // market
+  if (kind < 9.5) return 0.02 + 0.13 * smoothstep(0.45, 0.0, abs(az + 0.35)) + 0.02 * noise2(vec2(az * 10.0, 4.0)); // sakura: lone cone
+  if (kind < 10.5) return 0.012 + 0.075 * smoothstep(0.46, 0.54, noise2(vec2(az * 6.0, 7.0)));  // canyon mesas
+  if (kind < 11.5) return 0.05 + 0.09 * noise2(vec2(az * 3.0, uTime * 0.04));                   // storm thunderheads
+  if (kind < 12.5) return -1.0;                                                                  // mirror: no horizon
+  if (kind < 13.5) return 0.003;                                                                 // inverted: city overhead
+  if (kind < 14.5) return 0.02 + 0.07 * abs(fract(az * 6.0 + uTime * 0.05) - 0.5);              // kaleido teeth
+  return 0.01 + 0.08 * step(0.7, hash11(floor(az * 30.0) + floor(uTime * 3.0)));                // glitch bars
 }
 void main() {
   vec3 d = normalize(vDir);
@@ -75,14 +84,36 @@ void main() {
   float hs = mix(silhouette(uSilA, az), silhouette(uSilB, az), uBlend);
   if (e < hs && e > -0.02) {
     col = uSil;
-    if (uSilA < 0.5 && uBlend < 0.5) {
+    if ((uSilA < 0.5 || (uSilA > 7.5 && uSilA < 8.5)) && uBlend < 0.5) {
       vec2 w = vec2(az * 420.0, e * 420.0);
       float lit = step(0.72, hash21(floor(w))) * step(0.25, fract(w.x)) * step(0.3, fract(w.y));
       col += uCity * lit * 0.9;
     }
   }
   col += uCity * exp(-abs(e) * 60.0) * 0.35; // horizon haze glow
-  if (e < -0.02) col = uFog;
+  // Inverted Lumen: your city hangs from the top of the sky, windows lit
+  if (uInvert > 0.01) {
+    float b = floor(az * 46.0);
+    float hang = 0.1 + hash11(b) * 0.22;
+    if (e > 0.6 - hang) {
+      vec2 w = vec2(az * 420.0, e * 420.0);
+      float lit = step(0.7, hash21(floor(w))) * step(0.25, fract(w.x)) * step(0.3, fract(w.y));
+      col = mix(col, uSil * 1.3 + uCity * lit * 0.9, uInvert);
+    }
+    col += uCity * exp(-abs(e - (0.6 - 0.1)) * 30.0) * 0.25 * uInvert;
+  }
+  // Storm Spire lightning (flash-safe: the renderer keeps it well under 3 flashes per second)
+  if (uFlash > 0.001) {
+    float bx = az - uBoltAz + 0.012 * sin(e * 90.0) + 0.006 * sin(e * 230.0);
+    float bolt = exp(-abs(bx) * 500.0) * step(0.0, e) * step(e, 0.55);
+    col += vec3(0.75, 0.82, 1.0) * uFlash * (0.22 + bolt * 3.0);
+  }
+  if (e < -0.02) {
+    // Mirror Flats: the ground mirrors the sky, so the horizon disappears
+    vec3 refl = mix(uHorizon, uMid, smoothstep(0.0, 0.22, -e));
+    refl = mix(refl, uTop, smoothstep(0.22, 0.65, -e));
+    col = mix(uFog, refl, uMirrorSky);
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -135,6 +166,15 @@ float terrainH(float kind, vec2 p, float edge) {
   else if (kind < 4.5) h = ridge * 7.0 + fbm(p * 0.12) * 3.0 - 0.4;                             // lava ridges
   else if (kind < 5.5) h = fbm(p * 0.07) * 8.0 + 1.0;                                           // jungle hills
   else if (kind < 6.5) h = pow(abs(fract(p.x * 0.09 + p.y * 0.031) - 0.5) * 2.0, 2.0) * 12.0;   // crystals
+  else if (kind < 7.5) h = 0.6 * sin(p.y * 0.05 + uTime * 0.6);                                 // void
+  else if (kind < 8.5) h = floor(noise2(floor(p * 0.12)) * 4.0) * 3.0 + 1.0;                     // market blocks
+  else if (kind < 9.5) h = fbm(p * 0.05) * 11.0 + pow(ridge, 2.0) * 5.0;                         // sakura mountains
+  else if (kind < 10.5) h = smoothstep(0.42, 0.5, noise2(p * 0.03)) * 14.0 + fbm(p * 0.2) * 1.2; // canyon mesas
+  else if (kind < 11.5) h = -2.5 + fbm(p * 0.05 + vec2(uTime * 0.1, 0.0)) * 5.0;                 // storm: clouds below
+  else if (kind < 12.5) h = 0.0;                                                                 // mirror: flat
+  else if (kind < 13.5) h = ridge * ridge * 5.0;                                                 // inverted: low hills
+  else if (kind < 14.5) h = abs(sin(p.x * 0.15 + uTime * 0.8) * cos(p.y * 0.07)) * 9.0;          // kaleido facets
+  else h = floor(hash21(floor(p * 0.15) + floor(uTime * 2.0)) * 5.0) * 2.5;                      // glitch blocks
   return edge * h;
 }
 void main() {
@@ -396,12 +436,16 @@ void main() {
   else if (uKind < 4.5) { pos = vec3(p.x + sin(t + aSeed.w * 9.0), mod(p.y + t * (1.8 + aSeed.w * 2.0), 16.0), mod(p.z - t * uSpeed * 0.5, 90.0)); }         // embers
   else if (uKind < 5.5) { pos = vec3(p.x + sin(t * 0.5 + aSeed.w * 7.0) * 1.5, p.y + sin(t * 0.8 + aSeed.w * 3.0), mod(p.z - t * uSpeed * 0.45, 90.0)); }   // spores
   else if (uKind < 6.5) { pos = vec3(p.x, p.y, mod(p.z - t * uSpeed * 0.6, 90.0)); }                                                                          // sparks
-  else { pos = vec3(p.x * 1.4, p.y * 1.2, mod(p.z - t * uSpeed * 2.4, 90.0)); }                                                                               // warp
+  else if (uKind < 7.5) { pos = vec3(p.x * 1.4, p.y * 1.2, mod(p.z - t * uSpeed * 2.4, 90.0)); }                                                            // warp
+  else if (uKind < 8.5) { pos = vec3(p.x, mod(p.y - t * 24.0, 16.0), mod(p.z - t * uSpeed * 0.55, 90.0)); }                                                 // rain
+  else if (uKind < 9.5) { pos = vec3(p.x + sin(t * 1.3 + aSeed.w * 6.0) * 1.6, mod(p.y - t * (0.9 + aSeed.w * 0.6), 16.0), mod(p.z - t * uSpeed * 0.42, 90.0)); } // petals
+  else if (uKind < 10.5) { float a = t * 2.0 + aSeed.w * 6.28; pos = vec3(mod(p.x + t * 6.0, 40.0) - 20.0 + cos(a) * 1.5, p.y * 0.3 + sin(a) * 0.8, mod(p.z - t * uSpeed * 0.65, 90.0)); } // dust devils
+  else { vec3 q = floor(p * 0.5 + floor(t * 4.0 + aSeed.w * 3.0)) * 2.0; pos = vec3(mod(q.x, 40.0) - 20.0, mod(q.y, 16.0), mod(q.z - t * uSpeed * 0.6, 90.0)); } // glitch pixels
   pos.x += uCam.x;
   vAlpha = smoothstep(90.0, 60.0, pos.z) * smoothstep(0.0, 6.0, pos.z);
   vKind = uKind;
   vec4 mv = viewMatrix * vec4(pos.x, pos.y, -pos.z, 1.0);
-  float size = uKind > 6.5 ? 2.4 : uKind < 1.5 ? 1.6 : 1.1;
+  float size = uKind > 10.5 ? 1.8 : uKind > 8.5 ? 1.5 : uKind > 7.5 ? 1.2 : uKind > 6.5 ? 2.4 : uKind < 1.5 ? 1.6 : 1.1;
   gl_PointSize = clamp(size * uScale / max(0.5, -mv.z), 1.0, 40.0);
   gl_Position = projectionMatrix * mv;
 }`;
@@ -411,7 +455,10 @@ uniform vec3 uColor; uniform float uOpacity;
 varying float vAlpha; varying float vKind;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
-  float a = smoothstep(0.5, 0.05, length(c)) * vAlpha * uOpacity;
+  float shape = smoothstep(0.5, 0.05, length(c));
+  if (vKind > 7.5 && vKind < 8.5) shape = (1.0 - smoothstep(0.03, 0.1, abs(c.x))) * (1.0 - smoothstep(0.3, 0.5, abs(c.y))); // rain streak
+  else if (vKind > 10.5) shape = step(abs(c.x), 0.35) * step(abs(c.y), 0.35);                                           // glitch pixel
+  float a = shape * vAlpha * uOpacity;
   if (a < 0.01) discard;
   gl_FragColor = vec4(uColor * a * 1.6, a);
   #include <tonemapping_fragment>

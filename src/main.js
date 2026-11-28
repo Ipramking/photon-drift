@@ -794,6 +794,20 @@ function renderSettingsPanel() {
       },
     },
     {
+      title: 'FRAME RATE',
+      desc: 'SMOOTH is a steady 60 fps. COOL runs at 30 fps to save battery and keep the phone cool. MAX follows your screen (up to 120 Hz, hotter).',
+      options: [
+        { id: '60', label: 'SMOOTH 60' },
+        { id: '30', label: 'COOL 30' },
+        { id: 'max', label: 'MAX' },
+      ],
+      value: save.frameCap || '60',
+      onChange: (val) => {
+        save = { ...save, frameCap: val };
+        persistSave(save);
+      },
+    },
+    {
       title: 'MOBILE CONTROLS',
       desc: 'Gesture swipes or dedicated on-screen thumb arcade buttons',
       options: [
@@ -2081,8 +2095,30 @@ function handleFrameError(err) {
   showToast('Something glitched. Your run was saved, back to the lobby.');
 }
 
+// Frame pacing (owner, 2026-11-28: heat and battery). A 90/120 Hz screen would otherwise
+// make the GPU draw up to twice as often as needed. The run is capped at the chosen rate; the
+// lobby, menus, pause and game over are drawn at 30 fps (nothing there needs more); the dive
+// into a run stays smooth.
+let nextFrameAt = 0;
+function frameInterval() {
+  if (save.frameCap === 'max') return 0;
+  const cap = save.frameCap === '30' ? 30 : 60;
+  const live = engine.state === 'playing' || (renderer.lobby && renderer.lobby.swooping);
+  const rate = live ? cap : Math.min(cap, 30);
+  return 1000 / rate;
+}
+
 function frame(now) {
   if (loopDead) return;
+  const interval = frameInterval();
+  if (interval > 0) {
+    if (now < nextFrameAt - 1.5) {
+      window.requestAnimationFrame(frame);
+      return;
+    }
+    nextFrameAt = now - nextFrameAt > interval ? now + interval : nextFrameAt + interval;
+  }
+  renderer.frameBudget = interval > 0 ? interval / 1000 : 1 / 60;
   const dt = Math.min(0.25, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
   try {

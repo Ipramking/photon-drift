@@ -822,6 +822,9 @@ export const QUALITY_PRESETS = {
     bloom: true, bloomLevels: 4, msaa: 0, mirror: true, weatherCount: 420,
     maxDpr: 1.25, reflections: true, mountains: true, arches: true, weather: true, shadowGlow: false,
     maxParticles: 160,
+    // Phones (owner, 2026-11-28: "it makes the phone slow and heat up"): fewer pixels and a
+    // lower ceiling, so dynamic resolution never climbs to a hot full-resolution render.
+    phone: { dprCap: 1.75, scale: 0.8, scaleMax: 0.92, bloomLevels: 3, weatherCount: 280 },
   },
   ultra: {
     id: 'ultra', name: 'ULTRA HD', renderer: '3d',

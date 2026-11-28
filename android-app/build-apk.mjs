@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
@@ -306,6 +307,26 @@ function main() {
   console.log(`APK Size: ${(stat.size / 1024).toFixed(1)} KB`);
   console.log(verifyOut.split('\n').slice(0, 6).join('\n'));
   console.log(badgingOut.split('\n').slice(0, 5).join('\n'));
+  publishToDesktop(finalApk, badgingOut);
+}
+
+/**
+ * Owner rule (2026-11-28): every new APK goes to the Desktop as PhotonDrift-<version>.apk and
+ * the older Photon Drift APKs there are deleted, so only the latest build is left.
+ */
+function publishToDesktop(finalApk, badgingOut) {
+  const desktop = path.join(os.homedir(), 'Desktop');
+  if (!fs.existsSync(desktop)) return;
+  const version = (badgingOut.match(/versionName='([^']+)'/) || [])[1] || 'latest';
+  const name = `PhotonDrift-${version}.apk`;
+  for (const f of fs.readdirSync(desktop)) {
+    if (/^PhotonDrift.*\.apk$/i.test(f) && f !== name) {
+      fs.rmSync(path.join(desktop, f), { force: true });
+      console.log(`Deleted old APK: ${f}`);
+    }
+  }
+  fs.copyFileSync(finalApk, path.join(desktop, name));
+  console.log(`Copied to Desktop: ${name}`);
 }
 
 main();

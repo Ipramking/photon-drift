@@ -75,6 +75,7 @@ export function createDefaultSave() {
     controlScheme: 'swipe',
     controlLayout: 'standard', // 'standard' | 'left' | 'one'
     vertigoFx: 'full', // 'full' | 'reduced' | 'off' (milestone M5)
+    frameCap: '60', // '60' smooth | '30' cool (battery and heat) | 'max' (display rate)
 
     // Progression (M4)
     nickname: 'DRIFTER',
@@ -173,6 +174,7 @@ export function loadSave() {
       controlScheme: p.controlScheme === 'buttons' ? 'buttons' : 'swipe',
       controlLayout: ['standard', 'left', 'one'].includes(p.controlLayout) ? p.controlLayout : 'standard',
       vertigoFx: ['full', 'reduced', 'off'].includes(p.vertigoFx) ? p.vertigoFx : 'full',
+      frameCap: ['60', '30', 'max'].includes(p.frameCap) ? p.frameCap : '60',
       reducedMotion: p.reducedMotion !== undefined ? Boolean(p.reducedMotion) : def.reducedMotion,
 
       nickname: typeof p.nickname === 'string' && p.nickname.trim() ? p.nickname.trim().slice(0, 16).toUpperCase() : 'DRIFTER',

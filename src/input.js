@@ -1,10 +1,11 @@
 export function attachInputController({ canvas, onAction }) {
   // Track active touches independently by identifier for ultra-responsive mobile multi-touch
   const activeTouches = new Map();
-  const SWIPE_THRESHOLD = 18;
   const DOUBLE_TAP_MS = 300;
   let lastTapAt = 0;
-  const CHAIN_RESET_GAP = 14;
+  // Swipe distance scales with the screen (about 5% of its short side), so a normal swipe
+  // on a phone is one clear gesture, not a hair trigger.
+  const swipeThreshold = () => Math.max(22, Math.min(42, Math.min(window.innerWidth, window.innerHeight) * 0.055));
 
   function onKeyDown(e) {
     if (e.repeat) return;
@@ -58,6 +59,7 @@ export function attachInputController({ canvas, onAction }) {
         moved: false,
         swiped: false,
         lastDir: null,
+        fired: new Set(),
       });
     }
   }
@@ -76,19 +78,21 @@ export function attachInputController({ canvas, onAction }) {
 
       if (adx > 8 || ady > 8) state.moved = true;
 
-      const threshold = state.swiped ? SWIPE_THRESHOLD + CHAIN_RESET_GAP : SWIPE_THRESHOLD;
+      // One swipe = one move (owner feedback 2026-11-28: a long swipe used to jump two lanes).
+      // Within one gesture only a NEW direction fires (left then up = dodge then jump), and it
+      // needs a longer drag so the little flick as you lift your finger never fires.
+      const base = swipeThreshold();
+      const threshold = state.swiped ? base * 1.5 : base;
       if (adx >= threshold || ady >= threshold) {
         const dir = adx >= ady ? (dx > 0 ? 'right' : 'left') : (dy < 0 ? 'jump' : 'duckDown');
-        // Chained swipes without lifting: a new direction fires at once; the same
-        // direction (left-left = two lanes) fires after a further deliberate drag.
-        const sameDirReady = dir === state.lastDir && (adx >= SWIPE_THRESHOLD + CHAIN_RESET_GAP || ady >= SWIPE_THRESHOLD + CHAIN_RESET_GAP);
-        if (!state.swiped || dir !== state.lastDir || sameDirReady) {
+        if (!state.fired.has(dir)) {
           onAction(dir);
+          state.fired.add(dir);
           state.swiped = true;
           state.lastDir = dir;
-          state.anchorX = t.clientX;
-          state.anchorY = t.clientY;
         }
+        state.anchorX = t.clientX;
+        state.anchorY = t.clientY;
       }
     }
   }
@@ -101,7 +105,7 @@ export function attachInputController({ canvas, onAction }) {
       if (!state) continue;
       activeTouches.delete(t.identifier);
 
-      if (state.lastDir === 'duckDown') {
+      if (state.fired.has('duckDown')) {
         onAction('duckUp');
       }
       if (!state.moved && !state.swiped && now - state.startTime < 260) {

@@ -270,6 +270,35 @@ async function verify() {
 
     await mobileCtx.close();
 
+    // Swipes (owner feedback 2026-11-28): one swipe moves exactly one lane, however long.
+    const swipeCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await swipeCtx.addInitScript(() => {
+      try {
+        localStorage.setItem('photon_drift_save_v3', JSON.stringify({ totalRuns: 2, selectedMode: 'zen', flags: { warningSeen: true, introSeen: true, tutorialDone: true } }));
+      } catch {}
+    });
+    const sPage = await swipeCtx.newPage();
+    await sPage.goto(`${baseUrl}/?debug=1`, { waitUntil: 'networkidle' });
+    await sPage.waitForTimeout(800);
+    await sPage.tap('#btn-start');
+    await sPage.waitForTimeout(1300);
+    const swipe = (dx) =>
+      sPage.evaluate(async (dx) => {
+        const target = document.getElementById('game-canvas').parentElement;
+        const mk = (x, y) => new Touch({ identifier: 3, target, clientX: x, clientY: y });
+        target.dispatchEvent(new TouchEvent('touchstart', { touches: [mk(195, 600)], changedTouches: [mk(195, 600)], bubbles: true }));
+        for (let i = 1; i <= 16; i++) {
+          const p = mk(195 + (dx * i) / 16, 600);
+          target.dispatchEvent(new TouchEvent('touchmove', { touches: [p], changedTouches: [p], bubbles: true }));
+        }
+        target.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [mk(195 + dx, 600)], bubbles: true }));
+        return window.__PHOTON_DEBUG__.engine().player.lane;
+      }, dx);
+    assert.equal(await swipe(-180), -1, 'a long swipe left moves one lane');
+    assert.equal(await swipe(45), 0, 'a short swipe right moves one lane');
+    assert.equal(await swipe(220), 1, 'a long swipe right moves one lane');
+    await swipeCtx.close();
+
     assert.equal(errors.length, 0, `Browser errors detected:\n${errors.join('\n')}`);
     console.log(JSON.stringify({ ok: true, shotsDir: SHOTS_DIR }, null, 2));
   } finally {

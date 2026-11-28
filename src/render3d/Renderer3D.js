@@ -764,7 +764,10 @@ export class Renderer3D {
 
   setQuality(qualityId) {
     const q = QUALITY_PRESETS[qualityId];
-    this.quality = q && q.renderer !== '2d' ? q : QUALITY_PRESETS.auto;
+    const base = q && q.renderer !== '2d' ? q : QUALITY_PRESETS.auto;
+    // phone overrides (coarse pointer + small screen)
+    const phone = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(window.screen.width, window.screen.height) < 900;
+    this.quality = phone && base.phone ? { ...base, ...base.phone } : base;
     this.renderScale = this.quality.scale || 0.85;
     this.post.configure({
       bloom: Boolean(this.quality.bloom),
@@ -800,10 +803,12 @@ export class Renderer3D {
     const min = this.quality.scaleMin || 0.5;
     const max = this.quality.scaleMax || 1;
     let next = this.renderScale;
-    if (median > 1 / 50) {
+    // judged against the frame budget (a 30 fps cap is not a slow phone)
+    const budget = this.frameBudget || 1 / 60;
+    if (median > budget * 1.2) {
       next = Math.max(min, this.renderScale - 0.1);
       d.goodWindows = 0;
-    } else if (median < 1 / 58) {
+    } else if (median < budget * 1.035) {
       d.goodWindows++;
       if (d.goodWindows >= 2) {
         next = Math.min(max, this.renderScale + 0.05);
@@ -898,7 +903,7 @@ export class Renderer3D {
 
   render(engine, frameDt = 1 / 60) {
     if (this.lost) return;
-    this._dynamicResolution(frameDt);
+    if (engine.state === 'playing') this._dynamicResolution(frameDt);
     const dt = clamp(frameDt, 0, 0.1);
     if (this.dressingOpen && this.dressing) {
       this._renderDressing(engine, dt);

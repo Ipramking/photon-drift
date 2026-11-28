@@ -52,6 +52,17 @@ public class MainActivity extends Activity {
             window.setAttributes(lp);
         }
 
+        // Cooler phones (owner, 2026-11-28): ask for a 60 Hz display so a 90/120 Hz screen does not
+        // make the GPU draw twice as often, and use sustained-performance mode where the phone has it
+        // (steady clocks instead of a hot burst followed by throttling).
+        WindowManager.LayoutParams rate = window.getAttributes();
+        rate.preferredRefreshRate = 60f;
+        window.setAttributes(rate);
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null && pm.isSustainedPerformanceModeSupported()) {
+            window.setSustainedPerformanceMode(true);
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
             if (vm != null) {

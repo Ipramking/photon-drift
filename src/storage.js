@@ -77,6 +77,7 @@ export function createDefaultSave() {
     vertigoFx: 'full', // 'full' | 'reduced' | 'off' (milestone M5)
     frameCap: '60', // '60' smooth | '30' cool (battery and heat) | 'max' (display rate)
     perfOverlay: false, // Settings > PERFORMANCE READOUT (M7)
+    memoryStars: {}, // Memory Runs (M8): course id -> stars 0..3
     ghostChoice: 'best', // ghost racing: 'off' | 'best' (your best on this phone) | 'top' (today's #1)
     online: null, // anonymous leaderboard account { id, token, recovery, name }
 
@@ -180,6 +181,10 @@ export function loadSave() {
       frameCap: ['60', '30', 'max'].includes(p.frameCap) ? p.frameCap : '60',
       ghostChoice: ['off', 'best', 'top'].includes(p.ghostChoice) ? p.ghostChoice : 'best',
       perfOverlay: Boolean(p.perfOverlay),
+      memoryStars:
+        p.memoryStars && typeof p.memoryStars === 'object'
+          ? Object.fromEntries(Object.entries(p.memoryStars).filter(([, v]) => Number.isInteger(v) && v >= 0 && v <= 3))
+          : {},
       online:
         p.online && typeof p.online.id === 'string' && typeof p.online.token === 'string'
           ? { id: p.online.id, token: p.online.token, recovery: String(p.online.recovery || ''), name: String(p.online.name || '') }
@@ -301,7 +306,8 @@ export function recordRunResult(save, snap) {
   }
   const modeSpec = GAME_MODES[snap.mode] || GAME_MODES.endless;
   const runScore = Math.floor(snap.score);
-  const runDistance = Math.floor(snap.distance);
+  // records count what you ran in this run (Overdrive and Memory Runs start deep)
+  const runDistance = Math.floor(snap.runDistance ?? snap.distance);
   const runShards = Math.max(
     0,
     Math.round((snap.stats.shards + snap.stats.phaseBreaks * 2 + Math.floor(runDistance / 400)) * modeSpec.shardMult)
@@ -322,7 +328,7 @@ export function recordRunResult(save, snap) {
   );
 
   const totalShardsEarned = runShards + missionEval.bonusShards;
-  const isNewBest = runScore > save.bestScore;
+  const isNewBest = !modeSpec.noRecords && runScore > save.bestScore;
   const today = getTodayKey();
   const prevDaily = save.dailyDate === today ? save.dailyBestScore : 0;
   const isDailyRun = snap.mode === 'daily';
@@ -333,8 +339,8 @@ export function recordRunResult(save, snap) {
 
   const updated = {
     ...save,
-    bestScore: Math.max(save.bestScore, runScore),
-    bestDistance: Math.max(save.bestDistance, runDistance),
+    bestScore: modeSpec.noRecords ? save.bestScore : Math.max(save.bestScore, runScore),
+    bestDistance: modeSpec.noRecords ? save.bestDistance : Math.max(save.bestDistance, runDistance),
     peakSpeedKmh: Math.max(save.peakSpeedKmh || 0, snap.stats.peakSpeedKmh || 0),
     totalRuns: save.totalRuns + 1,
     shardsWallet: save.shardsWallet + totalShardsEarned,

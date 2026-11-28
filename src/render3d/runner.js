@@ -392,7 +392,7 @@ export function createRunner(runnerId, opts = {}) {
       if (state.oneShotTimer > 0) state.oneShotTimer -= dt;
       // Leaving the game-over screen (RUN AGAIN or back to the lobby): drop the held death
       // pose so the new run starts on its feet instead of sprawled in mid-air.
-      if (!dead && state.oneShot === 'death') {
+      if (!dead && (state.oneShot === 'death' || state.oneShot === 'yes')) {
         state.oneShot = null;
         state.oneShotTimer = 0;
         state.wasHealth = null;
@@ -402,7 +402,10 @@ export function createRunner(runnerId, opts = {}) {
       }
       if (title) state.oneShotTimer = 0;
 
-      if (dead) {
+      if (dead && engine.courseCleared) {
+        // a Memory Run cleared: a happy "yes!" instead of a fall
+        if (state.oneShot !== 'yes') oneShot('yes', 99, 0.2);
+      } else if (dead) {
         if (state.oneShot !== 'death') oneShot('death', 99, 0.1);
       } else if (title) {
         state.oneShot = null;

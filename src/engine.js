@@ -16,6 +16,7 @@ import {
   getDailySeed,
   getTodayKey,
   minutesToMeters,
+  MEMORY_RUNS,
   getPhasePalette,
   laneToX,
   nominalSpeedAtDistance,
@@ -132,6 +133,10 @@ export class GameEngine {
   }
 
   _themeFixedIndex() {
+    if (this.course) {
+      const i = BIOMES.findIndex((b) => b.id === this.course.sector);
+      if (i >= 0) return i;
+    }
     return (WORLD_THEMES[this.themeId] || WORLD_THEMES.auto).fixedBiomeIndex;
   }
 
@@ -318,6 +323,9 @@ export class GameEngine {
       if (seedOrOpts.theme && WORLD_THEMES[seedOrOpts.theme]) this.themeId = seedOrOpts.theme;
       if (seedOrOpts.upgrades) this.upgrades = { ...this.upgrades, ...seedOrOpts.upgrades };
       if (Array.isArray(seedOrOpts.knownTraps)) this.knownTraps = new Set(seedOrOpts.knownTraps);
+      this.course = seedOrOpts.course ? MEMORY_RUNS.find((c) => c.id === seedOrOpts.course) || null : null;
+      if (this.course) this.mode = 'memory';
+      else if (this.mode === 'memory') this.mode = 'endless';
       if (typeof seedOrOpts.seed === 'number') {
         seed = seedOrOpts.seed;
       } else if (this.mode === 'daily') {
@@ -350,8 +358,15 @@ export class GameEngine {
     this.ghost = { d: [], x: [], y: [], f: [] };
     this.state = 'playing';
     this.sectorBannerTimer = 2.4;
-    const startMinute = this.getModeSpec().startMinute || 0;
+    const startMinute = this.course ? this.course.minute : this.getModeSpec().startMinute || 0;
+    this.startDistance = 0;
+    this.coursePatternIdx = 0;
+    this.coursePatternLog = [];
+    this.courseEndAbs = Infinity;
+    this.courseShardsTotal = 0;
+    this.courseCleared = false;
     if (startMinute > 0) {
+      this.startDistance = minutesToMeters(startMinute);
       // Overdrive starts deep: earlier chapters count as heard, waves start from there
       const m = minutesToMeters(startMinute);
       this.distance = m;
@@ -681,9 +696,17 @@ export class GameEngine {
       this._emit('actChange', { act });
     }
 
-    this._updateEncounter();
+    if (!modeSpec.noEncounters) this._updateEncounter();
+    if (this.course && !this.courseCleared && this.distance >= this.courseEndAbs) {
+      this.courseCleared = true;
+      this.state = 'gameover';
+      this.flashColor = '#ffd166';
+      this.flashAlpha = 0.3;
+      this._emit('courseComplete', { id: this.course.id });
+      return;
+    }
 
-    const nextChapter = getNextTriggeredChapter(this.distance, this.triggeredStoryIds);
+    const nextChapter = modeSpec.noStory ? null : getNextTriggeredChapter(this.distance, this.triggeredStoryIds);
     if (nextChapter) {
       this.triggeredStoryIds.add(nextChapter.id);
       this.triggeredStoryList.push(nextChapter.id);
@@ -913,8 +936,14 @@ export class GameEngine {
         prevPatternId: this.prevPatternId,
         allowRepair: modeSpec.allowRepair !== false,
         lastTrapAbs: this.lastTrapAbs,
-        habits: modeSpec.id === 'daily' ? null : this.habits,
+        habits: modeSpec.id === 'daily' || this.course ? null : this.habits,
+        forcePattern: this.course ? this.course.patterns[this.coursePatternIdx] : null,
       });
+      if (this.course) {
+        (this.coursePatternLog || (this.coursePatternLog = [])).push(wave.patternId);
+        this.coursePatternIdx++;
+        for (const c of wave.collectibles) if (c.kind === 'shard') this.courseShardsTotal++;
+      }
       this.lastTrapAbs = wave.trapAbs;
       for (const o of wave.obstacles) this.obstacles.push(o);
       for (const c of wave.collectibles) this.collectibles.push(c);
@@ -945,6 +974,12 @@ export class GameEngine {
       this.prevPatternId = wave.patternId;
       this.nextWaveAbs += wave.length;
       this.waveIndex++;
+      if (this.course && this.coursePatternIdx >= this.course.patterns.length) {
+        // the course is fully laid out: it ends a little after the last wave
+        this.courseEndAbs = this.nextWaveAbs + 25;
+        this.nextWaveAbs = Infinity;
+        break;
+      }
     }
   }
 
@@ -1810,6 +1845,11 @@ export class GameEngine {
     s.resumeCountdown = this.resumeCountdown;
     s.score = Math.floor(this.score);
     s.distance = Math.floor(this.distance);
+    s.runDistance = Math.floor(this.distance - (this.startDistance || 0));
+    s.courseId = this.course ? this.course.id : null;
+    s.courseCleared = Boolean(this.courseCleared);
+    s.courseShardsTotal = this.courseShardsTotal || 0;
+    s.courseProgress = this.course && Number.isFinite(this.courseEndAbs) ? Math.min(1, (this.distance - this.startDistance) / Math.max(1, this.courseEndAbs - this.startDistance)) : 0;
     s.speedKmh = Math.round(this.speed * PHYSICS.speedToKmh);
     s.sectorId = this.sectorIndex + 1;
     s.biomeId = this.sector.id;

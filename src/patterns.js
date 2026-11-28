@@ -990,6 +990,7 @@ export function generateWave({
   allowRepair = true,
   lastTrapAbs = -Infinity,
   habits = null,
+  forcePattern = null,
 }) {
   const beatSec = beatSecondsAtDistance(absZ);
   const beat = speed * beatSec;
@@ -1007,11 +1008,12 @@ export function generateWave({
 
   // Glitch traps from 16:00: at most one every 3 s, never inside an Architect Encounter.
   let trapId = null;
-  if (!encounter && waveIndex >= OPENERS.length && absZ >= TIMELINE_METERS.glitch && absZ - lastTrapAbs > speed * TRAP_SPACING_SECONDS) {
+  if (forcePattern && forcePattern.startsWith('trap:')) trapId = forcePattern.slice(5);
+  else if (!forcePattern && !encounter && waveIndex >= OPENERS.length && absZ >= TIMELINE_METERS.glitch && absZ - lastTrapAbs > speed * TRAP_SPACING_SECONDS) {
     const unlocked = TRAP_METERS.filter((t) => absZ >= t.from);
     if (unlocked.length && rng.chance(chaos ? 0.3 : 0.2)) trapId = rng.pick(unlocked).id;
   }
-  let patternId = trapId ? `trap:${trapId}` : waveIndex < OPENERS.length ? OPENERS[waveIndex] : weightedPick(rng, available);
+  let patternId = trapId ? `trap:${trapId}` : forcePattern && PATTERNS[forcePattern] ? forcePattern : waveIndex < OPENERS.length ? OPENERS[waveIndex] : weightedPick(rng, available);
   let built = trapId ? TRAP_BUILDERS[trapId](ctx) : PATTERNS[patternId](ctx);
   if (trapId && built) built.trap = trapId;
   if (trapId && !built) {

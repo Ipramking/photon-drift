@@ -2694,3 +2694,14 @@ body {
     opacity: 1;
   }
 }
+
+/* ---------------- Memory Runs (M8) ---------------- */
+.memory-card .memory-stars {
+  color: #ffd166;
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  text-shadow: 0 0 8px rgba(255, 209, 102, 0.5);
+}
+.memory-card.locked {
+  opacity: 0.55;
+}

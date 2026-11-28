@@ -776,6 +776,23 @@ export const GAME_MODES = {
     allowRepair: true,
     maxHealth: 3,
   },
+  // Memory Runs (M8): short handcrafted courses; launched from the Story archive, not the picker.
+  memory: {
+    id: 'memory',
+    name: 'MEMORY RUN',
+    badge: 'COURSE',
+    desc: 'A short handcrafted course with 3 stars to earn',
+    hidden: true,
+    noRecords: true,
+    noStory: true,
+    noEncounters: true,
+    startSpeedBonus: 0,
+    scoreMult: 1,
+    shardMult: 1,
+    noCrash: false,
+    allowRepair: false,
+    maxHealth: 3,
+  },
   daily: {
     id: 'daily',
     name: 'DAILY',
@@ -1051,6 +1068,39 @@ export const TRAP_TYPES = [
 ];
 export const TRAP_IDS = new Set(TRAP_TYPES.map((t) => t.id));
 export const TRAP_SPACING_SECONDS = 3; // never two traps within 3 s
+
+// ---------------------------------------------------------------------------
+// Memory Runs (GAME-DESIGN §13, M8): like a City Tour. Each is a fixed course of patterns in
+// one sector at one depth; it unlocks once a single run has reached that depth.
+// Stars: 1 finish · 2 collect 75% of the shards · 3 no hits. 30 shards per new star.
+// ---------------------------------------------------------------------------
+export const MEMORY_STAR_REWARD = 30;
+export const MEMORY_RUNS = [
+  { id: 'firstLight', name: 'FIRST LIGHT', sector: 'neon', minute: 0.6, unlockMinute: 0,
+    desc: 'Where it began: dodge, jump, slide, take the bridges.',
+    patterns: ['singlePillarLine', 'lowBarrierJump', 'overheadBeamDuck', 'twinPillarsGap', 'boostCorridor', 'slalomPillars', 'jumpThenDuck', 'barrierAndPillar', 'chasmBridge', 'twinPillarsGap', 'chasmJumpArc', 'lowBarrierJump'] },
+  { id: 'rooftopRush', name: 'ROOFTOP RUSH', sector: 'neon', minute: 3, unlockMinute: 2.5,
+    desc: 'Run the light-trains. Take every ramp you can.',
+    patterns: ['trainYard', 'rooftopRun', 'singlePillarLine', 'rooftopRun', 'trainYard', 'lowBarrierJump', 'rooftopRun', 'trainYard', 'rooftopRun'] },
+  { id: 'twoLights', name: 'TWO KINDS OF LIGHT', sector: 'market', minute: 4.5, unlockMinute: 4,
+    desc: 'Match your colour and walls become doors.',
+    patterns: ['phaseAndPillar', 'phaseSplitChoice', 'singlePillarLine', 'phaseWallFull', 'doublePhaseSequence', 'phaseSplitChoice', 'phaseWallFull', 'phaseAndPillar', 'doublePhaseSequence', 'phaseWallFull'] },
+  { id: 'movingParts', name: 'MOVING PARTS', sector: 'sakura', minute: 11, unlockMinute: 10,
+    desc: 'Oncoming trains, hover-traffic and drones. Read the tells.',
+    patterns: ['trafficWeave', 'oncomingTrain', 'droneSweep', 'trafficWeave', 'slalomPillars', 'oncomingTrain', 'droneSweep', 'gauntletMix', 'trafficWeave', 'oncomingTrain'] },
+  { id: 'glitchGarden', name: 'GLITCH GARDEN', sector: 'lava', minute: 18, unlockMinute: 16,
+    desc: 'Every trick the Architect knows, one after another.',
+    patterns: ['trap:fakeSafe', 'singlePillarLine', 'trap:crumble', 'trap:ceiling', 'twinPillarsGap', 'trap:laneSwap', 'trap:hologram', 'lowBarrierJump', 'trap:gateFlip', 'trap:runaway', 'trap:speedTrap'] },
+  { id: 'theHands', name: 'THE HANDS', sector: 'storm', minute: 26, unlockMinute: 20,
+    desc: 'The Architect reaches in. Slam, sweep, wall, pinch.',
+    patterns: ['handSlam', 'handSweep', 'fingerWall', 'handSlam', 'handPinch', 'handSweep', 'fingerWall', 'handFlick', 'handSlam', 'fingerWall'] },
+  { id: 'deepDrift', name: 'DEEP DRIFT', sector: 'inverted', minute: 31, unlockMinute: 30,
+    desc: 'The city overhead, the lights dying. Keep your nerve.',
+    patterns: ['rooftopRun', 'swingArm', 'popupPillars', 'phaseWallFull', 'handSweep', 'trafficWeave', 'swingArm', 'trap:ceiling', 'fingerWall', 'popupPillars'] },
+  { id: 'chaosTheory', name: 'CHAOS THEORY', sector: 'kaleido', minute: 37, unlockMinute: 35,
+    desc: 'Everything at once, in a spinning kaleidoscope.',
+    patterns: ['gauntletMix', 'handSlam', 'trap:laneSwap', 'oncomingTrain', 'swingArm', 'fingerWall', 'trap:gateFlip', 'rooftopRun', 'handPinch', 'popupPillars', 'trafficWeave', 'trap:crumble'] },
+];
 
 // Modes with online ranks (M6). Zen and the tutorial are never ranked.
 export const RANKED_MODES_CLIENT = ['daily', 'endless', 'hardcore', 'turbo'];

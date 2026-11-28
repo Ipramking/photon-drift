@@ -849,3 +849,25 @@ test('overdrive starts in the deep loop with earlier chapters already heard', as
   stepFrames(e, 0.5);
   assert.ok(e.speed > 120, 'deep-loop speed');
 });
+
+// ---------------------------------------------------------------- Memory Runs (M8)
+
+test('memory runs: every course plays its patterns in order, in its sector, and can be cleared', async () => {
+  const { MEMORY_RUNS, minutesToMeters: m2m } = await import('../src/config.js');
+  for (const course of MEMORY_RUNS) {
+    const e = new GameEngine(5);
+    e.startRun({ seed: 5, course: course.id });
+    assert.equal(e.mode, 'memory');
+    assert.ok(Math.abs(e.startDistance - m2m(course.minute)) < 1);
+    assert.equal(e.sector.id, course.sector, `${course.id} sector`);
+    e.player.ghostTimer = 1e9; // pass through everything: we test the course, not the player
+    for (let i = 0; i < 120 * 240 && e.state === 'playing'; i++) {
+      e.step(1 / 120);
+    }
+    assert.equal(e.courseCleared, true, `${course.id} cleared`);
+    assert.deepEqual(e.coursePatternLog, course.patterns, `${course.id} pattern order`);
+    assert.ok(e.courseShardsTotal > 0);
+    const snap = e.getSnapshot();
+    assert.ok(snap.runDistance > 0 && snap.runDistance < 6000, `${course.id} short course (${snap.runDistance} m)`);
+  }
+});

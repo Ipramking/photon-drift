@@ -17,6 +17,8 @@ import {
   OUTFIT_STYLE_OPTIONS,
   defaultOutfit,
   TRAP_TYPES,
+  MEMORY_RUNS,
+  MEMORY_STAR_REWARD,
   beatSecondsAtDistance,
   getTodayKey,
   minutesToMeters,
@@ -570,7 +572,36 @@ function renderBoardCharges() {
   });
 }
 
+function renderMemoryRuns() {
+  const head = document.createElement('div');
+  head.className = 'subtab-title';
+  head.style.cssText = 'margin:2px 2px 8px;font:800 12px var(--font-mono);letter-spacing:.14em;color:#ffd166';
+  const total = Object.values(save.memoryStars || {}).reduce((a, b) => a + b, 0);
+  head.textContent = `MEMORY RUNS · ${total}/${MEMORY_RUNS.length * 3} ★`;
+  el.drawerBody.appendChild(head);
+  const reached = save.bestDistance || 0;
+  for (const c of MEMORY_RUNS) {
+    const open = reached >= minutesToMeters(c.unlockMinute) - 1;
+    const stars = (save.memoryStars || {})[c.id] || 0;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `select-card memory-card ${open ? '' : 'locked'}`;
+    b.dataset.course = c.id;
+    b.innerHTML = `<div class="select-card-top"><span class="select-card-name">${c.name}</span><span class="memory-stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span></div>
+      <div class="select-card-desc">${open ? c.desc : `Reach ${Math.floor(c.unlockMinute)}:${String(Math.round((c.unlockMinute % 1) * 60)).padStart(2, '0')} in one run to recover this memory.`}</div>`;
+    b.addEventListener('click', () => {
+      if (!open) {
+        showToast('Run deeper to recover this memory.');
+        return;
+      }
+      launchMemoryRun(c.id);
+    });
+    el.drawerBody.appendChild(b);
+  }
+}
+
 function renderStoryArchive() {
+  renderMemoryRuns();
   const watch = document.createElement('button');
   watch.type = 'button';
   watch.className = 'btn-secondary archive-intro-btn';
@@ -1421,13 +1452,24 @@ function portraitFor(speaker = '') {
 
 // --- Run Lifecycle ---
 
-function launchNewRun() {
+/** Memory Runs (M8): a short handcrafted course from the Story archive. */
+let lastCourseId = null;
+function launchMemoryRun(courseId) {
+  lastCourseId = courseId;
+  launchNewRun(courseId);
+}
+
+function launchNewRun(courseId = null) {
+  if (typeof courseId !== 'string') courseId = null;
+  if (!courseId && engine.state === 'gameover' && engine.mode === 'memory' && lastCourseId) courseId = lastCourseId;
+  if (!courseId) lastCourseId = null;
   closeDrawer();
   audio.unlock();
   haptics.trigger('uiTap');
   bankRunIfActive();
   engine.startRun({
     mode: save.selectedMode,
+    course: courseId,
     craft: save.selectedCraft,
     runner: save.selectedRunner,
     boardCharges: save.boardCharges,
@@ -1464,6 +1506,7 @@ function runSummary(snap) {
     mode: snap.mode,
     score: snap.score,
     distance: snap.distance,
+    runDistance: snap.runDistance,
     maxCombo: snap.maxCombo,
     multiplier: snap.multiplier,
     unlockedStoryIds: [...(snap.unlockedStoryIds || [])],
@@ -1652,7 +1695,24 @@ function handleCrashOverlay(snap) {
   save = result.save;
   syncHomeUI();
 
-  el.gameoverEyebrow.textContent = snap.mode === 'zen' ? 'ZEN SESSION BANKED' : 'SIGNAL LOST';
+  let memoryNote = '';
+  let memoryTitle = '';
+  if (snap.mode === 'memory' && snap.courseId && !engine.debugRun) {
+    const course = MEMORY_RUNS.find((c) => c.id === snap.courseId);
+    const shardShare = snap.courseShardsTotal ? snap.stats.shards / snap.courseShardsTotal : 0;
+    const marks = [snap.courseCleared, snap.courseCleared && shardShare >= 0.75, snap.courseCleared && snap.stats.hullHits === 0];
+    const stars = marks.filter(Boolean).length;
+    const before = (save.memoryStars || {})[snap.courseId] || 0;
+    const reward = Math.max(0, stars - before) * MEMORY_STAR_REWARD;
+    save = { ...save, memoryStars: { ...(save.memoryStars || {}), [snap.courseId]: Math.max(before, stars) }, shardsWallet: save.shardsWallet + reward };
+    persistSave(save);
+    memoryNote = `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  ·  finish ${marks[0] ? '✓' : '✗'}  ·  shards ${Math.round(shardShare * 100)}% ${marks[1] ? '✓' : '✗'}  ·  no hits ${marks[2] ? '✓' : '✗'}${reward ? `  ·  +${reward} ◆ for new stars` : ''}`;
+    if (course) memoryTitle = course.name;
+  }
+  const goTitle = document.getElementById('gameover-title');
+  if (goTitle) goTitle.textContent = memoryTitle || 'RUN COMPLETE';
+  el.gameoverEyebrow.textContent =
+    snap.mode === 'memory' ? (snap.courseCleared ? 'MEMORY RECOVERED' : 'MEMORY LOST') : snap.mode === 'zen' ? 'ZEN SESSION BANKED' : 'SIGNAL LOST';
   el.gameoverRecord.classList.toggle('hidden', !result.isNewBest);
   el.gameoverPayout.textContent =
     result.missionBonusShards > 0
@@ -1674,7 +1734,7 @@ function handleCrashOverlay(snap) {
 
   el.goScore.textContent = formatInt(snap.score);
   el.goBest.textContent = formatInt(save.bestScore);
-  el.goDistance.textContent = formatDistance(snap.distance);
+  el.goDistance.textContent = formatDistance(snap.runDistance ?? snap.distance);
   el.goCombo.textContent = `${snap.maxCombo} (x${snap.multiplier})`;
   el.goShards.textContent = formatInt(snap.stats.shards);
   el.goBreaks.textContent = formatInt(snap.stats.phaseBreaks);
@@ -1687,6 +1747,7 @@ function handleCrashOverlay(snap) {
   const notes = [];
   for (const up of result.levelUps || []) notes.push(`LEVEL ${up.level}! +${up.reward} ◆`);
   if (result.streakBonus) notes.push(`DAY ${save.streak?.count || 1} STREAK +${result.streakBonus} ◆`);
+  if (memoryNote) notes.unshift(memoryNote);
   el.goXpNotes.innerHTML = notes.map((n) => `<span>${n}</span>`).join('');
   el.goXpBlock.classList.toggle('hidden', Boolean(engine.debugRun));
   syncScreens();
@@ -1767,7 +1828,11 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
       el.hudDistance.textContent = km ? (snap.distance / 1000).toFixed(1) : formatInt(snap.distance);
       const gs = raceGhostState(engine);
       const ghostEl = document.getElementById('hud-ghost');
-      if (ghostEl) {
+      if (ghostEl && snap.courseId) {
+        ghostEl.classList.remove('hidden');
+        ghostEl.classList.add('ahead');
+        ghostEl.textContent = `MEMORY ${Math.round(snap.courseProgress * 100)}%`;
+      } else if (ghostEl) {
         ghostEl.classList.toggle('hidden', !gs);
         if (gs) {
           const gap = Math.round(snap.distance - gs.distance);

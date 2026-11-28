@@ -2746,3 +2746,51 @@ body {
   color: #ffd166;
   background: rgba(255, 209, 102, 0.1);
 }
+
+/* ---------------- photo mode (M8) ---------------- */
+.photo-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.photo-mode {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+}
+.photo-stage {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.photo-hint {
+  position: absolute;
+  top: calc(var(--pad-t) + 10px);
+  left: 50%;
+  color: rgba(255, 255, 255, 0.7);
+  font: 700 10px var(--font-mono);
+  letter-spacing: 0.22em;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.photo-bar {
+  position: absolute;
+  right: 12px;
+  bottom: calc(var(--pad-b) + 12px);
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.photo-bar .seg-btn {
+  min-height: 42px;
+  background: rgba(8, 6, 20, 0.78);
+}
+.photo-snap {
+  min-width: 120px;
+}

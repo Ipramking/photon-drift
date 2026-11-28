@@ -377,7 +377,8 @@ function syncHomeUI() {
 
 function syncScreens() {
   const s = engine.state;
-  el.overlayTitle.classList.toggle('hidden', s !== 'title' || Boolean(firstLaunchStage) || dressingState.open);
+  el.overlayTitle.classList.toggle('hidden', s !== 'title' || Boolean(firstLaunchStage) || dressingState.open || photoState.open);
+  document.getElementById('overlay-photo').classList.toggle('hidden', !photoState.open);
   document.getElementById('overlay-dressing').classList.toggle('hidden', !dressingState.open);
   el.overlayWarning.classList.toggle('hidden', firstLaunchStage !== 'warning');
   el.overlayIntro.classList.toggle('hidden', firstLaunchStage !== 'intro');
@@ -1237,6 +1238,113 @@ function renderSettingsPanel() {
   el.drawerBody.appendChild(replay);
 }
 
+// ---------------------------------------------------------------- photo mode (M8)
+const photoState = { open: false, pose: 0, sky: 0 };
+const PHOTO_POSES = [
+  ['idleArms', 'ARMS CROSSED'],
+  ['idle', 'STAND'],
+  ['yes', 'YES!'],
+  ['dance', 'DANCE'],
+  ['crouch', 'CROUCH'],
+  ['sprint', 'SPRINT'],
+  ['jumpLoop', 'MID-AIR'],
+];
+const PHOTO_SKIES = [
+  [0, 'NIGHT'],
+  [1.1, 'AURORA'],
+  [2.2, 'TOXIC'],
+  [3.4, 'DAWN'],
+  [4.5, 'DEEP SEA'],
+];
+
+function syncPhotoLabels() {
+  document.getElementById('photo-pose').textContent = `POSE: ${PHOTO_POSES[photoState.pose][1]}`;
+  document.getElementById('photo-sky').textContent = `SKY: ${PHOTO_SKIES[photoState.sky][1]}`;
+}
+
+function openPhotoMode() {
+  if (renderer.kind !== '3d') {
+    showToast('Photo mode needs 3D graphics (Settings, Graphics: AUTO).');
+    return;
+  }
+  if (engine.state !== 'title') return;
+  closeDrawer();
+  photoState.open = true;
+  renderer.setPhotoMode(true);
+  renderer.photoPose(PHOTO_POSES[photoState.pose][0]);
+  renderer.setSkyHue(PHOTO_SKIES[photoState.sky][0]);
+  syncPhotoLabels();
+  audio.playUiTap();
+  syncScreens();
+}
+
+function closePhotoMode() {
+  photoState.open = false;
+  renderer.setPhotoMode(false);
+  audio.playUiTap();
+  syncScreens();
+}
+
+/** Grabs the next lobby frame, stamps it, and hands back a PNG data URL. */
+function takePhoto(cb) {
+  renderer.capture((gl) => {
+    const c = document.createElement('canvas');
+    c.width = gl.width;
+    c.height = gl.height;
+    const g = c.getContext('2d');
+    g.drawImage(gl, 0, 0);
+    const pad = Math.round(c.width * 0.03);
+    g.font = `900 ${Math.round(c.width * 0.035)}px Orbitron, sans-serif`;
+    g.textAlign = 'right';
+    g.textBaseline = 'bottom';
+    g.shadowColor = '#ff2bd6';
+    g.shadowBlur = 12;
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.fillText('PHOTON DRIFT', c.width - pad, c.height - pad);
+    cb(c.toDataURL('image/png'));
+  });
+}
+
+/** Saves (or shares) a picture or clip: Android gallery, or a browser download. */
+function deliverMedia(dataUrl, mime, name, share = false) {
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  const bridge = window.AndroidBridge;
+  if (bridge && bridge.saveMedia) {
+    const res = share && bridge.shareMedia ? bridge.shareMedia(base64, mime, name, 'Photon Drift') : bridge.saveMedia(base64, mime, name);
+    if (res === 'error') showToast('Could not save it. Is your storage full?');
+    else if (!share) showToast(mime.startsWith('video/') ? 'Saved to Movies/PhotonDrift' : 'Saved to Pictures/PhotonDrift');
+    return;
+  }
+  if (share && navigator.canShare) {
+    fetch(dataUrl)
+      .then((r) => r.blob())
+      .then((blob) => {
+        const file = new File([blob], name, { type: mime });
+        if (navigator.canShare({ files: [file] })) return navigator.share({ files: [file], title: 'Photon Drift' });
+        throw new Error('no share');
+      })
+      .catch(() => downloadMedia(dataUrl, name));
+    return;
+  }
+  downloadMedia(dataUrl, name);
+}
+
+function downloadMedia(dataUrl, name) {
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast(`Saved ${name}`);
+}
+
+function mediaName(ext) {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `PhotonDrift_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
+}
+
 // ---------------------------------------------------------------- dressing room
 // Clear studio light; outfit, colours, hair and skin per runner, saved in save.outfits.
 const dressingState = { open: false, runner: 'kai', tab: 'outfit' };
@@ -2084,6 +2192,10 @@ function handleAction(action) {
     if (action === 'pause') closeDressingRoom();
     return;
   }
+  if (photoState.open) {
+    if (action === 'pause') closePhotoMode();
+    return;
+  }
   if (firstLaunchStage === 'intro') {
     if (action === 'confirm' || action === 'space' || action === 'phase') nextIntroPanel();
     return;
@@ -2215,6 +2327,49 @@ el.btnGoHangar.addEventListener('click', () => {
 // Home hub selectors & drawers
 el.btnPrevCraft.addEventListener('click', () => cycleUnlockedCraft(-1));
 document.getElementById('btn-dressing').addEventListener('click', () => openDressingRoom(save.selectedRunner));
+document.getElementById('btn-photo').addEventListener('click', openPhotoMode);
+document.getElementById('photo-exit').addEventListener('click', closePhotoMode);
+document.getElementById('photo-pose').addEventListener('click', () => {
+  photoState.pose = (photoState.pose + 1) % PHOTO_POSES.length;
+  renderer.photoPose(PHOTO_POSES[photoState.pose][0]);
+  syncPhotoLabels();
+  audio.playUiTap();
+});
+document.getElementById('photo-sky').addEventListener('click', () => {
+  photoState.sky = (photoState.sky + 1) % PHOTO_SKIES.length;
+  renderer.setSkyHue(PHOTO_SKIES[photoState.sky][0]);
+  syncPhotoLabels();
+  audio.playUiTap();
+});
+document.getElementById('photo-zoom-in').addEventListener('click', () => renderer.photoZoom(0.85));
+document.getElementById('photo-zoom-out').addEventListener('click', () => renderer.photoZoom(1.18));
+document.getElementById('photo-snap').addEventListener('click', () => {
+  audio.playUiTap();
+  takePhoto((url) => deliverMedia(url, 'image/png', mediaName('png')));
+});
+document.getElementById('photo-share').addEventListener('click', () => {
+  takePhoto((url) => deliverMedia(url, 'image/png', mediaName('png'), true));
+});
+{
+  // drag the photo stage to orbit; the wheel zooms on desktop
+  const stage = document.getElementById('photo-stage');
+  let last = null;
+  stage.addEventListener('pointerdown', (e) => {
+    last = { x: e.clientX, y: e.clientY };
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!last) return;
+    renderer.photoOrbit(-(e.clientX - last.x) * 0.008, (e.clientY - last.y) * 0.004);
+    last = { x: e.clientX, y: e.clientY };
+  });
+  const end = () => {
+    last = null;
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  stage.addEventListener('wheel', (e) => renderer.photoZoom(e.deltaY > 0 ? 1.08 : 0.92), { passive: true });
+}
 document.getElementById('event-chip').addEventListener('click', () => {
   audio.playUiTap();
   openDrawer('missions', 'missions');
@@ -2386,6 +2541,10 @@ window.PhotonAndroidBridge = {
   onBackPressed() {
     if (dressingState.open) {
       closeDressingRoom();
+      return true;
+    }
+    if (photoState.open) {
+      closePhotoMode();
       return true;
     }
     if (activeDrawer) {

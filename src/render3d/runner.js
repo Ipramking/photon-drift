@@ -367,6 +367,16 @@ export function createRunner(runnerId, opts = {}) {
       return state.loaded;
     },
     emote: (name) => state.loaded && emote(name),
+    /** Photo mode: hold a pose (looping clips keep moving); null lets it go. */
+    hold: (name) => {
+      if (!state.loaded) return;
+      if (name && state.actions[name]) {
+        oneShot(name, 1e9, 0.3);
+      } else {
+        state.oneShotTimer = 0;
+        state.idleClock = 0;
+      }
+    },
     applyOutfit: (o) => applyOutfit(o),
     dispose() {
       instances.delete(inst);

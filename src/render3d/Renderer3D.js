@@ -939,6 +939,33 @@ export class Renderer3D {
     this.post.render(this.dressing.scene, this.dressing.camera, fx);
   }
 
+  // ---- photo mode (M8) ----
+  setPhotoMode(on) {
+    this.photoOpen = Boolean(on);
+    if (this.lobby) this.lobby.setPhoto(this.photoOpen);
+  }
+
+  photoOrbit(dYaw, dPitch) {
+    if (this.lobby) this.lobby.photoOrbit(dYaw, dPitch);
+  }
+
+  photoZoom(f) {
+    if (this.lobby) this.lobby.photoZoom(f);
+  }
+
+  photoPose(name) {
+    if (this.lobby) this.lobby.photoPose(name);
+  }
+
+  setSkyHue(h) {
+    if (this.lobby) this.lobby.setSkyHue(h);
+  }
+
+  /** Grabs the next lobby frame as a canvas (right after it is drawn). */
+  capture(cb) {
+    this._captureCb = cb;
+  }
+
   /** Lobby emote button. */
   emote() {
     if (this.lobby) this.lobby.emote();
@@ -946,6 +973,17 @@ export class Renderer3D {
 
   _renderLobby(engine, dt) {
     BEND.value.set(0, 0, 0, 0);
+    // a photo is rendered at the phone's full resolution for that one frame
+    let hiRes = false;
+    if (this._captureCb) {
+      const target = Math.min(window.devicePixelRatio || 1, 2.5);
+      if (target > this.dpr + 0.05) {
+        hiRes = true;
+        this.gl.setPixelRatio(target);
+        this.gl.setSize(this.width, this.height, false);
+        this.post.setSize(Math.floor(this.width * target), Math.floor(this.height * target));
+      }
+    }
     if (!this.lobby) this.lobby = new LobbyScene();
     const pal = engine.getPalette()[engine.player.phase] || engine.getPalette().cyan;
     const flash = this.lobby.update(engine, dt, this.width, this.height, this._color(pal.primary));
@@ -960,6 +998,16 @@ export class Renderer3D {
     fx.threshold = 1.15;
     fx.vignette = 0.62;
     this.post.render(this.lobby.scene, this.lobby.camera, fx);
+    if (this._captureCb) {
+      const cb = this._captureCb;
+      this._captureCb = null;
+      try {
+        cb(this.gl.domElement);
+      } catch (err) {
+        console.warn('[photon-drift] capture failed', err);
+      }
+      if (hiRes) this.resize(this.width, this.height);
+    }
     for (const slot of this.popupEls) if (slot.visible) {
       slot.el.style.opacity = '0';
       slot.visible = false;

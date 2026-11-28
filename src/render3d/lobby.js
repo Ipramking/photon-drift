@@ -16,7 +16,8 @@ void main() {
 }`;
 
 const SKY_FRAG = /* glsl */ `
-uniform float uTime;
+uniform float uTime; uniform float uHue;
+vec3 hueShift(vec3 c, float a) { const vec3 k = vec3(0.57735); float ca = cos(a); return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca); }
 varying vec3 vDir;
 ${FRAG_COMMON}
 void main() {
@@ -47,6 +48,7 @@ void main() {
   col = mix(col, vec3(0.55, 0.12, 0.45) * (0.4 + c), cloud * 0.75);
   col += vec3(1.0, 0.2, 0.6) * exp(-max(e, 0.0) * 24.0) * 0.35; // city glow on the horizon
   if (e < 0.0) col = mix(vec3(0.10, 0.02, 0.14), vec3(0.03, 0.01, 0.06), smoothstep(0.0, -0.3, e));
+  if (abs(uHue) > 0.001) col = max(hueShift(col, uHue), 0.0);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -246,7 +248,7 @@ export class LobbyScene {
     s.add(this.ringKey.target);
 
     // sky
-    this.skyMat = new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: { uTime: { value: 0 } }, side: THREE.BackSide, depthWrite: false });
+    this.skyMat = new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: { uTime: { value: 0 }, uHue: { value: 0 } }, side: THREE.BackSide, depthWrite: false });
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), this.skyMat);
     sky.renderOrder = -10;
     sky.frustumCulled = false;
@@ -536,6 +538,33 @@ export class LobbyScene {
     this.boardSkin = craftId;
   }
 
+  // ---- photo mode (M8): orbit camera, held poses, sky colour ----
+  setPhoto(on) {
+    this.photo = on ? { yaw: 0.35, pitch: 0.1, dist: 4.4 } : null;
+    const r = this.runners[this.runnerId];
+    if (!on && r && r.hold) r.hold(null);
+    if (!on) this.skyMat.uniforms.uHue.value = 0;
+  }
+
+  photoOrbit(dYaw, dPitch) {
+    if (!this.photo) return;
+    this.photo.yaw += dYaw;
+    this.photo.pitch = Math.max(-0.15, Math.min(0.9, this.photo.pitch + dPitch));
+  }
+
+  photoZoom(factor) {
+    if (this.photo) this.photo.dist = Math.max(2.0, Math.min(8.5, this.photo.dist * factor));
+  }
+
+  photoPose(name) {
+    const r = this.runners[this.runnerId];
+    if (r && r.hold) r.hold(name);
+  }
+
+  setSkyHue(h) {
+    this.skyMat.uniforms.uHue.value = h;
+  }
+
   emote() {
     const r = this.runners[this.runnerId];
     if (r && r.emote) r.emote();
@@ -611,6 +640,12 @@ export class LobbyScene {
       cam.lookAt(0, -14 * e, -40 - e * 60);
       cam.fov = 48 + e * 34;
       flash = Math.max(0, (k - 0.55) / 0.45);
+    } else if (this.photo) {
+      const p = this.photo;
+      const r = p.dist * Math.cos(p.pitch);
+      cam.position.set(Math.sin(p.yaw) * r, 0.85 + Math.sin(p.pitch) * p.dist, Math.cos(p.yaw) * r);
+      cam.lookAt(0, 0.85, 0);
+      cam.fov = 42;
     } else {
       const sway = Math.sin(t * 0.13) * 0.32;
       const dist = portrait ? 5.6 : 5.0;

@@ -243,6 +243,74 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
         }
+
+        /**
+         * Photo mode and run clips (M8): saves a picture to Pictures/PhotonDrift or a clip to
+         * Movies/PhotonDrift. Returns "saved", "saved-app" (older phones: the app's own folder)
+         * or "error".
+         */
+        @JavascriptInterface
+        public String saveMedia(String base64, String mime, String name) {
+            Uri uri = writeMedia(base64, mime, name);
+            if (uri == null) return "error";
+            return Build.VERSION.SDK_INT >= 29 ? "saved" : "saved-app";
+        }
+
+        /** Saves the file, then opens the Android share sheet for it. */
+        @JavascriptInterface
+        public String shareMedia(String base64, String mime, String name, String text) {
+            final Uri uri = writeMedia(base64, mime, name);
+            if (uri == null) return "error";
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT < 29) {
+                        // older phones only have a file:// path for the app folder
+                        android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
+                    }
+                    android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    send.setType(mime);
+                    send.putExtra(android.content.Intent.EXTRA_STREAM, uri);
+                    if (text != null && !text.isEmpty()) send.putExtra(android.content.Intent.EXTRA_TEXT, text);
+                    send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(android.content.Intent.createChooser(send, "Share"));
+                } catch (Throwable ignored) {
+                }
+            });
+            return "shared";
+        }
+    }
+
+    private Uri writeMedia(String base64, String mime, String name) {
+        try {
+            byte[] data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+            boolean video = mime != null && mime.startsWith("video/");
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+                values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                        (video ? android.os.Environment.DIRECTORY_MOVIES : android.os.Environment.DIRECTORY_PICTURES) + "/PhotonDrift");
+                Uri collection = video
+                        ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                        : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                Uri uri = getContentResolver().insert(collection, values);
+                if (uri == null) return null;
+                try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) return null;
+                    out.write(data);
+                }
+                return uri;
+            }
+            java.io.File dir = new java.io.File(getExternalFilesDir(video ? android.os.Environment.DIRECTORY_MOVIES : android.os.Environment.DIRECTORY_PICTURES), "PhotonDrift");
+            if (!dir.exists() && !dir.mkdirs()) return null;
+            java.io.File file = new java.io.File(dir, name);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                out.write(data);
+            }
+            return Uri.fromFile(file);
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     /**

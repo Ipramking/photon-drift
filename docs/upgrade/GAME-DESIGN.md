@@ -326,6 +326,54 @@ All of these are now in scope. The README milestones show when each lands.
 | **Cloud save** | Progress tied to your leaderboard ID, restorable on a new phone with a recovery code | M6 |
 | **Left-handed layout + one-hand mode** | Mirrored buttons; a one-thumb control scheme | M4 |
 
+## 15. Underworld, gravity chambers and real-world realms (owner ideas, 2026-11-28): PLANNED, not built
+
+The owner asked for these to be planned now and built later (milestone M9 in the README). Nothing here is coded yet.
+
+### 15.1 Collapsing road (neon sectors only, deep runs)
+- From about 25:00, in neon sectors only (owner: "ground breaking on the neon theme"), the road cracks and **breaks into floating slabs that fall away**. You jump from slab to slab.
+- Fair rules, as with traps: cracks and a rumble at least 1 s ahead, a guaranteed slab route that the solver checks, and slabs that fall at a set rhythm (on the beat once M6 adds the beat grid).
+- Falling through no longer ends the run. It takes you to the Underworld (15.2).
+
+### 15.2 The Underworld ("hell"): a second chance instead of game over
+1. **Fall** (about 2 s): the camera follows you down into the dark.
+2. **Fight**: a dark cavern lit by lava. You fight 2–4 demons (more the deeper you are). **Your hull cells carry over.** You fight with your fists, or with a weapon you bought in the store (sword, gun and more).
+3. **Escape cutscene** (about 4 s): you run through black tunnels looking for a way out.
+4. **Escape run** (about 25 s) on a **burning, volcanic track**. A fuel/light meter drains ("running out of fuel"); light cells on the track refill it.
+5. **Back to the Drift**: you come out through a portal into a random sector at the same distance and keep running.
+- **Lose the fight (hull at 0) or run out of fuel → the run is over.**
+- **Touch combat (proposal):** tap to attack, swipe left/right to dodge, swipe up for a heavy or jumping attack, hold to block. Demons glow and wind up before every attack, so fights are fair.
+- **Characters:** CC0 rigged demons (for example Quaternius monster packs) plus combat animations for our runners (punch, sword, pistol), from the same CC0 libraries as the runners.
+- **Story fit:** the Underworld is where the Architect dumps deleted data; the demons are drifters who stopped running and were corrupted. Working name **THE UNDERDRIFT**, styled as hell (fire, demons).
+
+### 15.3 Store: weapons
+- A WEAPONS tab: fists (free), sword, katana, pistol, plasma rifle and more, plus damage and handling upgrades, paid for with the new currency (15.4). Weapons only matter in the Underworld.
+
+### 15.4 New currency look
+- The owner doesn't like the current shard/prism look and wants a **real-looking currency**.
+- Proposal: a minted coin (working name **LUMENS**) with a milled edge, an embossed L and a glowing light core. It would get its own 3D spinning model in runs, a HUD icon, a pickup sound and store price tags.
+- Existing balances convert 1:1, so nobody loses anything.
+
+### 15.5 Gravity chambers (inverted world)
+- You drop into a gravity chamber and run upside down along the ceiling for about 15–20 s; the whole view flips.
+- **Gestures stay the same, but up and down swap meaning (owner rule): swipe UP = SLIDE, swipe DOWN = JUMP** while inverted. Left and right stay screen-relative (swipe left still goes to the left of the screen). Players have to learn it.
+- The first time, a clear prompt shows: "GRAVITY FLIPPED: UP IS SLIDE, DOWN IS JUMP". Every entry and exit has a tell.
+- This is a deliberate, owner-requested exception to the Vertigo rule "controls never flip" (§7). It only happens inside chambers, is always announced, and never in Daily's first minutes.
+
+### 15.6 Real-world realms
+- Alongside the neon sectors: **real-world-looking places** (city streets and buildings, highways, bridges and more).
+- The neon world doesn't jump to reality. It **morphs**: over about 600 m the wireframes fill in with realistic materials, buildings and lighting, so you never feel teleported between realities.
+- Realms switch at random with the neon sectors, and the map has things you can interact with (signs, cars and props that react or break).
+- Ground breaking (15.1) stays in neon sectors.
+- **Main risk: phones.** Realistic materials cost more GPU, so realms must hold 60 fps at about 0.7 MP (see PERF.md). Plan: CC0 PBR textures and kits (Poly Haven, Kenney, Quaternius), baked lighting, no real-time shadows on phones.
+
+### 15.7 Open questions for the owner (before M9)
+1. The Underworld in Hardcore mode? (Suggest: no, Hardcore keeps the instant end.)
+2. How many Underworld chances per run? (Suggest: two; the third fall ends the run.)
+3. Currency name and look: **LUMENS** coin (suggested) or keep the "prism" name with a new look?
+4. Which weapons, and their prices?
+5. Which real-world places first?
+
 ## 14. Research sources
 
 - Subway Surfers City release and features: [Wikipedia: Subway Surfers](https://en.wikipedia.org/wiki/Subway_Surfers) · [Tribune: global release](https://tribune.com.pk/story/2587436/subway-surfers-sequel-subway-surfers-city-set-for-global-release-in-february) · [VideoGamer: new mechanics & modes](https://videogamer.news/subway-surfers-city-first-look-at-the-sequel-s-new-mechanics) · [StreamsCharts: features](https://streamscharts.com/news/subway-surfers-city-all-you-need-know) · [Bleeding Cool](https://bleedingcool.com/games/new-mobile-sequel-subway-surfers-city-announced/)

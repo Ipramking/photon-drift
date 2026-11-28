@@ -88,7 +88,8 @@ The milestone column shows when each part is due (see README → Milestones).
 | C1.2 Suspend and resume the AudioContext | M1 | [x] | [x] | [ ] | `suspended` in the background | *(Claude, 2026-11-26)*
 | C1.3 `pauseTimers`/`resumeTimers` | M1 | [x] | [x] | [ ] | no timers firing while backgrounded | *(Claude, 2026-11-26)*
 | C1.4 Haptic patterns with amplitude | M1 | [x] | [x] | [ ] | the crash plays 3 pulses on a real phone | *(Claude, 2026-11-26)*
-| C1.5 Same-direction chained swipes | M1 | [x] | [x] | [ ] | left-left without lifting moves 2 lanes | *(Claude, 2026-11-26)*
+| C1.5 One swipe = one lane (owner feedback 2026-11-28; replaces chained swipes) | M1 | [x] | [x] | [ ] | a long swipe moves exactly one lane | *(Claude, 2026-11-28)*
+| C1.6 Cooler phones: 60 fps cap, 30 fps menus, phone resolution ceiling, Android 60 Hz + sustained mode | M5 | [x] | [x] | [ ] | the phone stays cool on a 10-minute run (owner to confirm) | *(Claude, 2026-11-28)*
 | C2.1 Real-phone tuning of AUTO quality | M7 | [ ] | [ ] | [ ] | targets in README met |
 | C2.2 Gradle wrapper, version bump, icon, splash, signed sideload APK | M7 | [ ] | [ ] | [ ] | builds clean; installs on a phone |
 | C2.3 PWA icons + service worker | M7 | [ ] | [ ] | [ ] | installable and playable offline |
@@ -99,6 +100,25 @@ The milestone column shows when each part is due (see README → Milestones).
 | D1 Pre-rendered soundtracks + stem cross-fades | M6 | [ ] | [ ] | [ ] | no dropouts during forced 150 ms stalls |
 | D2 Boss music + beat grid for gameplay | M6 | [ ] | [ ] | [ ] | sliders and hands land on the beat |
 | D3 SFX pool, ducking, new sounds | M6 | [ ] | [ ] | [ ] | no clipping under shatter or boost spam |
+
+## Lane U · Underworld (M9, planned, GAME-DESIGN §15)
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| U0 Owner answers §15.7 (Hardcore, chances per run, currency, weapons, places) | M9 | [ ] | [ ] | [ ] | written answers |
+| U1 Collapsing road (neon only) with a solver-checked slab route | M9 | [ ] | [ ] | [ ] | tell ≥ 1 s; a route always exists |
+| U2 Fall → Underworld transition, arena, demons with readable wind-ups | M9 | [ ] | [ ] | [ ] | hull carries over; every attack telegraphed |
+| U3 Touch combat (tap, dodge, heavy, block) + fists | M9 | [ ] | [ ] | [ ] | a new player wins the first fight |
+| U4 Weapons in the store (sword, katana, pistol, rifle) + upgrades | M9 | [ ] | [ ] | [ ] | bought weapons work in the next fall |
+| U5 Escape cutscene + burning track with a fuel meter, portal back | M9 | [ ] | [ ] | [ ] | lose = run over; win = random sector, same distance |
+| U6 New currency (coin model, icon, sound, 1:1 migration) | M9 | [ ] | [ ] | [ ] | balances preserved |
+| U7 Gravity chambers (inverted run; up = slide, down = jump) | M9 | [ ] | [ ] | [ ] | prompt on the first chamber; tells on entry and exit |
+
+## Lane R · Real-world realms (M9, planned)
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| R1 CC0 PBR asset pipeline + realm budget on phones | M9 | [ ] | [ ] | [ ] | 60 fps at ~0.7 MP on the owner's phone |
+| R2 Neon → real morph over ~600 m (no reality jump) | M9 | [ ] | [ ] | [ ] | the owner approves the transition |
+| R3 First real-world realms + interactive props | M9 | [ ] | [ ] | [ ] | screenshots approved |
 
 ## Lane F · Verification
 | Part | M | Start | Done | Audited | Gate |

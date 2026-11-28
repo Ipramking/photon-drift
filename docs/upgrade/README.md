@@ -121,6 +121,7 @@ Every lane keeps both the desktop and phone layouts working, and every lane ends
 | M6 | **Story & Ranks** | S, I, D | 13 chapters, leaderboard + cloud save (deployed only after your OK), ghost racing, beat-synced world, pre-rendered music |
 | M7 | **Polish** | C2, F | Real-phone tuning, signed sideload APK, PWA |
 | M8 | **Live & Extras** | X | Memory Runs, weekly sector events, shareable run clip, lobby photo mode |
+| M9 | **Underworld & Realms** (planned 2026-11-28, not started) | U, R | Collapsing roads, falling into the Underworld (fight demons with fists or store weapons, escape on a burning track, back to the Drift), gravity chambers (up = slide, down = jump), the new coin currency, real-world realms that morph in from neon. See GAME-DESIGN §15. |
 
 M1 goes first, so the game feels right before it looks new.
 

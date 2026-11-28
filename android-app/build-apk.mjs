@@ -161,10 +161,27 @@ function generateIcons() {
     ['mipmap-xxhdpi', 144],
     ['mipmap-xxxhdpi', 192],
   ];
+  // M7: the icon is drawn by scripts/build-icons.mjs into android-app/icon/ (runner + sun).
+  const ICON_DIR = path.join(ANDROID_DIR, 'icon');
+  const art = fs.existsSync(path.join(ICON_DIR, 'ic_launcher_foreground.png'));
   for (const [folder, size] of densities) {
     const dir = path.join(RES_DIR, folder);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'ic_launcher.png'), renderPhotonIcon(size));
+    const d = folder.replace('mipmap-', '');
+    if (art) {
+      fs.copyFileSync(path.join(ICON_DIR, `ic_launcher_${d}.png`), path.join(dir, 'ic_launcher.png'));
+      fs.copyFileSync(path.join(ICON_DIR, `ic_launcher_round_${d}.png`), path.join(dir, 'ic_launcher_round.png'));
+    } else {
+      fs.writeFileSync(path.join(dir, 'ic_launcher.png'), renderPhotonIcon(size));
+      fs.writeFileSync(path.join(dir, 'ic_launcher_round.png'), renderPhotonIcon(size));
+    }
+  }
+  if (art) {
+    const nodpi = path.join(RES_DIR, 'drawable-nodpi');
+    fs.mkdirSync(nodpi, { recursive: true });
+    for (const f of ['ic_launcher_foreground.png', 'ic_launcher_background.png', 'splash_icon.png']) {
+      fs.copyFileSync(path.join(ICON_DIR, f), path.join(nodpi, f));
+    }
   }
 }
 

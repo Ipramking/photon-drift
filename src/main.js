@@ -2444,3 +2444,11 @@ function tickFrame(now, dt) {
 }
 
 window.requestAnimationFrame(frame);
+
+// PWA (Lane C2.3): on the web the game installs as an app and plays offline. The APK already
+// ships every file, so it skips this; so does the Vite dev server.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.location.hostname !== 'appassets.androidplatform.net' && /^https?:$/.test(window.location.protocol)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}

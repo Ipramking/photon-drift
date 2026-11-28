@@ -1,6 +1,6 @@
 # Photon Drift: Max-Quality Upgrade Plan
 
-Status: **M1, M2, M3 and M4 done, plus the 3D lobby and the dressing room (APK v2.0.0-m4, 2026-11-27).** Next: M5 "Living Drift". Commits stay local; nothing is pushed.
+Status: **M1–M5 done, plus the 3D lobby and the dressing room (APK v2.0.0-m5, 2026-11-28).** Next: M6 "Story & Ranks". Commits stay local; nothing is pushed.
 
 Owner decisions:
 - WebGL **yes** · HP design **delegated** (GAME-DESIGN §1) · models **built in code**, except humans: **Mixamo** · Play Store **not yet** · Daily leaderboard **yes, on Cloudflare** · story and names **approved**.

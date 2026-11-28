@@ -773,3 +773,33 @@ test('traps: the first meeting is logged once; holograms are passable; crumble c
   assert.equal(e.state, 'playing');
   assert.equal(e.player.health, e.player.maxHealth - 1);
 });
+
+// ---------------------------------------------------------------- Vertigo (M5)
+
+test('vertigo: clean before 10:00, levels V1-V5 at 10/16/20/30/35, effects arrive in order', async () => {
+  const { getVertigoState, minutesToMeters: m2m } = await import('../src/config.js');
+  const peak = (fromMin, toMin) => {
+    const mx = {};
+    const o = {};
+    for (let d = m2m(fromMin); d < m2m(toMin); d += 40) {
+      getVertigoState(d, o);
+      for (const k of ['curve', 'hill', 'crest', 'twist', 'storm', 'inverted', 'blackout', 'mirror', 'kaleido', 'glitch']) mx[k] = Math.max(mx[k] || 0, Math.abs(o[k]));
+      mx.level = Math.max(mx.level || 0, o.level);
+    }
+    return mx;
+  };
+  const v0 = peak(0, 9.9);
+  assert.equal(v0.level, 0);
+  for (const k of ['curve', 'hill', 'crest', 'twist', 'kaleido', 'blackout']) assert.equal(v0[k], 0, `${k} off before 10:00`);
+  const v1 = peak(10, 15.9);
+  assert.ok(v1.curve > 0 && v1.crest === 0 && v1.twist === 0);
+  const v3 = peak(20, 29.9);
+  assert.ok(v3.twist > 0.9 && v3.storm > 0.9 && v3.blackout === 0 && v3.kaleido === 0);
+  const v4 = peak(30, 34.9);
+  assert.ok(v4.blackout > 0.9 && v4.inverted > 0.9 && v4.kaleido === 0);
+  const v5 = peak(35, 45);
+  assert.ok(v5.kaleido > 0.9 && v5.glitch > 0.9 && v5.level === 5);
+  const a = getVertigoState(m2m(37.3));
+  const b = getVertigoState(m2m(37.3));
+  assert.deepEqual(a, b, 'deterministic (Daily looks the same for everyone)');
+});

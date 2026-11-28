@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BEND } from './bend.js';
 import { FRESNEL_FRAG, FRESNEL_VERT } from './shaders.js';
 
 // All models are built in code (GAME-DESIGN §6: everything except the humans).
@@ -28,6 +29,7 @@ export function fresnelMaterial({
       uRimBoost: { value: rimBoost },
       uIridescent: { value: iridescent ? 1 : 0 },
       uTime: { value: 0 },
+      uBend: BEND,
     },
     vertexShader: FRESNEL_VERT,
     fragmentShader: FRESNEL_FRAG,

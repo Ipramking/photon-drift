@@ -270,6 +270,7 @@ function applyAllPreferences() {
   ensureRendererFor(q.id);
   renderer.setQuality(q.id);
   renderer.setReducedMotion(save.reducedMotion);
+  if (renderer.setVertigoFx) renderer.setVertigoFx(save.vertigoFx || 'full');
   engine.setMaxParticles(q.maxParticles);
   engine.setPreviewLoadout({
     craft: save.selectedCraft,
@@ -885,6 +886,7 @@ function renderSettingsPanel() {
       value: save.vertigoFx || 'full',
       onChange: (val) => {
         save = { ...save, vertigoFx: val };
+        if (renderer.setVertigoFx) renderer.setVertigoFx(val);
         persistSave(save);
       },
     },

@@ -34,7 +34,7 @@ The milestone column shows when each part is due (see README → Milestones).
 | G4 Moving obstacles + rooftops + stomp | M5 | [x] | [x] | [ ] | every mover shows its tell; solver passes | *(Claude, 2026-11-27: parked + oncoming light-trains, ramps onto roofs, roof-to-roof jumps, hover-cars with indicators, swing arms, pop-up pillars, stomp breaks drones + pulls shards + super-boosts)*
 | G5 Architect's Hands (6 moves) + Encounters | M5 | [x] | [x] | [ ] | shadow or bracket ≥ 1 s ahead; full repair on surviving | *(Claude, 2026-11-27: grab, slam (shadow 1.9 s, lands 0.95 s out), sweep, finger wall, flick, pinch; 20 s encounters every 90 s from 30:30 with boss music, +25 shards and full repair)*
 | G6 Glitch traps ×8 + fair rules + habit learning | M5 | [x] | [x] | [ ] | tell ≥ 0.6 s; never kill instantly; Daily still identical | *(Claude, 2026-11-28: 8 traps from 16:00, ≥ 3 s apart, glitch tell + crackle, slower the first time and logged in the Story archive; aims at your favourite lane and shard-chasing outside Daily)*
-| G7 Vertigo V0–V5 + setting + flash limit | M5 | [ ] | [ ] | [ ] | ≤ 3 flashes/s in every sector; Off fully disables it |
+| G7 Vertigo V0–V5 + setting + flash limit | M5 | [x] | [x] | [ ] | ≤ 3 flashes/s in every sector; Off fully disables it | *(Claude, 2026-11-28: curves, hills, crests, beat-breathing FOV, barrel-roll twists to 180°, phase storms, city overhead, blackouts with beat-glowing edges, mirror skies, kaleido rifts (sides only) and datamosh; Reduced halves it, Off disables it)*
 | G8 16 sectors (8 new) + memory gates | M5 | [x] | [x] | [ ] | a screenshot of each; calm → deep ordering | *(Claude, 2026-11-27: Rainlight Market, Sakura Pass, Rust Canyon, Storm Spire, Mirror Flats, Inverted Lumen, Kaleido Rift, Glitch Core + hexagonal memory gates)*
 
 ## Lane B · Renderer 2.0 (WebGL / Three.js)
@@ -44,7 +44,7 @@ The milestone column shows when each part is due (see README → Milestones).
 | B2 Shader road + sky + 300 m draw distance | M2 | [x] | [x] | [ ] | crisp at native resolution; about 2 s of look-ahead at top speed | *(Claude, 2026-11-26)*
 | B3 Obstacle meshes (G3 shapes) + gate shatter | M2 | [x] | [~] | [ ] | instanced; readable at 500 km/h | *(instanced shapes done; gates burst into particles, solid shard pieces come in M5)*
 | B4 Sector environments ×16 + weather + gates | M5 | [x] | [x] | [ ] | owner OKs the screenshots | *(8 existing sectors in 3D with terrain + weather; 8 new ones in M5)*
-| B5 Hands + Vertigo road and camera deformation | M5 | [ ] | [ ] | [ ] | rolls and inversions keep the HUD steady |
+| B5 Hands + Vertigo road and camera deformation | M5 | [x] | [x] | [ ] | rolls and inversions keep the HUD steady | *(Claude, 2026-11-28: one shared world-bend uniform in every run-scene vertex shader; zero at the runner)*
 | B6 Particles, trails, Drift Boards | M3 | [x] | [x] | [ ] | no opaque trail bar in portrait | *(GPU particles, rings and trail wake done; Drift Boards done in M3)*
 | B7 Post FX tiers (bloom etc.) | M2 | [x] | [x] | [ ] | half-res bloom fits a mid-range phone's budget | *(Claude, 2026-11-26)*
 | B8 AUTO quality + dynamic resolution + context loss | M2 | [x] | [x] | [ ] | holds 60 mid / 30+ low; recovers from a forced context loss | *(context-loss test passes; real-phone tuning in C2.1)*

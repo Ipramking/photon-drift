@@ -70,6 +70,8 @@ export class PostPipeline {
         uFlash: { value: 0 },
         uChrono: { value: 0 },
         uAspect: { value: 1 },
+        uKaleido: { value: 0 },
+        uGlitch: { value: 0 },
       },
       true
     );
@@ -171,6 +173,8 @@ export class PostPipeline {
     c.uChrono.value = fx.chrono || 0;
     c.uAspect.value = fx.aspect || this.width / this.height;
     c.uVignette.value = fx.vignette ?? 0.55;
+    c.uKaleido.value = fx.kaleido || 0;
+    c.uGlitch.value = fx.glitch || 0;
     this._pass(this.compositeMat, null);
   }
 

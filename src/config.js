@@ -1247,6 +1247,54 @@ export function getEncounterWindow(distanceMeters, out = {}) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Vertigo (GAME-DESIGN §7): "dizzy and lost" as you go deeper. Purely visual and laid out
+// by distance (Daily looks the same for everyone). Controls never flip, the HUD never rolls,
+// obstacles keep their silhouettes, and nothing flashes more than 3 times a second.
+// ---------------------------------------------------------------------------
+export const VERTIGO_LEVEL_MINUTES = [10, 16, 20, 30, 35]; // V1..V5
+const VERTIGO_AMP = [0, 0.6, 1, 1, 1.1, 1.25];
+
+function vertigoWindow(d, period, len, offset, salt) {
+  const x = d - offset;
+  if (x < 0) return 0;
+  const k = Math.floor(x / period);
+  if (hash32(k * 7919 + salt) % 4 === 0) return 0; // some windows are skipped (unpredictable)
+  const into = x - k * period;
+  if (into > len) return 0;
+  return Math.pow(Math.sin((into / len) * Math.PI), 0.6); // smooth in and out
+}
+
+/** Vertigo state at a distance: amounts in 0..1 (curve/hill/twist are shader coefficients). */
+export function getVertigoState(distanceMeters, out = {}) {
+  const d = Math.max(0, distanceMeters);
+  const minute = nominalSecondsAtDistance(d) / 60;
+  let level = 0;
+  for (const m of VERTIGO_LEVEL_MINUTES) if (minute >= m) level++;
+  const amp = VERTIGO_AMP[level];
+  out.level = level;
+  // V1: gentle curves and hills, camera sways into curves, rails pulse towards you
+  out.curve = level >= 1 ? 1.6e-4 * amp * Math.sin(d / 950 + 0.7) * (0.6 + 0.4 * Math.sin(d / 2300)) : 0;
+  out.hill = level >= 1 ? 1.0e-4 * amp * Math.sin(d / 760 + 2.1) : 0;
+  out.railPulse = level >= 1 ? 1 : 0;
+  // V2: crests hide what is next, the FOV breathes with the beat, skyline lights stream
+  out.crest = level >= 2 ? Math.pow(Math.max(0, Math.sin(d / 1300)), 3) : 0;
+  out.breath = level >= 2 ? 1 : 0;
+  out.skyStream = level >= 2 ? 1 : 0;
+  // V3: barrel-roll tunnels (the road ahead twists up to 180°), phase storms
+  const twistSign = hash32(Math.floor(d / 5200) + 11) % 2 ? 1 : -1;
+  out.twist = level >= 3 ? vertigoWindow(d, 5200, 800, 1300, 3) * twistSign : 0;
+  out.storm = level >= 3 ? vertigoWindow(d, 3400, 650, 300, 5) : 0;
+  // V4: the city overhead, blackout runs (only obstacle edges glow, on the beat), mirror skies
+  out.inverted = level >= 4 ? vertigoWindow(d, 4300, 900, 2200, 7) : 0;
+  out.blackout = level >= 4 ? vertigoWindow(d, 3900, 520, 900, 9) : 0;
+  out.mirror = level >= 4 ? vertigoWindow(d, 4700, 800, 3500, 13) : 0;
+  // V5: kaleido rifts and datamosh, all mixed at random
+  out.kaleido = level >= 5 ? vertigoWindow(d, 3100, 700, 1700, 17) : 0;
+  out.glitch = level >= 5 ? vertigoWindow(d, 2600, 260, 600, 19) : 0;
+  return out;
+}
+
 /** Absolute distance (m) where the next sector blend (and its memory gate) starts. */
 export function getNextSectorGate(distanceMeters) {
   const d = Math.max(0, distanceMeters);

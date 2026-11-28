@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH, getBiomeStateForDistance, getNextSectorGate } from '../config.js';
+import { LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH, beatSecondsAtDistance, getBiomeStateForDistance, getNextSectorGate, getVertigoState } from '../config.js';
+import { BEND, bendMaterial } from './bend.js';
 import {
   BOX_FRAG,
+  BEND_GLSL,
   BOX_VERT,
   DECAL_FRAG,
   DECAL_VERT,
@@ -224,6 +226,8 @@ export class Renderer3D {
         uSilB: { value: 0 },
         uBlend: { value: 0 },
         uStars: { value: 1 },
+        uSkyStream: { value: 0 },
+        uBlackout: { value: 0 },
         uInvert: { value: 0 },
         uMirrorSky: { value: 0 },
         uFlash: { value: 0 },
@@ -257,6 +261,9 @@ export class Renderer3D {
         uTime: { value: 0 },
         uHalfWidth: { value: TRACK_HALF_WIDTH },
         uLaneWidth: { value: LANE_WIDTH },
+        uRailPulse: { value: 0 },
+        uBlackout: { value: 0 },
+        uBend: BEND,
       },
     });
     this.track = new THREE.Mesh(trackGeo, this.trackMat);
@@ -284,6 +291,8 @@ export class Renderer3D {
         uFar: { value: 300 },
         uCapH: { value: 0 },
         uValleyGlow: { value: 0 },
+        uBlackout: { value: 0 },
+        uBend: BEND,
       },
     });
     this.terrain = [];
@@ -320,6 +329,9 @@ export class Renderer3D {
       uMirror: { value: 0 },
       uTime: { value: 0 },
       uHalfWidth: { value: TRACK_HALF_WIDTH },
+      uBlackout: { value: 0 },
+      uBeatGlow: { value: 1 },
+      uBend: BEND,
     });
     const boxGeo = instancedFrom(new THREE.BoxGeometry(1, 1, 1));
     this.boxWriter = new InstanceWriter(boxGeo, { iPos: 3, iSize: 3, iFill: 3, iEdge: 3, iData: 3 }, MAX_BOXES);
@@ -553,6 +565,203 @@ export class Renderer3D {
     this.reducedMotion = Boolean(enabled);
   }
 
+  /** Settings: Vertigo FX full / reduced / off (GAME-DESIGN §7). */
+  setVertigoFx(mode) {
+    this.vertigoFx = mode === 'off' || mode === 'reduced' ? mode : 'full';
+  }
+
+  /**
+   * Compile every run-scene shader in the background while you sit in the lobby, including
+   * one of each lazily built model, so TAP TO RUN (and the first train, hand or gate) never
+   * hitches on a shader compile.
+   */
+  _prewarm(engine) {
+    this._warmed = true;
+    try {
+      const shown = [];
+      const show = (g) => {
+        g.visible = true;
+        shown.push(g);
+      };
+      if (!this.drones.length) {
+        const d = buildDrone();
+        this.drones.push(d);
+        this.scene.add(d.group);
+      }
+      if (!this.swings.length) {
+        const s = this._buildSwing();
+        this.swings.push(s);
+        this.scene.add(s.group);
+      }
+      if (!this.moveHands.length) {
+        const h = buildHand();
+        h.material.uniforms.uRim.value.set('#ead1ff');
+        h.material.uniforms.uRimBoost.value = 4.2;
+        h.material.uniforms.uCore.value.set('#5b2391');
+        h.material.uniforms.uPower.value = 1.15;
+        this.moveHands.push(h);
+        this.scene.add(h.group);
+      }
+      if (!this.hands.length) {
+        const h = buildHand();
+        this.hands.push(h);
+        this.scene.add(h.group);
+      }
+      this._syncMemoryGate({ state: 'title' }, 0, 300, 0); // builds the gate (kept hidden)
+      // one model per power-up kind
+      for (const [kind, spec] of Object.entries(POWERUP_SPECS)) {
+        let list = this.powerups.get(kind);
+        if (!list) {
+          list = [];
+          this.powerups.set(kind, list);
+        }
+        if (!list.length) {
+          const m = buildPowerup(kind, spec.color);
+          list.push(m);
+          this.scene.add(m.group);
+        }
+        show(list[0].group);
+      }
+      show(this.drones[0].group);
+      show(this.swings[0].group);
+      show(this.moveHands[0].group);
+      show(this.hands[0].group);
+      show(this.memoryGate.group);
+      this._bendAll();
+      const hide = () => {
+        for (const g of shown) g.visible = false;
+      };
+      this._compileRunScene().then(hide, hide);
+    } catch (err) {
+      console.warn('[photon-drift] shader prewarm skipped', err);
+    }
+  }
+
+  /**
+   * The run's own runner (lit by the run scene's lights, so a different shader program from
+   * the lobby's) is built and compiled in the lobby too: no freeze a few seconds into a run.
+   */
+  _prewarmRunner(engine) {
+    const runnerId = engine.runnerId || 'kai';
+    this._warmedRunners = this._warmedRunners || new Set();
+    if (this._warmedRunners.has(runnerId)) return;
+    this._warmedRunners.add(runnerId);
+    let runner = this.runners[runnerId];
+    if (!runner) {
+      runner = createRunner(runnerId);
+      this.runners[runnerId] = runner;
+      this.runnerHolder.add(runner.group);
+    }
+    runner.ready
+      .then(() => {
+        if (engine.state !== 'title') return;
+        const wasHolder = this.runnerHolder.visible;
+        const wasGroup = runner.group.visible;
+        this.runnerHolder.visible = true;
+        runner.group.visible = true;
+        const restore = () => {
+          if (engine.state === 'title') {
+            this.runnerHolder.visible = wasHolder;
+            runner.group.visible = wasGroup;
+          }
+        };
+        this._compileRunScene().then(restore, restore);
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Compile the run scene's shaders for the HDR target the post pipeline draws into (three.js
+   * builds different variants for a render target than for the canvas).
+   */
+  _compileRunScene() {
+    const prev = this.gl.getRenderTarget();
+    try {
+      if (this.post && this.post.sceneRT) this.gl.setRenderTarget(this.post.sceneRT);
+      if (this.gl.compileAsync) return this.gl.compileAsync(this.scene, this.camera);
+      this.gl.compile(this.scene, this.camera);
+      return Promise.resolve();
+    } finally {
+      this.gl.setRenderTarget(prev);
+    }
+  }
+
+  /** Every run-scene material follows the world bend; new models are picked up as they appear. */
+  _bendAll() {
+    for (const m of [this.trackMat, this.terrainMat, this.boxMat, this.mirrorMat, this.gateMat, this.decalMat, this.rampMat, this.pointsMat, this.weatherMat]) {
+      if (m && m.uniforms && !m.uniforms.uBend) {
+        m.uniforms.uBend = BEND;
+        m.needsUpdate = true;
+      }
+    }
+    this.scene.traverse((o) => {
+      if (!o.material || o === this.sky) return;
+      if (o.parent === this.runnerHolder || this._isRunnerPart(o)) return;
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mat of list) bendMaterial(mat, BEND_GLSL);
+    });
+  }
+
+  _isRunnerPart(o) {
+    for (let p = o; p; p = p.parent) if (p === this.runnerHolder) return true;
+    return false;
+  }
+
+  /**
+   * Vertigo driver: the deterministic schedule (config) scaled by the setting. Off = nothing;
+   * Reduced = half strength, no barrel rolls past 60°, no kaleido or blackout.
+   */
+  _updateVertigo(engine, dt, time) {
+    const v = this._vtx || (this._vtx = {});
+    const s = this._vs || (this._vs = { curve: 0, hill: 0, crest: 0, twist: 0, storm: 0, inverted: 0, blackout: 0, mirror: 0, kaleido: 0, glitch: 0, rail: 0, breath: 0, stream: 0 });
+    const mode = this.reducedMotion && this.vertigoFx !== 'off' ? 'reduced' : this.vertigoFx || 'full';
+    const live = engine.state === 'playing' || engine.state === 'paused';
+    if (mode === 'off' || !live) {
+      for (const k of Object.keys(s)) s[k] += (0 - s[k]) * Math.min(1, dt * 3);
+    } else {
+      getVertigoState(engine.distance, v);
+      const r = mode === 'reduced';
+      const target = {
+        curve: v.curve * (r ? 0.5 : 1),
+        hill: v.hill * (r ? 0.5 : 1),
+        crest: v.crest * (r ? 0.5 : 1),
+        twist: v.twist * (r ? 0.33 : 1),
+        storm: v.storm,
+        inverted: v.inverted * (r ? 0.6 : 1),
+        blackout: r ? 0 : v.blackout,
+        mirror: v.mirror,
+        kaleido: r ? 0 : v.kaleido,
+        glitch: r ? 0 : v.glitch,
+        rail: v.railPulse,
+        breath: r ? 0 : v.breath,
+        stream: v.skyStream,
+      };
+      if (this.vertigoOverride) Object.assign(target, this.vertigoOverride); // ?debug=1 screenshots
+      const k = this.vertigoOverride ? 1 : Math.min(1, dt * 2.5);
+      for (const key of Object.keys(s)) s[key] += (target[key] - s[key]) * k;
+    }
+    // twist reaches 180° about 240 m ahead at full strength
+    BEND.value.set(s.curve, s.hill, s.twist * (Math.PI / 240), s.crest);
+    const beat = beatSecondsAtDistance(engine.distance);
+    // blackout: obstacle edges glow on the beat (about 2 pulses a second, never below 35%)
+    const beatGlow = 0.35 + 0.65 * Math.exp(-((time / beat) % 1) * 5);
+    for (const m of [this.boxMat, this.mirrorMat, this.rampMat]) {
+      m.uniforms.uBlackout = m.uniforms.uBlackout || { value: 0 };
+      m.uniforms.uBeatGlow = m.uniforms.uBeatGlow || { value: 1 };
+      m.uniforms.uBlackout.value = s.blackout;
+      m.uniforms.uBeatGlow.value = beatGlow;
+    }
+    this.trackMat.uniforms.uRailPulse.value = s.rail;
+    this.trackMat.uniforms.uBlackout.value = s.blackout;
+    this.terrainMat.uniforms.uBlackout.value = s.blackout;
+    this.skyMat.uniforms.uSkyStream.value = s.stream;
+    this.skyMat.uniforms.uBlackout.value = s.blackout;
+    this.skyMat.uniforms.uInvert.value = Math.max(this.skyMat.uniforms.uInvert.value, s.inverted);
+    this.skyMat.uniforms.uMirrorSky.value = Math.max(this.skyMat.uniforms.uMirrorSky.value, s.mirror);
+    this.vertigo = s;
+    this.vertigoBeat = beat;
+  }
+
   setQuality(qualityId) {
     const q = QUALITY_PRESETS[qualityId];
     this.quality = q && q.renderer !== '2d' ? q : QUALITY_PRESETS.auto;
@@ -666,6 +875,7 @@ export class Renderer3D {
   }
 
   _renderLobby(engine, dt) {
+    BEND.value.set(0, 0, 0, 0);
     if (!this.lobby) this.lobby = new LobbyScene();
     const pal = engine.getPalette()[engine.player.phase] || engine.getPalette().cyan;
     const flash = this.lobby.update(engine, dt, this.width, this.height, this._color(pal.primary));
@@ -700,6 +910,9 @@ export class Renderer3D {
     }
     this._prevState = engine.state;
     if (engine.state === 'title' || (this.lobby && this.lobby.swooping)) {
+      this._lobbyTime = (this._lobbyTime || 0) + dt;
+      if (this._lobbyTime > 1.2 && !this._warmed) this._prewarm(engine);
+      if (this._lobbyTime > 1.2) this._prewarmRunner(engine);
       this._renderLobby(engine, dt);
       this._flashIn = this.lobby.swooping ? 0.45 : 0;
       return;
@@ -718,6 +931,11 @@ export class Renderer3D {
     const motion = this.reducedMotion ? 0.12 : 1;
 
     const { a: biomeA, b: biomeB, t: blendT } = this._blendBiome(engine.biomeState);
+    if (!this._bendClock || time - this._bendClock > 1 || time < this._bendClock) {
+      this._bendClock = time;
+      this._bendAll();
+    }
+    this._updateVertigo(engine, dt, time);
 
     // --- camera: same framing as the Lite renderer (lens-shifted horizon) ---
     const horizonFrac = isTitle ? (isPortrait ? 0.33 : 0.34) : isPortrait ? 0.41 : 0.43;
@@ -727,10 +945,13 @@ export class Renderer3D {
     const targetCamY = runnerOn
       ? isTitle ? (isPortrait ? 2.0 : 1.55) : 2.75 + p.y * 0.32
       : isTitle ? (isPortrait ? 2.65 : 1.78) : 3.55 + p.y * 0.34;
-    const targetRoll = clamp(-p.vx * 0.0085, -0.095, 0.095) * motion;
+    const vs = this.vertigo || {};
+    // Vertigo: the camera leans into curves and rolls a little with barrel-roll tunnels
+    const targetRoll = clamp(-p.vx * 0.0085, -0.095, 0.095) * motion + (vs.curve || 0) * 420 + (vs.twist || 0) * 0.18;
     const speedT = clamp((engine.speed - PHYSICS.baseSpeed) / (PHYSICS.maxSpeed - PHYSICS.baseSpeed), 0, 1.2);
     const boostFov = (p.hyperSurgeTimer > 0 ? 0.15 : 0) + (p.boostTimer > 0 ? 0.08 : 0);
-    const targetFov = 1 + boostFov + speedT * 0.34;
+    const breath = (vs.breath || 0) * 0.035 * Math.sin((time / (this.vertigoBeat || 0.6)) * Math.PI * 2);
+    const targetFov = 1 + boostFov + speedT * 0.34 + breath;
     const camK = smooth(dt, 9.05);
     this._camX += (targetCamX - this._camX) * camK;
     this._camY += (targetCamY - this._camY) * camK;
@@ -789,8 +1010,8 @@ export class Renderer3D {
     // Sector specials: the city overhead (Inverted Lumen), the sky mirror (Mirror Flats) and
     // telegraphed, flash-safe lightning (Storm Spire: one strike every 2.4–4.6 s at most).
     const weightOf = (id) => (biomeA.id === id ? 1 - blendT : 0) + (biomeB.id === id ? blendT : 0);
-    sky.uInvert.value = weightOf('inverted');
-    sky.uMirrorSky.value = weightOf('mirror');
+    sky.uInvert.value = Math.max(weightOf('inverted'), (this.vertigo && this.vertigo.inverted) || 0);
+    sky.uMirrorSky.value = Math.max(weightOf('mirror'), (this.vertigo && this.vertigo.mirror) || 0);
     const stormW = weightOf('storm');
     const skyDt = this._skyTime === undefined ? 0 : Math.max(0, Math.min(0.1, time - this._skyTime));
     this._skyTime = time;
@@ -857,6 +1078,8 @@ export class Renderer3D {
     const fx = this._fx || (this._fx = { center: new THREE.Vector2() });
     fx.time = time;
     fx.speedLines = intensity;
+    fx.kaleido = (this.vertigo && this.vertigo.kaleido) || 0;
+    fx.glitch = Math.max((this.vertigo && this.vertigo.glitch) || 0, (engine.glitchFx || 0) * 0.6) * (this.reducedMotion ? 0 : 1);
     fx.aberration = this.reducedMotion ? 0 : (p.hyperSurgeTimer > 0 ? 0.012 : 0) + (p.boostTimer > 0 ? 0.006 : 0) + speedT * 0.002 + (engine.glitchFx || 0) * 0.014;
     fx.flashColor = this.flashColor;
     fx.flash = clamp(engine.flashAlpha * (this.reducedMotion ? 0.2 : 0.85), 0, 0.85);
@@ -916,7 +1139,7 @@ export class Renderer3D {
             // hologram decoy: scanlines, flicker and jitter (subtler once you know the trick);
             // the real pillar next to it stays rock steady
             const strong = !o.subtle;
-            const fl = strong ? (Math.sin(time * 29 + o.id) > -0.2 ? 1 : 0.25) : 0.72 + 0.28 * Math.sin(time * 23 + o.id);
+            const fl = strong ? (Math.sin(time * 17 + o.id) > -0.2 ? 1 : 0.3) : 0.72 + 0.28 * Math.sin(time * 13 + o.id);
             const jx = (strong ? 0.1 : 0.035) * Math.sin(time * 57 + o.id * 3);
             fill.multiplyScalar(0.5);
             edge.multiplyScalar(fl);
@@ -943,7 +1166,10 @@ export class Renderer3D {
         }
         case 'phaseGate': {
           // gate flip trap: the colour flickers (6 Hz, flash-safe) before it really changes
-          const shown = o.flipTell && Math.floor(time * 6) % 2 === 1 ? o.flipTo : o.phase;
+          // phase storm (Vertigo V3): colours flicker until the gate is ~0.9 s away, then hold true
+          const storm = this.vertigo && this.vertigo.storm > 0.3 && o.z > engine.speed * 0.9;
+          const other = o.phase === 'cyan' ? 'magenta' : 'cyan';
+          const shown = o.flipTell && Math.floor(time * 4) % 2 === 1 ? o.flipTo : storm && Math.floor(time * 4 + o.lane) % 2 === 1 ? other : o.phase;
           const ph = pal[shown] || pal.cyan;
           const matched = engine.player.phase === o.phase || engine.player.hyperSurgeTimer > 0;
           fill.copy(this._color(ph.primary)).multiplyScalar(0.35);
@@ -994,7 +1220,7 @@ export class Renderer3D {
           bw.push({ iPos: [o.x, y0 + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [7, 1, mirrorA] });
           // indicators blink 3x on the side it is moving to, before it moves
           const signalling = o.moveType === 'car' && o.rearrangeProgress > 0 && o.rearrangeProgress < 0.42;
-          const on = signalling && Math.floor(time * 6) % 2 === 0;
+          const on = signalling && Math.floor(time * 5) % 2 === 0;
           for (const side of [-1, 1]) {
             const lit = on && side === o.signal;
             const c = this._tmpColor.copy(this._color('#ffb000')).multiplyScalar(lit ? 3.2 : 0.25);

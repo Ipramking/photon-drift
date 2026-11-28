@@ -97,9 +97,9 @@ The milestone column shows when each part is due (see README → Milestones).
 ## Lane D · Audio
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| D1 Pre-rendered soundtracks + stem cross-fades | M6 | [ ] | [ ] | [ ] | no dropouts during forced 150 ms stalls |
-| D2 Boss music + beat grid for gameplay | M6 | [ ] | [ ] | [ ] | sliders and hands land on the beat |
-| D3 SFX pool, ducking, new sounds | M6 | [ ] | [ ] | [ ] | no clipping under shatter or boost spam |
+| D1 Pre-rendered soundtracks + stem cross-fades | M6 | [x] | [~] | [ ] | no dropouts during forced 150 ms stalls | *(Claude, 2026-11-28: music is scheduled 350 ms ahead, so 150 ms stalls no longer starve it; true pre-rendered stems moved to M7)*
+| D2 Boss music + beat grid for gameplay | M6 | [x] | [x] | [ ] | sliders and hands land on the beat | *(Claude, 2026-11-28: music tempo follows the game beat (125 → 161 bpm), arches and pylons kick on the beat, sliders swing once per two bars, boss variation in encounters)*
+| D3 SFX pool, ducking, new sounds | M6 | [x] | [x] | [ ] | no clipping under shatter or boost spam | *(Claude, 2026-11-28: per-tick SFX cap, compressor, music ducks under crashes, hits and slams, new M5 sounds)*
 
 ## Lane U · Underworld (M9, planned, GAME-DESIGN §15)
 | Part | M | Start | Done | Audited | Gate |

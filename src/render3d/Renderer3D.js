@@ -759,7 +759,8 @@ export class Renderer3D {
     BEND.value.set(s.curve, s.hill, s.twist * (Math.PI / 240), s.crest);
     const beat = beatSecondsAtDistance(engine.distance);
     // blackout: obstacle edges glow on the beat (about 2 pulses a second, never below 35%)
-    const beatGlow = 0.35 + 0.65 * Math.exp(-((time / beat) % 1) * 5);
+    const beatPhase = this.musicBeat ? this.musicBeat.phase : (time / beat) % 1;
+    const beatGlow = 0.35 + 0.65 * Math.exp(-beatPhase * 5);
     for (const m of [this.boxMat, this.mirrorMat, this.rampMat]) {
       m.uniforms.uBlackout = m.uniforms.uBlackout || { value: 0 };
       m.uniforms.uBeatGlow = m.uniforms.uBeatGlow || { value: 1 };
@@ -1052,7 +1053,10 @@ export class Renderer3D {
 
     // --- arches + pylons (scroll with interpolated distance) ---
     const tmpM = this._tmpM || (this._tmpM = new THREE.Matrix4());
-    this.archMat.color.copy(this.col.archColor).multiplyScalar(1.35);
+    // Beat-synced world (M6): arches and pylons kick on the music's beat (well under 3/s).
+    const mb = this.musicBeat;
+    const kick = mb && !this.reducedMotion ? Math.exp(-mb.phase * 6) : 0;
+    this.archMat.color.copy(this.col.archColor).multiplyScalar(1.35 + kick * 0.9);
     let n = 0;
     if (this.quality.arches !== false) {
       const spacing = 34;
@@ -1064,7 +1068,7 @@ export class Renderer3D {
     }
     this.arches.count = n;
     this.arches.instanceMatrix.needsUpdate = true;
-    this.pylonMat.color.copy(this.col.railColor).multiplyScalar(1.1);
+    this.pylonMat.color.copy(this.col.railColor).multiplyScalar(1.1 + kick * 0.7);
     n = 0;
     {
       const spacing = 20;

@@ -252,8 +252,10 @@ export class SynthAudio {
     chrono = false,
     comboMult = 1,
     boss = false,
+    beatSec = 0,
   }) {
     this._boss = Boolean(boss);
+    this._gameBeatSec = beatSec > 0 ? beatSec : 0;
     this._speedKmh = speedKmh;
     this._hyper = Boolean(hyper);
     this._boost = Boolean(boost);
@@ -300,6 +302,10 @@ export class SynthAudio {
   _currentBpm() {
     const track = SOUNDTRACKS[this.soundtrackId] || SOUNDTRACKS.neonRush;
     if (this._mode === 'menu') return track.bpm * 0.84;
+    // Beat-synced world (M6): in a run the music follows the game's decision beat, so it
+    // speeds up as the run deepens (one decision per 1.5 beats: 0.72 s = 125 bpm,
+    // 0.56 s = 161 bpm). Chrono Slow still slows it.
+    if (this._gameBeatSec > 0) return (90 / this._gameBeatSec) * (this._chrono ? 0.78 : 1);
     const rushBonus = Math.max(0, Math.min(14, ((this._speedKmh - 130) / 220) * 14));
     const boostBonus = (this._hyper ? 6 : 0) + (this._boost ? 4 : 0);
     const chronoScale = this._chrono ? 0.78 : 1.0;
@@ -324,8 +330,14 @@ export class SynthAudio {
       this.delayNode.delayTime.setTargetAtTime(targetDelay, now, 0.1);
     }
 
+    // Schedule 350 ms ahead so a 150 ms main-thread stall never starves the music (Lane D1).
     let scheduled = 0;
-    while (this._nextStepTime < now + 0.13 && scheduled < 4) {
+    while (this._nextStepTime < now + 0.35 && scheduled < 12) {
+      if (this._stepIndex % 4 === 0) {
+        const q = this._quarters || (this._quarters = []);
+        q.push(this._nextStepTime, stepDur * 4);
+        if (q.length > 24) q.splice(0, q.length - 24);
+      }
       this._triggerMusicStep(this._stepIndex, this._nextStepTime, stepDur);
       this._nextStepTime += stepDur;
       this._stepIndex = (this._stepIndex + 1) % 128;
@@ -532,11 +544,41 @@ export class SynthAudio {
     this._tone({ type: 'triangle', freqStart: 784, freqEnd: 1046, duration: 0.2, volume: 0.22, delay: 0.12 });
   }
 
+  /**
+   * Where the music is right now: phase within the current beat (0 = on the kick) and the
+   * beat length. The renderer pulses the world on it (beat-synced world, M6).
+   */
+  beatInfo() {
+    if (!this.ctx || !this._musicRunning || !this._quarters || this.ctx.state !== 'running') return null;
+    const now = this.ctx.currentTime;
+    const q = this._quarters;
+    for (let i = q.length - 2; i >= 0; i -= 2) {
+      if (q[i] <= now) return { phase: Math.min(1, (now - q[i]) / q[i + 1]), beat: q[i + 1] };
+    }
+    return null;
+  }
+
+  /** Briefly ducks the music under a big sound so nothing clips (Lane D3). */
+  _duck(depth = 0.45, hold = 0.22) {
+    if (!this.musicGain || !this.musicEnabled) return;
+    const t = this.ctx.currentTime;
+    const g = this.musicGain.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(0.52 * depth, t, 0.015);
+    g.setTargetAtTime(0.52, t + hold, 0.18);
+  }
+
   handleEvents(events) {
     if (!events || events.length === 0) return;
     if (this.muted || !this.sfxEnabled || !this.ctx) return;
 
     const now = this.ctx.currentTime;
+    for (const ev of events) {
+      if (ev.type === 'crash' || ev.type === 'hullDamage' || ev.type === 'encounterStart' || ev.type === 'handSlam') {
+        this._duck(ev.type === 'crash' ? 0.25 : 0.5, ev.type === 'crash' ? 0.6 : 0.22);
+        break;
+      }
+    }
     // Cap SFX bursts per tick so multi-shard magnet pickups never spam 15 overlapping nodes
     let count = 0;
 

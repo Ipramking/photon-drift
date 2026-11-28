@@ -17,6 +17,7 @@ import {
   OUTFIT_STYLE_OPTIONS,
   defaultOutfit,
   TRAP_TYPES,
+  beatSecondsAtDistance,
   getTodayKey,
   minutesToMeters,
 } from './config.js';
@@ -2195,7 +2196,7 @@ syncScreens();
 runFirstLaunchFlow();
 
 // ?debug=1 only: force a crash so tests can check the RUN AGAIN path.
-if (DEBUG) window.__PHOTON_DEBUG__ = { renderer: () => renderer, engine: () => engine, spawn: (id, z) => engine.debugSpawn(id, z), crash: () => engine.state === 'playing' && engine._triggerCrash({ kind: 'debug' }) };
+if (DEBUG) window.__PHOTON_DEBUG__ = { renderer: () => renderer, engine: () => engine, audio: () => audio, spawn: (id, z) => engine.debugSpawn(id, z), crash: () => engine.state === 'playing' && engine._triggerCrash({ kind: 'debug' }) };
 window.__PHOTON_STATE__ = () => ({
   ...engine.getSnapshot(),
   drawer: activeDrawer,
@@ -2332,7 +2333,9 @@ function tickFrame(now, dt) {
       chrono: snap.chronoRatio > 0,
       comboMult: snap.multiplier,
       boss: snap.encounterActive,
+      beatSec: beatSecondsAtDistance(snap.distance),
     });
+    renderer.musicBeat = audio.beatInfo ? audio.beatInfo() : null;
     syncHUD(snap, now, false);
   } else if (prevState === 'playing' && engine.state === 'gameover') {
     syncHUD(snap, now, true);

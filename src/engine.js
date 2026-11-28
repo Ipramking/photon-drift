@@ -1107,7 +1107,7 @@ export class GameEngine {
         this._emit('trainHorn');
       }
       if (obs.moveType === 'glide' && typeof obs.baseX === 'number') {
-        obs.motionPhase += dt * obs.glideFreq * motion;
+        obs.motionPhase += dt * obs.glideFreq * (obs.beatLocked ? 1 : motion);
         obs.x = obs.baseX + Math.sin(obs.motionPhase + obs.glidePhase) * obs.glideAmp;
       }
 

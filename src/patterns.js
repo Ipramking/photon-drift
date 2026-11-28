@@ -887,7 +887,10 @@ function applyModifier(rng, built, ctx, absZ, speed, chaos) {
     obs.moveType = 'glide';
     obs.baseX = midX;
     obs.glideAmp = Math.abs(laneToX(obs.lane) - laneToX(partnerLane)) * 0.5;
-    obs.glideFreq = 1.65 + rng.range(0, 0.75);
+    // beat-locked (M6): one full swing every two bars of the music at this depth
+    rng.range(0, 0.75); // keeps the world RNG sequence
+    obs.glideFreq = (Math.PI * 0.375) / beatSecondsAtDistance(absZ);
+    obs.beatLocked = true;
     obs.glidePhase = rng.range(0, Math.PI * 2);
     row0.solid = solidAfter;
     if (row0.solid.includes(built.safe)) built.safe = stillPassable[0];

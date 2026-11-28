@@ -109,6 +109,7 @@ export class GameEngine {
 
   /** Starts a 10 s Drift Board ride that absorbs one hit (double-tap / B). */
   useBoard() {
+    this._rec(8);
     const p = this.player;
     if (this.state !== 'playing' || this.resumeCountdown > 0 || p.boardTimer > 0 || this.boardCharges <= 0) return false;
     this.boardCharges--;
@@ -244,6 +245,7 @@ export class GameEngine {
     this.entryLanes = [0];
     this.prevTail = Infinity;
     this.prevPatternId = null;
+    this.runTicks = 0;
     this.lastTrapAbs = -Infinity;
     this.glitchFx = 0;
     // Habits the Architect learns (endless runs only; Daily never uses them)
@@ -328,6 +330,21 @@ export class GameEngine {
     this.fxRng = createRng((seed ^ FX_SEED_SALT) >>> 0);
     resetPatternIds();
     this._initRunState();
+    // Replay (M6): everything that shapes the run, then every input with its tick. The engine
+    // is deterministic, so this reproduces the run exactly: ghosts and leaderboard checks.
+    this.replay = {
+      v: 1,
+      seed,
+      mode: this.mode,
+      craft: this.craftId,
+      runner: this.runnerId,
+      boardCharges: this.boardCharges,
+      theme: this.themeId,
+      upgrades: { ...this.upgrades },
+      knownTraps: [...(this.knownTraps || [])],
+      actions: [],
+    };
+    this.ghost = { d: [], x: [], y: [], f: [] };
     this.state = 'playing';
     this.sectorBannerTimer = 2.4;
     this._fillUpcomingWaves();
@@ -372,7 +389,12 @@ export class GameEngine {
 
   // --- Player controls ---
 
+  _rec(code) {
+    if (this.replay && this.state === 'playing') this.replay.actions.push(this.runTicks, code);
+  }
+
   moveLane(delta) {
+    this._rec(delta < 0 ? 1 : 2);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
     const nextLane = clamp(this.player.lane + delta, LANES[0], LANES[LANES.length - 1]);
     if (nextLane === this.player.lane) return false;
@@ -382,6 +404,7 @@ export class GameEngine {
   }
 
   jump() {
+    this._rec(3);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
     this.player.jumpBufferTimer = PHYSICS.jumpBufferTime;
     return this._tryConsumeJump();
@@ -405,6 +428,7 @@ export class GameEngine {
   }
 
   duck(held = false) {
+    this._rec(held ? 4 : 5);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
     const p = this.player;
     p.duckHeld = held;
@@ -428,10 +452,12 @@ export class GameEngine {
   }
 
   releaseDuck() {
+    this._rec(6);
     this.player.duckHeld = false;
   }
 
   togglePhase() {
+    this._rec(7);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
     this.player.phase = this.player.phase === PHASE.CYAN ? PHASE.MAGENTA : PHASE.CYAN;
     const color = this.getPalette()[this.player.phase].primary;
@@ -556,6 +582,15 @@ export class GameEngine {
     }
 
     if (this.state !== 'playing') return;
+    this.runTicks++;
+    // ghost samples every 0.1 s: distance (dm), x and y (cm), flags (ducking, phase, board)
+    if (this.ghost && this.runTicks % 12 === 0 && this.ghost.d.length < 40000) {
+      const p = this.player;
+      this.ghost.d.push(Math.round(this.distance * 10));
+      this.ghost.x.push(Math.round(p.x * 100));
+      this.ghost.y.push(Math.round(p.y * 100));
+      this.ghost.f.push((this.isDucking() ? 1 : 0) | (p.phase === PHASE.MAGENTA ? 2 : 0) | (p.boardTimer > 0 ? 4 : 0));
+    }
 
     if (this.resumeCountdown > 0) {
       const prevCeil = Math.ceil(this.resumeCountdown);
@@ -1806,4 +1841,47 @@ export class GameEngine {
     s.tutorialComplete = this.tutorialComplete;
     return s;
   }
+}
+
+const REPLAY_ACTIONS = {
+  1: (e) => e.moveLane(-1),
+  2: (e) => e.moveLane(1),
+  3: (e) => e.jump(),
+  4: (e) => e.duck(true),
+  5: (e) => e.duck(false),
+  6: (e) => e.releaseDuck(),
+  7: (e) => e.togglePhase(),
+  8: (e) => e.useBoard(),
+};
+
+/**
+ * Re-runs a recorded run from its replay and returns what it scored. Used for the leaderboard
+ * check (a submitted score must match its replay) and to verify downloaded ghosts.
+ * endTick: the tick the run ended on (game over or quit); maxTicks guards against abuse.
+ */
+export function simulateReplay(replay, { endTick = Infinity, maxTicks = 120 * 60 * 90 } = {}) {
+  const e = new GameEngine(replay.seed);
+  e.startRun({
+    seed: replay.seed,
+    mode: replay.mode,
+    craft: replay.craft,
+    runner: replay.runner,
+    boardCharges: replay.boardCharges,
+    theme: replay.theme,
+    upgrades: replay.upgrades,
+    knownTraps: replay.knownTraps,
+  });
+  e.ghost = null;
+  const a = replay.actions || [];
+  let i = 0;
+  const limit = Math.min(endTick, maxTicks);
+  while (e.state === 'playing' && e.runTicks < limit) {
+    while (i < a.length && a[i] <= e.runTicks) {
+      const fn = REPLAY_ACTIONS[a[i + 1]];
+      if (fn) fn(e);
+      i += 2;
+    }
+    e._tick(PHYSICS.fixedDt);
+  }
+  return { distance: e.distance, score: Math.round(e.score), ticks: e.runTicks, state: e.state, shards: e.stats.shards };
 }

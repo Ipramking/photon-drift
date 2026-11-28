@@ -1,0 +1,14 @@
+# Photon Drift leaderboard Worker. NOT DEPLOYED: deploy only after the owner's explicit OK.
+name = "photon-drift-leaderboard"
+main = "src/worker.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Runs up to this many ticks (120 per second) are re-simulated on submit (45 s); longer runs
+# are verified by players who download them as ghosts.
+VERIFY_MAX_TICKS = "5400"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "photon-drift"
+database_id = "REPLACE_AFTER_wrangler_d1_create"

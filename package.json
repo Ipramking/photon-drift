@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "vite build && node server.mjs",
-    "test": "node --test tests/engine.test.mjs",
+    "test": "node --test tests/engine.test.mjs tests/leaderboard.test.mjs",
     "test:browser": "vite build && node tests/verify-browser.mjs",
     "bench": "vite build && node tests/bench-mobile.mjs",
     "apk": "npm run build && node android-app/build-apk.mjs"

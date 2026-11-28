@@ -803,3 +803,35 @@ test('vertigo: clean before 10:00, levels V1-V5 at 10/16/20/30/35, effects arriv
   const b = getVertigoState(m2m(37.3));
   assert.deepEqual(a, b, 'deterministic (Daily looks the same for everyone)');
 });
+
+// ---------------------------------------------------------------- replays and ghosts (M6)
+
+test('replays: a run with messy frame timing and random inputs re-simulates to the exact same result', async () => {
+  const { simulateReplay } = await import('../src/engine.js');
+  for (const [seed, mode] of [[101, 'endless'], [202, 'daily'], [303, 'hardcore']]) {
+    const e = new GameEngine(seed);
+    e.startRun({ seed, mode, knownTraps: ['fakeSafe'] });
+    const rng = createRng(seed * 7);
+    let frames = 0;
+    while (e.state === 'playing' && frames < 60 * 240) {
+      const dt = [1 / 60, 1 / 120, 1 / 45, 1 / 90, 0.05][Math.floor(rng.next() * 5)];
+      if (rng.next() < 0.08) {
+        const r = rng.next();
+        if (r < 0.25) e.moveLane(-1);
+        else if (r < 0.5) e.moveLane(1);
+        else if (r < 0.7) e.jump();
+        else if (r < 0.82) e.duck(true);
+        else if (r < 0.9) e.releaseDuck();
+        else e.togglePhase();
+      }
+      e.advance(dt);
+      frames++;
+    }
+    const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
+    assert.equal(sim.ticks, e.runTicks, `${mode}: same length`);
+    assert.equal(sim.distance, e.distance, `${mode}: same distance`);
+    assert.equal(sim.score, Math.round(e.score), `${mode}: same score`);
+    assert.equal(sim.state, e.state, `${mode}: same ending`);
+    assert.ok(e.ghost.d.length > 10, 'ghost samples recorded');
+  }
+});

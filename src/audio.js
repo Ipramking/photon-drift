@@ -67,6 +67,151 @@ export const SOUNDTRACKS = {
     ],
     arpOrder: [0, 1, 2, 3, 3, 2, 1, 2],
   },
+  // ---- M7: more tracks, each with its own groove (drums), bass and sounds ----
+  rainlight: {
+    id: 'rainlight',
+    name: 'RAINLIGHT',
+    desc: 'Lo-fi night-market house: shuffled hats, warm sub bass, soft keys',
+    bpm: 122,
+    drums: 'shuffle',
+    bassStyle: 'sub',
+    bassWave: 'sine',
+    arpWave: 'triangle',
+    leadWave: 'square',
+    chords: [
+      { bass: 38, notes: [53, 57, 60, 64] }, // Dm9
+      { bass: 43, notes: [53, 55, 59, 62] }, // G7
+      { bass: 48, notes: [52, 55, 59, 64] }, // Cmaj7
+      { bass: 45, notes: [52, 55, 57, 60] }, // Am7
+    ],
+    lead: [
+      72, null, null, 74, null, 76, null, null, 72, null, null, null, 69, null, 72, null,
+      74, null, null, 76, null, 77, null, 76, 74, null, null, null, 71, null, null, null,
+      76, null, null, 79, null, 76, null, null, 74, null, 72, null, 74, null, null, null,
+      72, null, 69, null, 72, null, 74, null, 76, null, null, null, 72, null, null, null,
+    ],
+    arpOrder: [0, 2, 1, 3, 2, 1, 3, 0],
+  },
+  sakuraDrift: {
+    id: 'sakuraDrift',
+    name: 'SAKURA DRIFT',
+    desc: 'Pentatonic plucks and petals over a bright four-on-the-floor',
+    bpm: 128,
+    drums: 'four',
+    bassStyle: 'octave',
+    bassWave: 'triangle',
+    arpWave: 'triangle',
+    arpRate: 1,
+    leadWave: 'triangle',
+    leadPluck: true,
+    chords: [
+      { bass: 45, notes: [57, 60, 64, 69] }, // Am
+      { bass: 41, notes: [57, 60, 65, 69] }, // F
+      { bass: 48, notes: [55, 60, 64, 67] }, // C
+      { bass: 43, notes: [55, 59, 62, 67] }, // G
+    ],
+    lead: [
+      81, null, 79, null, 76, null, 79, null, 81, null, 84, null, 81, null, 79, null,
+      76, null, 74, null, 72, null, 74, null, 76, null, null, null, 69, null, null, null,
+      84, null, 81, null, 79, null, 81, null, 84, null, 86, null, 88, null, 86, null,
+      84, null, 81, null, 79, null, 76, null, 74, null, 76, null, null, null, null, null,
+    ],
+    arpOrder: [0, 1, 2, 3, 2, 1, 0, 2],
+  },
+  rustRunner: {
+    id: 'rustRunner',
+    name: 'RUST RUNNER',
+    desc: 'Desert-highway half-time: phrygian twang, heavy square bass',
+    bpm: 126,
+    drums: 'half',
+    bassStyle: 'octave',
+    bassWave: 'square',
+    arpWave: 'sawtooth',
+    leadWave: 'sawtooth',
+    chords: [
+      { bass: 40, notes: [52, 55, 59, 64] }, // Em
+      { bass: 41, notes: [53, 57, 60, 65] }, // F
+      { bass: 40, notes: [52, 55, 59, 64] }, // Em
+      { bass: 38, notes: [50, 54, 57, 62] }, // D
+    ],
+    lead: [
+      76, null, 77, null, 76, null, null, 74, 72, null, null, null, 71, null, 72, null,
+      76, null, 77, null, 79, null, 77, null, 76, null, null, null, null, null, null, null,
+      88, null, 89, null, 88, null, 86, null, 84, null, 83, null, 84, null, 86, null,
+      88, null, null, 86, 84, null, 83, null, 81, null, 79, null, 76, null, null, null,
+    ],
+    arpOrder: [0, 0, 2, 1, 0, 3, 2, 1],
+  },
+  stormBreaker: {
+    id: 'stormBreaker',
+    name: 'STORM BREAKER',
+    desc: 'Dark drum & bass: broken beats, rolling bass, thunder pads',
+    bpm: 140,
+    drums: 'breaks',
+    bassStyle: 'rolling',
+    bassWave: 'sawtooth',
+    arpWave: 'square',
+    leadWave: 'sawtooth',
+    chords: [
+      { bass: 36, notes: [48, 51, 55, 60] }, // Cm
+      { bass: 44, notes: [51, 56, 60, 63] }, // Ab
+      { bass: 39, notes: [51, 55, 58, 63] }, // Eb
+      { bass: 46, notes: [50, 53, 58, 62] }, // Bb
+    ],
+    lead: [
+      72, null, null, 75, null, null, 79, null, 77, null, 75, null, 74, null, null, null,
+      72, null, null, 75, null, null, 80, null, 79, null, 77, null, 75, null, null, null,
+      84, null, null, 82, null, null, 80, null, 79, null, 80, null, 82, null, null, null,
+      79, null, 77, null, 75, null, 74, null, 72, null, null, null, null, null, null, null,
+    ],
+    arpOrder: [0, 2, 3, 2, 1, 2, 3, 2],
+  },
+  glitchCore: {
+    id: 'glitchCore',
+    name: 'GLITCH CORE',
+    desc: 'Industrial stabs and stutters for when the Drift breaks',
+    bpm: 134,
+    drums: 'four',
+    stutter: true,
+    bassStyle: 'rolling',
+    bassWave: 'square',
+    arpWave: 'square',
+    arpRate: 1,
+    leadWave: 'square',
+    chords: [
+      { bass: 41, notes: [53, 56, 60, 65] }, // Fm
+      { bass: 42, notes: [54, 58, 61, 66] }, // Gb
+      { bass: 39, notes: [51, 54, 58, 63] }, // Ebm
+      { bass: 37, notes: [49, 53, 56, 61] }, // Db
+    ],
+    lead: [
+      77, 77, null, null, 80, null, 77, null, 75, null, null, 73, null, null, 72, null,
+      77, 77, null, null, 82, null, 80, null, 77, null, null, null, 75, 75, null, null,
+      89, null, 87, null, 85, null, 84, null, 82, null, 80, null, 77, null, 80, null,
+      82, 82, null, 80, null, 77, null, 75, null, 73, null, 72, null, null, null, null,
+    ],
+    arpOrder: [0, 1, 0, 2, 0, 3, 0, 1],
+  },
+};
+
+// AUTO follows the sector you are in (switches on a bar line). Sector id -> track id.
+export const SECTOR_TRACKS = {
+  neon: 'neonRush',
+  market: 'rainlight',
+  snow: 'solarEuphoria',
+  desert: 'rustRunner',
+  ocean: 'solarEuphoria',
+  sakura: 'sakuraDrift',
+  canyon: 'rustRunner',
+  jungle: 'neonRush',
+  lava: 'hyperdrift',
+  storm: 'stormBreaker',
+  mirror: 'rainlight',
+  prism: 'hyperdrift',
+  inverted: 'neonRush',
+  kaleido: 'glitchCore',
+  glitch: 'glitchCore',
+  void: 'stormBreaker',
 };
 
 export class SynthAudio {
@@ -217,7 +362,16 @@ export class SynthAudio {
   }
 
   setSoundtrack(trackId) {
+    this.autoTrack = trackId === 'auto';
     if (SOUNDTRACKS[trackId]) this.soundtrackId = trackId;
+    else if (this.autoTrack && !SOUNDTRACKS[this.soundtrackId]) this.soundtrackId = 'neonRush';
+  }
+
+  /** AUTO soundtrack: the sector picks the track; the change lands on the next bar line. */
+  setSector(sectorId) {
+    if (!this.autoTrack) return;
+    const next = SECTOR_TRACKS[sectorId];
+    if (next && next !== this.soundtrackId) this._pendingTrack = next;
   }
 
   setMuted(muted) {
@@ -348,6 +502,10 @@ export class SynthAudio {
   _triggerMusicStep(step, t, dur) {
     if (this.muted || !this.musicEnabled || !this.ctx || !this.musicFilter) return;
 
+    if (this._pendingTrack && step % 16 === 0) {
+      this.soundtrackId = this._pendingTrack;
+      this._pendingTrack = null;
+    }
     const track = SOUNDTRACKS[this.soundtrackId] || SOUNDTRACKS.neonRush;
     const bar = Math.floor(step / 16);
     const barStep = step % 16;
@@ -372,22 +530,42 @@ export class SynthAudio {
       this._playVoice('sawtooth', midiToHz(chord.notes[0] - 24 + (barStep % 8 === 6 ? 3 : 0)), t, dur * 0.9, 0.075, this.leadBus);
     }
 
-    // 1. Drums
-    const isKick = barStep % 4 === 0 || (isBuildBar && barStep >= 12 && barStep % 2 === 0) || (this._boss && barStep % 4 === 2);
-    if (isKick) {
-      this._playKick(t, isDrop ? 0.56 : 0.46);
+    // 1. Drums: each track has its own groove
+    const drums = track.drums || 'four';
+    let kick;
+    let snare;
+    if (drums === 'breaks') {
+      kick = barStep === 0 || barStep === 10 || (isDrop && barStep === 7);
+      snare = barStep === 4 || barStep === 12;
+    } else if (drums === 'half') {
+      kick = barStep === 0 || barStep === 11 || (isDrop && barStep === 6);
+      snare = barStep === 8;
+    } else {
+      kick = barStep % 4 === 0;
+      snare = barStep === 4 || barStep === 12;
     }
+    kick = kick || (isBuildBar && barStep >= 12 && barStep % 2 === 0) || (this._boss && barStep % 4 === 2);
+    if (kick) this._playKick(t, isDrop ? 0.56 : 0.46);
 
-    if (barStep === 4 || barStep === 12) {
-      this._playNoise(t, 0.12, isDrop ? 0.28 : 0.22, this.snareBus);
+    if (snare) {
+      this._playNoise(t, drums === 'shuffle' ? 0.08 : 0.12, isDrop ? 0.28 : 0.22, this.snareBus);
+    } else if (drums === 'breaks' && barStep === 14) {
+      this._playNoise(t, 0.05, 0.1, this.snareBus); // ghost snare
     } else if (isBuildBar && barStep >= 8 && barStep % 2 === 0) {
       this._playNoise(t, 0.09, 0.14 + (barStep - 8) * 0.02, this.snareBus);
     }
 
-    if (barStep % 4 === 2) {
+    if (drums === 'shuffle') {
+      // swung off-beat hats, the house shuffle
+      if (barStep % 4 === 2) this._playNoise(t + dur * 0.18, 0.06, isDrop ? 0.13 : 0.1, this.hatBus);
+      else if (barStep % 4 === 3 && (isDrop || rushRatio > 0.2)) this._playNoise(t + dur * 0.12, 0.02, 0.05, this.hatBus);
+    } else if (barStep % 4 === 2) {
       this._playNoise(t, 0.07, isDrop ? 0.11 : 0.08, this.hatBus);
-    } else if (barStep % 2 === 1 && (isDrop || rushRatio > 0.3)) {
+    } else if (barStep % 2 === 1 && (isDrop || rushRatio > 0.3 || drums === 'breaks')) {
       this._playNoise(t, 0.025, 0.055, this.hatBus);
+    }
+    if (track.stutter && isDrop && barStep >= 12 && bar % 2 === 1) {
+      this._playNoise(t + dur * 0.5, 0.02, 0.07, this.hatBus); // glitch stutter
     }
 
     if (step === 64) {
@@ -400,19 +578,27 @@ export class SynthAudio {
       this._playChord(chord.notes, t, chordDur, isDrop ? 0.11 : 0.08, true);
     }
 
-    // 3. Driving Octave Bass (uses shared bassBus)
-    if (barStep % 2 === 0) {
+    // 3. Bass (uses shared bassBus): octave pump, rolling 16ths or a long sub
+    const bassWave = track.bassWave || 'sawtooth';
+    const bassStyle = track.bassStyle || 'octave';
+    if (bassStyle === 'sub') {
+      if (barStep === 0 || barStep === 8 || (isDrop && barStep === 14)) this._playVoice(bassWave, midiToHz(chord.bass), t, dur * 7, isDrop ? 0.34 : 0.28, this.bassBus);
+    } else if (bassStyle === 'rolling') {
+      const fifth = barStep % 4 === 3 ? 7 : 0;
+      this._playVoice(bassWave, midiToHz(chord.bass + fifth + (barStep % 8 === 6 ? 12 : 0)), t, dur * 0.9, isDrop ? 0.22 : 0.17, this.bassBus);
+    } else if (barStep % 2 === 0) {
       const isOffbeatOctave = barStep % 4 === 2;
       const bassMidi = chord.bass + (isOffbeatOctave ? 12 : 0);
-      this._playVoice('sawtooth', midiToHz(bassMidi), t, dur * 1.8, isDrop ? 0.28 : 0.23, this.bassBus);
+      this._playVoice(bassWave, midiToHz(bassMidi), t, dur * 1.8, isDrop ? 0.28 : 0.23, this.bassBus);
     }
 
-    // 4. Sparkling Uplifting Arp (uses shared leadBus -> echo delay)
-    if (barStep % 2 === 0) {
-      const arpIdx = track.arpOrder[barStep % track.arpOrder.length];
+    // 4. Arp (uses shared leadBus -> echo delay); some tracks run it in 16ths
+    const arpRate = track.arpRate || 2;
+    if (barStep % arpRate === 0) {
+      const arpIdx = track.arpOrder[(barStep / arpRate) % track.arpOrder.length | 0];
       const octaveLift = this._hyper || this._comboMult >= 4 ? 24 : 12;
       const arpMidi = chord.notes[arpIdx % chord.notes.length] + octaveLift;
-      this._playVoice('triangle', midiToHz(arpMidi), t, dur * 1.4, 0.08, this.leadBus);
+      this._playVoice(track.arpWave || 'triangle', midiToHz(arpMidi), t, dur * (arpRate === 1 ? 0.8 : 1.4), arpRate === 1 ? 0.06 : 0.08, this.leadBus);
     }
 
     // 5. Soaring Heroic Lead Melody
@@ -420,7 +606,7 @@ export class SynthAudio {
       const leadMidi = track.lead[step % 64];
       if (leadMidi !== null && leadMidi !== undefined) {
         const freq = midiToHz(leadMidi + (this._hyper ? 12 : 0));
-        this._playVoice('sawtooth', freq, t, dur * 2.2, isDrop ? 0.12 : 0.095, this.leadBus, 6);
+        this._playVoice(track.leadWave || 'sawtooth', freq, t, dur * (track.leadPluck ? 1.1 : 2.2), isDrop ? 0.12 : 0.095, this.leadBus, 6);
       }
     }
   }

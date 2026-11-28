@@ -67,7 +67,7 @@ export function createDefaultSave() {
     muted: false,
     musicEnabled: true,
     sfxEnabled: true,
-    soundtrack: 'neonRush',
+    soundtrack: 'auto', // 'auto' follows the sector, or a fixed track id (src/audio.js)
     hapticsEnabled: true,
     reducedMotion: osPrefersReducedMotion(),
     quality: 'auto',
@@ -167,7 +167,7 @@ export function loadSave() {
       muted: Boolean(p.muted),
       musicEnabled: p.musicEnabled !== undefined ? Boolean(p.musicEnabled) : true,
       sfxEnabled: p.sfxEnabled !== undefined ? Boolean(p.sfxEnabled) : true,
-      soundtrack: ['neonRush', 'solarEuphoria', 'hyperdrift'].includes(p.soundtrack) ? p.soundtrack : 'neonRush',
+      soundtrack: ['auto', 'neonRush', 'solarEuphoria', 'hyperdrift', 'rainlight', 'sakuraDrift', 'rustRunner', 'stormBreaker', 'glitchCore'].includes(p.soundtrack) ? p.soundtrack : 'auto',
       hapticsEnabled: p.hapticsEnabled !== undefined ? Boolean(p.hapticsEnabled) : true,
       reducedMotion: Boolean(p.reducedMotion),
       // 2.0 moved to the WebGL renderer: older saves start on AUTO once.

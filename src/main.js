@@ -970,11 +970,17 @@ function renderSettingsPanel() {
     },
     {
       title: 'SOUNDTRACK MIX',
-      desc: 'Adaptive synth music that rises with your speed, up to 500 km/h',
+      desc: 'AUTO picks a track for each sector. All tracks speed up with your run.',
       options: [
+        { id: 'auto', label: 'AUTO (SECTOR)' },
         { id: 'neonRush', label: 'NEON RUSH' },
         { id: 'solarEuphoria', label: 'SOLAR JOY' },
         { id: 'hyperdrift', label: 'HYPERDRIFT' },
+        { id: 'rainlight', label: 'RAINLIGHT' },
+        { id: 'sakuraDrift', label: 'SAKURA DRIFT' },
+        { id: 'rustRunner', label: 'RUST RUNNER' },
+        { id: 'stormBreaker', label: 'STORM BREAKER' },
+        { id: 'glitchCore', label: 'GLITCH CORE' },
       ],
       value: save.soundtrack,
       onChange: (val) => {
@@ -1599,6 +1605,7 @@ function handleEngineEvents(events) {
       if (ev.chapter.id === 'ch13_last_light' && !engine.debugRun) pendingEnding = true;
     }
     if (ev.type === 'tutorialComplete') finishTutorial(false);
+    if ((ev.type === 'sectorChange' || ev.type === 'runStart') && ev.sector && audio.setSector) audio.setSector(ev.sector.id);
     if (ev.type === 'trapDiscovered') persistTrapDiscovery(ev.trap);
   }
 }
@@ -2409,6 +2416,7 @@ function tickFrame(now, dt) {
       beatSec: beatSecondsAtDistance(snap.distance),
     });
     renderer.musicBeat = audio.beatInfo ? audio.beatInfo() : null;
+    if (audio.setSector && engine.sector) audio.setSector(engine.sector.id);
     syncHUD(snap, now, false);
   } else if (prevState === 'playing' && engine.state === 'gameover') {
     syncHUD(snap, now, true);

@@ -32,8 +32,25 @@ import { attachInputController } from './input.js';
 import { getMissionSpec } from './missions.js';
 import { STORY_CHAPTERS, formatChapterDepth } from './story.js';
 import {
+  backupSave,
+  ensureAccount,
+  fetchBoard,
+  fetchVerifiedGhost,
+  flushQueue,
+  loadLocalGhost,
+  onlineEnabled,
+  packRun,
+  queueRun,
+  queuedCount,
+  raceGhostState,
+  renameOnline,
+  restoreWithCode,
+  storeLocalGhost,
+} from './online.js';
+import {
   buyBoardCharge,
   loadSave,
+  loadSaveFromString,
   persistSave,
   purchaseUpgrade,
   recordRunResult,
@@ -576,7 +593,59 @@ function renderRanksPanel() {
   for (const [label, value] of rows) {
     card(`<div class="mission-top"><div class="mission-title">${label}</div><strong class="rank-value">${value}</strong></div>`);
   }
-  card('<div class="mission-desc">Online Daily Drift rankings and ghost racing arrive with the Ranks update.</div>', 'note-card');
+  // ghost racing choice
+  const ghostCard = card(`<div class="mission-title">GHOST RACE</div>
+    <div class="mission-desc">Race a see-through ghost: your best run on this phone, or today's #1 online (checked by re-running it first).</div>
+    <div class="dress-seg ghost-seg" style="margin-top:8px"></div>`);
+  const seg = ghostCard.querySelector('.ghost-seg');
+  for (const [id, label] of [['off', 'OFF'], ['best', 'MY BEST'], ['top', "TODAY'S #1"]]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `seg-btn ${(save.ghostChoice || 'best') === id ? 'active' : ''}`;
+    b.textContent = label;
+    b.dataset.ghost = id;
+    b.disabled = id === 'top' && !onlineEnabled;
+    b.addEventListener('click', () => {
+      save = { ...save, ghostChoice: id };
+      persistSave(save);
+      seg.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.ghost === id));
+    });
+    seg.appendChild(b);
+  }
+  if (!onlineEnabled) {
+    const n = queuedCount();
+    card(`<div class="mission-desc">Online rankings switch on when the leaderboard server goes live.${n ? ` ${n} of your runs are saved and will be submitted then.` : ''}</div>`, 'note-card');
+    return;
+  }
+  const boardCard = card('<div class="mission-title">ONLINE RANKS</div><div class="dress-seg board-seg" style="margin:8px 0"></div><div class="board-list mission-desc">Loading…</div>');
+  const bseg = boardCard.querySelector('.board-seg');
+  const list = boardCard.querySelector('.board-list');
+  const show = async (mode) => {
+    bseg.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.mode === mode));
+    list.textContent = 'Loading…';
+    const data = await fetchBoard(mode, save.online).catch(() => null);
+    if (!data) {
+      list.textContent = 'Offline. Your runs are queued and will be sent when you are back online.';
+      return;
+    }
+    const rows = data.top.map((r) => `<div class="board-row"><span>#${r.rank}</span><span>${r.name}${r.verified ? '' : ' ·'}</span><strong>${formatInt(r.score)}</strong></div>`);
+    if (data.me && data.me.rank > data.top.length && data.around) {
+      rows.push('<div class="board-row gap">…</div>');
+      for (const r of data.around) rows.push(`<div class="board-row ${r.me ? 'me' : ''}"><span>#${r.rank}</span><span>${r.name}</span><strong>${formatInt(r.score)}</strong></div>`);
+    }
+    list.innerHTML = rows.length ? rows.join('') : 'No runs yet today. Be the first.';
+  };
+  for (const [mode, label] of [['daily', 'DAILY'], ['endless', 'ENDLESS'], ['hardcore', 'HARDCORE']]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'seg-btn';
+    b.textContent = label;
+    b.dataset.mode = mode;
+    b.addEventListener('click', () => show(mode));
+    bseg.appendChild(b);
+  }
+  syncOnlineSoon();
+  show('daily');
 }
 
 function renderAchievementsList() {
@@ -606,7 +675,9 @@ function renderProfilePanel() {
     persistSave(save);
     syncHomeUI();
     showToast(`Name saved: ${name}`);
+    if (save.online) renameOnline(save.online, name).catch(() => {});
   });
+  renderCloudCard();
   const title = document.createElement('div');
   title.className = 'section-label';
   title.textContent = `ACHIEVEMENTS ${Object.keys(save.achievements || {}).length}/${ACHIEVEMENTS.length}`;
@@ -1267,6 +1338,7 @@ function launchNewRun() {
     upgrades: save.upgrades,
   });
   if (DEBUG_START_MIN > 0) engine.debugJumpTo(minutesToMeters(DEBUG_START_MIN));
+  attachRaceGhost();
   clearPendingRun();
   const startSnap = engine.getSnapshot();
   resetHudCache();
@@ -1335,6 +1407,7 @@ function bankRunIfActive() {
   if (!(engine.state === 'playing' || engine.state === 'paused')) return null;
   clearPendingRun();
   if (engine.debugRun || engine.distance < 1) return null;
+  afterRunOnline();
   const result = recordRunResult(save, runSummary(engine.getSnapshot()));
   save = result.save;
   return result;
@@ -1363,6 +1436,98 @@ function persistTrapDiscovery(trapId) {
   persistSave(save);
 }
 
+// ---------------------------------------------------------------- ranks, ghosts, cloud (M6)
+
+/** Cloud save: back up to your anonymous account; restore on a new phone with the code. */
+function renderCloudCard() {
+  if (!onlineEnabled) {
+    card('<div class="mission-title">CLOUD SAVE</div><div class="mission-desc">Back up your progress and move it to a new phone. Switches on with the online ranks.</div>');
+    return;
+  }
+  const c = card(`<div class="mission-title">CLOUD SAVE</div>
+    <div class="mission-desc">${save.online && save.online.recovery ? `Your recovery code: <strong class="recovery-code">${save.online.recovery}</strong> — write it down to restore on a new phone.` : 'Back up your progress and move it to a new phone.'}</div>
+    <div class="name-row" style="margin-top:8px"><button class="seg-btn active" id="cloud-backup" type="button">BACK UP NOW</button></div>
+    <div class="name-row" style="margin-top:8px"><input class="name-input" id="cloud-code" maxlength="14" placeholder="XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" aria-label="Recovery code" /><button class="seg-btn" id="cloud-restore" type="button">RESTORE</button></div>`);
+  c.querySelector('#cloud-backup').addEventListener('click', async () => {
+    const account = await ensureAccount(save, save.nickname || 'DRIFTER').catch(() => null);
+    if (!account) return showToast('Offline. Try again when you are connected.');
+    if (!save.online) save = { ...save, online: account };
+    persistSave(save);
+    const ok = await backupSave(account, JSON.stringify({ ...save, online: null })).catch(() => false);
+    showToast(ok ? 'Progress backed up.' : 'Backup failed. Try again later.');
+    if (ok && activeDrawer === 'profile') openDrawer('profile');
+  });
+  c.querySelector('#cloud-restore').addEventListener('click', async () => {
+    const code = c.querySelector('#cloud-code').value;
+    const res = await restoreWithCode(code).catch(() => null);
+    if (!res) return showToast('That code did not work.');
+    if (res.data) {
+      try {
+        const restored = loadSaveFromString(res.data);
+        save = { ...restored, online: res.account };
+      } catch {
+        return showToast('The backup could not be read.');
+      }
+    } else {
+      save = { ...save, online: res.account };
+    }
+    persistSave(save);
+    applyAllPreferences();
+    syncHomeUI();
+    showToast('Progress restored.');
+    closeDrawer();
+  });
+}
+
+/** After every run: queue it for the online ranks (offline-first) and keep your best ghost. */
+function afterRunOnline() {
+  if (engine.debugRun || engine.mode === 'tutorial') return;
+  storeLocalGhost(engine.mode, engine, save.nickname || 'YOU');
+  const entry = packRun(engine, getTodayKey());
+  if (!entry) return;
+  queueRun(entry);
+  syncOnlineSoon();
+}
+
+let onlineBusy = false;
+async function syncOnlineSoon() {
+  if (!onlineEnabled || onlineBusy) return;
+  onlineBusy = true;
+  try {
+    const account = await ensureAccount(save, save.nickname || 'DRIFTER');
+    if (!account) return;
+    if (!save.online) {
+      save = { ...save, online: account };
+      persistSave(save);
+    }
+    const results = await flushQueue(account);
+    const daily = results.find((r) => r.board && r.board.startsWith('daily:') && r.improved);
+    if (daily) showToast(`DAILY DRIFT RANK #${daily.rank}`);
+  } catch {
+    // offline: the queue keeps the runs for next time
+  } finally {
+    onlineBusy = false;
+  }
+}
+
+/** Ghost racing: your best run on this phone, or today's #1 (downloaded and re-simulated first). */
+function attachRaceGhost() {
+  engine.raceGhost = null;
+  if (save.ghostChoice === 'off' || engine.mode === 'zen' || engine.mode === 'tutorial') return;
+  if (save.ghostChoice === 'top' && onlineEnabled) {
+    const runAt = engine.seed;
+    fetchVerifiedGhost(engine.mode, 1, save.online)
+      .then((g) => {
+        if (g && engine.seed === runAt && engine.state === 'playing') engine.raceGhost = { name: g.name, ...g.ghost, best: g.distance };
+      })
+      .catch(() => {});
+    return;
+  }
+  const local = loadLocalGhost(engine.mode);
+  if (local && local.ghost) engine.raceGhost = { name: 'YOUR BEST', ...local.ghost, best: local.distance };
+}
+
+
 function handleEngineEvents(events) {
   for (const ev of events) {
     if (ev.type === 'storyTransmission' && ev.chapter) persistStoryUnlock(ev.chapter.id);
@@ -1374,6 +1539,7 @@ function handleEngineEvents(events) {
 function handleCrashOverlay(snap) {
   audio.setMusicState({ active: false });
   clearPendingRun();
+  afterRunOnline();
   const result = engine.debugRun
     ? { save, isNewBest: false, totalShardsEarned: 0, missionBonusShards: 0, completedMissions: [] }
     : recordRunResult(save, runSummary(snap));
@@ -1493,6 +1659,16 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
       hudCache.dist = snap.distance;
       const km = snap.distance >= 10000;
       el.hudDistance.textContent = km ? (snap.distance / 1000).toFixed(1) : formatInt(snap.distance);
+      const gs = raceGhostState(engine);
+      const ghostEl = document.getElementById('hud-ghost');
+      if (ghostEl) {
+        ghostEl.classList.toggle('hidden', !gs);
+        if (gs) {
+          const gap = Math.round(snap.distance - gs.distance);
+          ghostEl.textContent = gs.finished && gap > 0 ? `PAST ${gs.name}!` : `${gs.name} ${gap >= 0 ? '+' : '−'}${Math.abs(gap)} m`;
+          ghostEl.classList.toggle('ahead', gap >= 0);
+        }
+      }
       if (el.hudDistanceUnit) el.hudDistanceUnit.textContent = km ? ' km' : ' m';
     }
     if (snap.speedKmh !== hudCache.speed) {

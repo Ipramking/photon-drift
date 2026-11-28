@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH, beatSecondsAtDistance, getBiomeStateForDistance, getNextSectorGate, getVertigoState } from '../config.js';
 import { BEND, bendMaterial } from './bend.js';
+import { raceGhostState } from '../online.js';
 import {
   BOX_FRAG,
   BEND_GLSL,
@@ -652,14 +653,28 @@ export class Renderer3D {
       this.runners[runnerId] = runner;
       this.runnerHolder.add(runner.group);
     }
-    runner.ready
+    // the ghost-racing runner uses a see-through variant: compile it here too
+    if (!this.ghostRunner || this.ghostRunnerId !== runnerId) {
+      if (this.ghostRunner) {
+        this.scene.remove(this.ghostRunner.group);
+        this.ghostRunner.dispose();
+      }
+      this.ghostRunner = createRunner(runnerId, { ghost: true });
+      this.ghostRunnerId = runnerId;
+      this.ghostRunner.group.visible = false;
+      this.scene.add(this.ghostRunner.group);
+    }
+    const ghost = this.ghostRunner;
+    Promise.all([runner.ready, ghost.ready])
       .then(() => {
         if (engine.state !== 'title') return;
+        ghost.group.visible = true;
         const wasHolder = this.runnerHolder.visible;
         const wasGroup = runner.group.visible;
         this.runnerHolder.visible = true;
         runner.group.visible = true;
         const restore = () => {
+          ghost.group.visible = false;
           if (engine.state === 'title') {
             this.runnerHolder.visible = wasHolder;
             runner.group.visible = wasGroup;
@@ -1438,6 +1453,46 @@ export class Renderer3D {
     for (let i = n; i < this.moveHands.length; i++) this.moveHands[i].group.visible = false;
   }
 
+  /** Ghost racing (M6): a see-through runner where the recorded run was at this moment. */
+  _syncRaceGhost(engine, dt, zShift, farZ, speedT) {
+    const gs = engine.state === 'playing' ? raceGhostState(engine) : null;
+    if (!gs) {
+      if (this.ghostRunner) this.ghostRunner.group.visible = false;
+      return;
+    }
+    const runnerId = engine.runnerId || 'kai';
+    if (!this.ghostRunner || this.ghostRunnerId !== runnerId) {
+      if (this.ghostRunner) {
+        this.scene.remove(this.ghostRunner.group);
+        this.ghostRunner.dispose();
+      }
+      this.ghostRunner = createRunner(runnerId, { ghost: true });
+      this.ghostRunnerId = runnerId;
+      this.ghostRunner.ready.catch(() => {});
+      this.scene.add(this.ghostRunner.group);
+    }
+    const r = this.ghostRunner;
+    const z = gs.distance - engine.distance + zShift;
+    if (!r.loaded || z > farZ || z < -8) {
+      r.group.visible = false;
+      return;
+    }
+    r.group.visible = true;
+    r.group.position.set(gs.x, gs.y, -z);
+    const fake = this._ghostFake || (this._ghostFake = { state: 'playing', time: 0, duck: false, player: { grounded: true, vy: 0, vx: 0, health: 3, boardTimer: 0, x: gs.x, y: gs.y }, isDucking: () => this._ghostFake.duck });
+    const p = fake.player;
+    p.vy = dt > 0 ? (gs.y - p.y) / dt : 0;
+    p.vx = dt > 0 ? (gs.x - p.x) / dt : 0;
+    p.grounded = Math.abs(p.vy) < 0.6;
+    p.x = gs.x;
+    p.y = gs.y;
+    p.boardTimer = gs.flags & 4 ? 1 : 0;
+    fake.duck = Boolean(gs.flags & 1);
+    fake.time = engine.time;
+    r.rim.color.value.setRGB(0.35, 1.5, 1.9);
+    r.update(fake, dt, speedT);
+  }
+
   /** Swing arm: a glowing rod from an overhead pivot down to the bob (the bob is a box). */
   _buildSwing() {
     const group = new THREE.Group();
@@ -1568,6 +1623,7 @@ export class Renderer3D {
     const pal0 = engine.getPalette()[p.phase];
     const runnerColor = p.hyperSurgeTimer > 0 ? this._tmpColor.setRGB(1, 1, 1) : this._tmpColor.copy(this._color(p.ghostTimer > 0 ? '#c77dff' : pal0.primary));
     const usingRunner = this._syncRunner(engine, dt, speedT, runnerColor);
+    this._syncRaceGhost(engine, dt, engine.renderZShift || 0, engine.viewZ || PHYSICS.spawnZ, speedT);
     this.runnerHolder.visible = usingRunner;
     const visible = engine.state !== 'gameover';
     this.player.visible = visible;

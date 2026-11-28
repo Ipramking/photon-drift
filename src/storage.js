@@ -76,6 +76,8 @@ export function createDefaultSave() {
     controlLayout: 'standard', // 'standard' | 'left' | 'one'
     vertigoFx: 'full', // 'full' | 'reduced' | 'off' (milestone M5)
     frameCap: '60', // '60' smooth | '30' cool (battery and heat) | 'max' (display rate)
+    ghostChoice: 'best', // ghost racing: 'off' | 'best' (your best on this phone) | 'top' (today's #1)
+    online: null, // anonymous leaderboard account { id, token, recovery, name }
 
     // Progression (M4)
     nickname: 'DRIFTER',
@@ -175,6 +177,11 @@ export function loadSave() {
       controlLayout: ['standard', 'left', 'one'].includes(p.controlLayout) ? p.controlLayout : 'standard',
       vertigoFx: ['full', 'reduced', 'off'].includes(p.vertigoFx) ? p.vertigoFx : 'full',
       frameCap: ['60', '30', 'max'].includes(p.frameCap) ? p.frameCap : '60',
+      ghostChoice: ['off', 'best', 'top'].includes(p.ghostChoice) ? p.ghostChoice : 'best',
+      online:
+        p.online && typeof p.online.id === 'string' && typeof p.online.token === 'string'
+          ? { id: p.online.id, token: p.online.token, recovery: String(p.online.recovery || ''), name: String(p.online.name || '') }
+          : null,
       reducedMotion: p.reducedMotion !== undefined ? Boolean(p.reducedMotion) : def.reducedMotion,
 
       nickname: typeof p.nickname === 'string' && p.nickname.trim() ? p.nickname.trim().slice(0, 16).toUpperCase() : 'DRIFTER',
@@ -360,4 +367,11 @@ export function recordRunResult(save, snap) {
     streakBonus: prog.streakBonus,
     bonusShards: prog.bonusShards,
   };
+}
+
+/** Cloud restore (M6): a backed-up save goes through the same clean-up as a local one. */
+export function loadSaveFromString(raw) {
+  JSON.parse(raw); // throws on garbage before anything is overwritten
+  window.localStorage.setItem(STORAGE_KEY, raw);
+  return loadSave();
 }

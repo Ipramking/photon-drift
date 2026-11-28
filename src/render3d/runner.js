@@ -208,7 +208,7 @@ export function createRunner(runnerId, opts = {}) {
   const rim = {
     color: { value: new THREE.Color(0, 0, 0) },
     power: { value: 3.0 },
-    opacity: { value: spec.glitch ? 0.62 : 1 },
+    opacity: { value: opts.ghost ? 0.36 : spec.glitch ? 0.62 : 1 },
     selfLit: { value: opts.studio ? 0 : opts.lobby ? 0.08 : 0.45 },
   };
   const outfitUniforms = makeOutfitUniforms(spec.body);
@@ -322,7 +322,8 @@ export function createRunner(runnerId, opts = {}) {
       o.frustumCulled = false;
       o.material = o.material.clone();
       const isBody = o.material.map && o.material.map.image && o.material.map.image.width >= 1024;
-      if (spec.glitch) o.material.transparent = true;
+      if (spec.glitch || opts.ghost) o.material.transparent = true;
+      if (opts.ghost) o.material.depthWrite = false;
       if (isBody) {
         state.bodyMaterial = o.material;
         patchMaterial(o.material, rim, outfitUniforms);

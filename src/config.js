@@ -1035,6 +1035,9 @@ export const TRAP_TYPES = [
 export const TRAP_IDS = new Set(TRAP_TYPES.map((t) => t.id));
 export const TRAP_SPACING_SECONDS = 3; // never two traps within 3 s
 
+// Modes with online ranks (M6). Zen and the tutorial are never ranked.
+export const RANKED_MODES_CLIENT = ['daily', 'endless', 'hardcore', 'turbo'];
+
 Object.assign(OBSTACLE_SPECS, {
   crumble: { width: 2.25, depth: 5.0, height: 0.2, bottomY: -0.2, color: '#39ff14', accent: '#ff2b55' },
   brakePad: { width: 2.1, depth: 4.4, height: 0.1, bottomY: 0, color: '#ff2b55', accent: '#ff9e00' },

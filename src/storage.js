@@ -76,6 +76,7 @@ export function createDefaultSave() {
     controlLayout: 'standard', // 'standard' | 'left' | 'one'
     vertigoFx: 'full', // 'full' | 'reduced' | 'off' (milestone M5)
     frameCap: '60', // '60' smooth | '30' cool (battery and heat) | 'max' (display rate)
+    perfOverlay: false, // Settings > PERFORMANCE READOUT (M7)
     ghostChoice: 'best', // ghost racing: 'off' | 'best' (your best on this phone) | 'top' (today's #1)
     online: null, // anonymous leaderboard account { id, token, recovery, name }
 
@@ -178,6 +179,7 @@ export function loadSave() {
       vertigoFx: ['full', 'reduced', 'off'].includes(p.vertigoFx) ? p.vertigoFx : 'full',
       frameCap: ['60', '30', 'max'].includes(p.frameCap) ? p.frameCap : '60',
       ghostChoice: ['off', 'best', 'top'].includes(p.ghostChoice) ? p.ghostChoice : 'best',
+      perfOverlay: Boolean(p.perfOverlay),
       online:
         p.online && typeof p.online.id === 'string' && typeof p.online.token === 'string'
           ? { id: p.online.id, token: p.online.token, recovery: String(p.online.recovery || ''), name: String(p.online.name || '') }

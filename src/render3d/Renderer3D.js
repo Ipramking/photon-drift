@@ -779,6 +779,7 @@ export class Renderer3D {
   }
 
   setQuality(qualityId) {
+    this._qualityId = qualityId;
     const q = QUALITY_PRESETS[qualityId];
     const base = q && q.renderer !== '2d' ? q : QUALITY_PRESETS.auto;
     // phone overrides (coarse pointer + small screen)
@@ -835,6 +836,45 @@ export class Renderer3D {
       this.renderScale = next;
       this.resize(this.width, this.height);
     }
+    // Heat guard (M7): phones throttle when hot. If frames stay slow even at the lowest
+    // resolution, step the extras down one at a time (reflections, bloom, weather, then a
+    // 30 fps cap) for the rest of the run, and tell the player once.
+    if (this.renderScale <= min + 0.001 && median > budget * 1.2) d.slowAtMin = (d.slowAtMin || 0) + 1;
+    else d.slowAtMin = 0;
+    if (d.slowAtMin >= 4 && (this.thermalStep || 0) < 4) {
+      d.slowAtMin = 0;
+      this._thermalStepDown();
+    }
+  }
+
+  _thermalStepDown() {
+    this.thermalStep = (this.thermalStep || 0) + 1;
+    const q = { ...this.quality };
+    if (this.thermalStep === 1) {
+      q.mirror = false;
+    } else if (this.thermalStep === 2) {
+      q.bloomLevels = 2;
+      this.post.configure({ bloom: Boolean(q.bloom), levels: 2, samples: q.msaa || 0 });
+    } else if (this.thermalStep === 3) {
+      q.weatherCount = 0;
+      this.weather.visible = false;
+    } else {
+      this.thermalCap = true;
+    }
+    this.quality = q;
+    if (!this.thermalNoticeShown) {
+      this.thermalNoticeShown = true;
+      this.thermalNotice = 'Your phone is warm: graphics stepped down to keep it smooth and cool.';
+    }
+  }
+
+  /** New run: forget the heat guard's step-downs (the phone may have cooled). */
+  resetThermal() {
+    if (!this.thermalStep && !this.thermalCap) return;
+    this.thermalStep = 0;
+    this.thermalCap = false;
+    this.thermalNoticeShown = false;
+    if (this._qualityId) this.setQuality(this._qualityId);
   }
 
   // ------------------------------------------------------------------ helpers

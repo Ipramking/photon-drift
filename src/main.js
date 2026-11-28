@@ -264,7 +264,11 @@ let debugIdx = 0;
 let debugLastAt = 0;
 
 function updateDebugOverlay(now, frameDt, steps, snap) {
-  if (!DEBUG) return;
+  if (!DEBUG && !save.perfOverlay) {
+    if (debugEl) debugEl.style.display = 'none';
+    return;
+  }
+  if (debugEl) debugEl.style.display = '';
   if (!debugEl) {
     debugEl = document.createElement('div');
     debugEl.className = 'debug-overlay';
@@ -277,6 +281,18 @@ function updateDebugOverlay(now, frameDt, steps, snap) {
   if (!samples.length) return;
   const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
   const p95 = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.95))];
+  if (!DEBUG) {
+    // the owner's readout: what to report from a real phone
+    const w = renderer.gl ? renderer.gl.domElement.width : renderer.width;
+    const h = renderer.gl ? renderer.gl.domElement.height : renderer.height;
+    const worst = samples[samples.length - 1];
+    const cool = renderer.thermalCap ? '30 fps cap' : renderer.thermalStep ? `step ${renderer.thermalStep}` : 'none';
+    const tier = renderer.kind === '3d' ? (QUALITY_PRESETS[save.quality] || QUALITY_PRESETS.auto).name : 'LITE 2D';
+    debugEl.textContent =
+      `${Math.round(1000 / avg)} fps · ${avg.toFixed(1)} ms · worst ${worst.toFixed(0)} ms\n` +
+      `${w}×${h} (${((w * h) / 1e6).toFixed(2)} MP) · ${tier} · cooling: ${cool}`;
+    return;
+  }
   debugEl.textContent =
     `${Math.round(1000 / avg)} fps · avg ${avg.toFixed(1)} ms · p95 ${p95.toFixed(1)} ms · ticks ${steps}\n` +
     `${snap.speedKmh} km/h · ${(snap.distance / 1000).toFixed(2)} km · ${snap.actName} · ${snap.sectorName}\n` +
@@ -943,6 +959,19 @@ function renderSettingsPanel() {
       },
     },
     {
+      title: 'PERFORMANCE READOUT',
+      desc: 'Shows frame rate, resolution and the heat guard on screen. Handy for telling us how your phone runs.',
+      options: [
+        { id: 'off', label: 'OFF' },
+        { id: 'on', label: 'ON' },
+      ],
+      value: save.perfOverlay ? 'on' : 'off',
+      onChange: (val) => {
+        save = { ...save, perfOverlay: val === 'on' };
+        persistSave(save);
+      },
+    },
+    {
       title: 'MOBILE CONTROLS',
       desc: 'Gesture swipes or dedicated on-screen thumb arcade buttons',
       options: [
@@ -1409,6 +1438,7 @@ function launchNewRun() {
   });
   if (DEBUG_START_MIN > 0) engine.debugJumpTo(minutesToMeters(DEBUG_START_MIN));
   attachRaceGhost();
+  if (renderer.resetThermal) renderer.resetThermal();
   clearPendingRun();
   const startSnap = engine.getSnapshot();
   resetHudCache();
@@ -2361,7 +2391,8 @@ function frameInterval() {
   if (save.frameCap === 'max') return 0;
   const cap = save.frameCap === '30' ? 30 : 60;
   const live = engine.state === 'playing' || (renderer.lobby && renderer.lobby.swooping);
-  const rate = live ? cap : Math.min(cap, 30);
+  let rate = live ? cap : Math.min(cap, 30);
+  if (renderer.thermalCap) rate = Math.min(rate, 30);
   return 1000 / rate;
 }
 
@@ -2416,6 +2447,10 @@ function tickFrame(now, dt) {
       beatSec: beatSecondsAtDistance(snap.distance),
     });
     renderer.musicBeat = audio.beatInfo ? audio.beatInfo() : null;
+    if (renderer.thermalNotice) {
+      showToast(renderer.thermalNotice);
+      renderer.thermalNotice = null;
+    }
     if (audio.setSector && engine.sector) audio.setSector(engine.sector.id);
     syncHUD(snap, now, false);
   } else if (prevState === 'playing' && engine.state === 'gameover') {

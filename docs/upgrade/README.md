@@ -1,6 +1,6 @@
 # Photon Drift: Max-Quality Upgrade Plan
 
-Status: **M1–M6 done (APK v2.0.0-m6, 2026-11-28).** The online leaderboard is built but waits for the owner's OK to deploy (server/leaderboard/README.md). M9 "Underworld & Realms" is planned. Next: M7 "Polish". Commits stay local; nothing is pushed.
+Status: **M1–M7 done (APK v2.0.0-m7, 2026-11-28).** The online leaderboard is built but waits for the owner's OK to deploy (server/leaderboard/README.md). M9 "Underworld & Realms" is planned. Next: M8 "Live & Extras" (then M9 once the owner answers GAME-DESIGN §15.7). Commits stay local; nothing is pushed.
 
 Owner decisions:
 - WebGL **yes** · HP design **delegated** (GAME-DESIGN §1) · models **built in code**, except humans: **Mixamo** · Play Store **not yet** · Daily leaderboard **yes, on Cloudflare** · story and names **approved**.

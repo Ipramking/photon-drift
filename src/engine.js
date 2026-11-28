@@ -1504,7 +1504,7 @@ export class GameEngine {
       this._spawnBurst(obs.x, 1.4, 0, color, 22, 10.5);
       this._spawnRing(obs.x, 1.3, 0, color);
       this._spawnPopup(`PHASE BREAK +${pts}`, p.x, p.y + 1.8, color);
-      this._emit('phaseShatter', { phase: obs.phase, points: pts });
+      this._emit('phaseShatter', { phase: obs.phase, points: pts, x: obs.x, color });
       return;
     }
 

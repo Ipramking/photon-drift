@@ -2423,6 +2423,7 @@ function tickFrame(now, dt) {
   if (events.length) {
     audio.handleEvents(events);
     haptics.handleEvents(events);
+    if (renderer.handleEvents) renderer.handleEvents(events);
     handleEngineEvents(events);
   }
 

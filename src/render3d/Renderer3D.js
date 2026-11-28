@@ -1135,6 +1135,7 @@ export class Renderer3D {
     this._syncPlayer(engine, time, speedT, dt);
     this._syncTrail(engine, zShift);
     this._syncParticles(engine, focal);
+    this._syncGlass(engine.debugFreeze ? 0 : dt);
     this._syncWeather(engine, biomeA, biomeB, blendT, time, focal);
 
     // --- post ---
@@ -1771,6 +1772,80 @@ export class Renderer3D {
     this.trailMat.uniforms.uTime.value = engine.time;
     this.trailA.position.x = style === 'twin' ? -0.3 : 0;
     this.trailB.position.x = 0.3;
+  }
+
+  /** Engine events the 3D world reacts to (M7: glass shards when a phase gate breaks). */
+  handleEvents(events) {
+    for (const ev of events) if (ev.type === 'phaseShatter') this._spawnGlass(ev.x || 0, ev.color || '#00f5ff');
+  }
+
+  _spawnGlass(x, color) {
+    if (!this.glass) {
+      const MAX = 56;
+      const geo = new THREE.ConeGeometry(0.16, 0.7, 3);
+      geo.scale(1, 1, 0.18); // thin, flat shards
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+      const mesh = new THREE.InstancedMesh(geo, mat, MAX);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.setColorAt(0, new THREE.Color());
+      this.scene.add(mesh);
+      this.glass = { mesh, pieces: [], max: MAX, m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), s: new THREE.Vector3(), p: new THREE.Vector3(), c: new THREE.Color() };
+    }
+    const g = this.glass;
+    const base = this._color(color);
+    const n = this.reducedMotion ? 6 : 14;
+    for (let i = 0; i < n; i++) {
+      if (g.pieces.length >= g.max) g.pieces.shift();
+      g.pieces.push({
+        x: x + (Math.random() - 0.5) * 2.0,
+        y: 0.4 + Math.random() * 2.8,
+        z: -0.3 + Math.random() * 0.6,
+        vx: (Math.random() - 0.5) * 12,
+        vy: 2 + Math.random() * 6,
+        vz: 3 + Math.random() * 6, // towards the camera, past you
+        rx: Math.random() * 6,
+        ry: Math.random() * 6,
+        sx: (Math.random() - 0.5) * 18,
+        sy: (Math.random() - 0.5) * 18,
+        life: 0.75 + Math.random() * 0.35,
+        age: 0,
+        size: 0.6 + Math.random() * 0.8,
+        color: base.clone().lerp(new THREE.Color(1, 1, 1), Math.random() * 0.5).multiplyScalar(2),
+      });
+    }
+  }
+
+  _syncGlass(dt) {
+    const g = this.glass;
+    if (!g) return;
+    let k = 0;
+    for (let i = g.pieces.length - 1; i >= 0; i--) {
+      const s = g.pieces[i];
+      s.age += dt;
+      if (s.age >= s.life) {
+        g.pieces.splice(i, 1);
+        continue;
+      }
+      s.vy -= 16 * dt;
+      s.x += s.vx * dt;
+      s.y = Math.max(0.05, s.y + s.vy * dt);
+      s.z += s.vz * dt;
+      s.rx += s.sx * dt;
+      s.ry += s.sy * dt;
+      const fade = 1 - s.age / s.life;
+      g.p.set(s.x, s.y, s.z);
+      g.q.setFromEuler(g.e.set(s.rx, s.ry, 0));
+      g.s.setScalar(s.size * (0.4 + 0.6 * fade));
+      g.m.compose(g.p, g.q, g.s);
+      g.mesh.setMatrixAt(k, g.m);
+      g.mesh.setColorAt(k, g.c.copy(s.color).multiplyScalar(fade));
+      k++;
+    }
+    g.mesh.count = k;
+    g.mesh.instanceMatrix.needsUpdate = true;
+    if (g.mesh.instanceColor) g.mesh.instanceColor.needsUpdate = true;
   }
 
   _syncParticles(engine, focal) {

@@ -42,7 +42,7 @@ The milestone column shows when each part is due (see README → Milestones).
 |---|---|---|---|---|---|
 | B1 Scene, camera, interpolation, Lite fallback | M2 | [x] | [x] | [ ] | playable end to end; Lite still works | *(Claude, 2026-11-26)*
 | B2 Shader road + sky + 300 m draw distance | M2 | [x] | [x] | [ ] | crisp at native resolution; about 2 s of look-ahead at top speed | *(Claude, 2026-11-26)*
-| B3 Obstacle meshes (G3 shapes) + gate shatter | M2 | [x] | [~] | [ ] | instanced; readable at 500 km/h | *(instanced shapes done; gates burst into particles, solid shard pieces come in M5)*
+| B3 Obstacle meshes (G3 shapes) + gate shatter | M2 | [x] | [x] | [ ] | instanced; readable at 500 km/h | *(instanced shapes done; gates burst into particles, solid shard pieces come in M5)*
 | B4 Sector environments ×16 + weather + gates | M5 | [x] | [x] | [ ] | owner OKs the screenshots | *(8 existing sectors in 3D with terrain + weather; 8 new ones in M5)*
 | B5 Hands + Vertigo road and camera deformation | M5 | [x] | [x] | [ ] | rolls and inversions keep the HUD steady | *(Claude, 2026-11-28: one shared world-bend uniform in every run-scene vertex shader; zero at the runner)*
 | B6 Particles, trails, Drift Boards | M3 | [x] | [x] | [ ] | no opaque trail bar in portrait | *(GPU particles, rings and trail wake done; Drift Boards done in M3)*
@@ -90,14 +90,14 @@ The milestone column shows when each part is due (see README → Milestones).
 | C1.4 Haptic patterns with amplitude | M1 | [x] | [x] | [ ] | the crash plays 3 pulses on a real phone | *(Claude, 2026-11-26)*
 | C1.5 One swipe = one lane (owner feedback 2026-11-28; replaces chained swipes) | M1 | [x] | [x] | [ ] | a long swipe moves exactly one lane | *(Claude, 2026-11-28)*
 | C1.6 Cooler phones: 60 fps cap, 30 fps menus, phone resolution ceiling, Android 60 Hz + sustained mode | M5 | [x] | [x] | [ ] | the phone stays cool on a 10-minute run (owner to confirm) | *(Claude, 2026-11-28)*
-| C2.1 Real-phone tuning of AUTO quality | M7 | [ ] | [ ] | [ ] | targets in README met |
-| C2.2 Gradle wrapper, version bump, icon, splash, signed sideload APK | M7 | [ ] | [ ] | [ ] | builds clean; installs on a phone |
-| C2.3 PWA icons + service worker | M7 | [ ] | [ ] | [ ] | installable and playable offline |
+| C2.1 Real-phone tuning of AUTO quality | M7 | [x] | [~] | [ ] | targets in README met | *(Claude, 2026-11-28: phone resolution ceiling, 60/30 fps pacing, heat guard (reflections → bloom → weather → 30 fps), PERFORMANCE READOUT setting; final numbers need the owner's phone)*
+| C2.2 Gradle wrapper, version bump, icon, splash, signed sideload APK | M7 | [x] | [x] | [ ] | builds clean; installs on a phone | *(Claude, 2026-11-28: new icon (legacy, round, adaptive, monochrome) and splash; versioned APK on the Desktop. Sideload builds stay signed with the same key on purpose: a new key would force an uninstall and wipe progress. The Play Store key comes with the store release. The node build script replaces Gradle.)*
+| C2.3 PWA icons + service worker | M7 | [x] | [x] | [ ] | installable and playable offline | *(Claude, 2026-11-28: manifest + icons, generated sw.js pre-caches the build; offline reload verified)*
 
 ## Lane D · Audio
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| D1 Pre-rendered soundtracks + stem cross-fades | M6 | [x] | [~] | [ ] | no dropouts during forced 150 ms stalls | *(Claude, 2026-11-28: music is scheduled 350 ms ahead, so 150 ms stalls no longer starve it; true pre-rendered stems moved to M7)*
+| D1 Pre-rendered soundtracks + stem cross-fades | M6 | [x] | [x] | [ ] | no dropouts during forced 150 ms stalls | *(Claude, 2026-11-28: decided against pre-rendered stems: the music now follows the game tempo live, which recorded stems cannot do without changing pitch. Instead it is scheduled 350 ms ahead (stall-proof), and M7 added 5 more tracks with their own grooves plus AUTO track per sector.)*
 | D2 Boss music + beat grid for gameplay | M6 | [x] | [x] | [ ] | sliders and hands land on the beat | *(Claude, 2026-11-28: music tempo follows the game beat (125 → 161 bpm), arches and pylons kick on the beat, sliders swing once per two bars, boss variation in encounters)*
 | D3 SFX pool, ducking, new sounds | M6 | [x] | [x] | [ ] | no clipping under shatter or boost spam | *(Claude, 2026-11-28: per-tick SFX cap, compressor, music ducks under crashes, hits and slams, new M5 sounds)*
 
@@ -123,6 +123,6 @@ The milestone column shows when each part is due (see README → Milestones).
 ## Lane F · Verification
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| F1 Unit tests (determinism, swept, solver, RNG, timeline) | every | [ ] | [ ] | [ ] | `npm test` green |
-| F2 Playwright WebGL + Lite smoke + screenshots | every | [ ] | [ ] | [ ] | 0 console errors, desktop and phone |
+| F1 Unit tests (determinism, swept, solver, RNG, timeline) | every | [x] | [x] | [ ] | `npm test` green |
+| F2 Playwright WebGL + Lite smoke + screenshots | every | [x] | [x] | [ ] | 0 console errors, desktop and phone |
 | F3 Real-phone perf log | every | [ ] | [ ] | [ ] | `docs/upgrade/PERF.md` updated each milestone |

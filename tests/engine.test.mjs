@@ -835,3 +835,17 @@ test('replays: a run with messy frame timing and random inputs re-simulates to t
     assert.ok(e.ghost.d.length > 10, 'ghost samples recorded');
   }
 });
+
+// ---------------------------------------------------------------- story endgame (M6)
+
+test('overdrive starts in the deep loop with earlier chapters already heard', async () => {
+  const { minutesToMeters: m2m } = await import('../src/config.js');
+  const e = new GameEngine(9);
+  e.startRun({ seed: 9, mode: 'overdrive' });
+  assert.ok(e.distance >= m2m(35) - 1, 'starts at 35:00');
+  assert.equal(e.act.id, 'chaos');
+  const before = e.triggeredStoryIds.size;
+  assert.ok(before >= 11, 'chapters up to 35:00 count as heard');
+  stepFrames(e, 0.5);
+  assert.ok(e.speed > 120, 'deep-loop speed');
+});

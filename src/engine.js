@@ -15,6 +15,7 @@ import {
   getBiomeStateForDistance,
   getDailySeed,
   getTodayKey,
+  minutesToMeters,
   getPhasePalette,
   laneToX,
   nominalSpeedAtDistance,
@@ -349,6 +350,19 @@ export class GameEngine {
     this.ghost = { d: [], x: [], y: [], f: [] };
     this.state = 'playing';
     this.sectorBannerTimer = 2.4;
+    const startMinute = this.getModeSpec().startMinute || 0;
+    if (startMinute > 0) {
+      // Overdrive starts deep: earlier chapters count as heard, waves start from there
+      const m = minutesToMeters(startMinute);
+      this.distance = m;
+      this.nextWaveAbs = m + 70;
+      this.speed = nominalSpeedAtDistance(m) + this.getModeSpec().startSpeedBonus;
+      for (const ch of STORY_CHAPTERS) if (ch.meters <= m) this.triggeredStoryIds.add(ch.id);
+      getBiomeStateForDistance(m, this._themeFixedIndex(), this.biomeState);
+      this.sector = this.biomeState.current;
+      this.sectorIndex = this.biomeState.index;
+      this.act = getActForDistance(m);
+    }
     this._fillUpcomingWaves();
     this._emit('runStart', { sector: this.sector, mode: this.mode });
   }

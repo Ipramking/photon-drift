@@ -854,6 +854,7 @@ export class Renderer3D {
     const t = biomeState.blend || 0;
     for (const key of BIOME_KEYS) {
       this.col[key].copy(this._color(a[key])).lerp(this._color(b[key]), t);
+      if (this.hueShift) this.col[key].offsetHSL(this.hueShift, 0, 0);
     }
     return { a, b, t };
   }
@@ -951,6 +952,8 @@ export class Renderer3D {
     const farZ = engine.viewZ || PHYSICS.spawnZ;
     const motion = this.reducedMotion ? 0.12 : 1;
 
+    // Overdrive: the deep loop in shifted colours
+    this.hueShift = engine.mode === 'overdrive' && engine.state !== 'title' ? 0.42 : 0;
     const { a: biomeA, b: biomeB, t: blendT } = this._blendBiome(engine.biomeState);
     if (!this._bendClock || time - this._bendClock > 1 || time < this._bendClock) {
       this._bendClock = time;

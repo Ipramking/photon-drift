@@ -200,6 +200,7 @@ export function loadSave() {
         warningSeen: Boolean(p.flags?.warningSeen),
         introSeen: Boolean(p.flags?.introSeen) || (Number(p.totalRuns) > 0 && !p.flags),
         tutorialDone: Boolean(p.flags?.tutorialDone) || (Number(p.totalRuns) > 0 && !p.flags),
+        endingSeen: Boolean(p.flags?.endingSeen),
       },
     };
   } catch {

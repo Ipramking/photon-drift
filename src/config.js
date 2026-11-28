@@ -207,11 +207,11 @@ export const CRAFTS = {
 // Human runners (GAME-DESIGN §6, milestone M3). Each carries one of the 1.x craft perks;
 // the crafts themselves become Drift Board skins.
 export const RUNNERS = {
-  kai: { id: 'kai', name: 'KAI VEGA', role: 'Courier, the hero', perk: 'Balanced in every way', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#1c1410', cost: 0 },
-  dez: { id: 'dez', name: 'DEZ OKAFOR', role: 'Street racer and mechanic from the south docks', perk: '+15% flux charge', perkCraft: 'blade', body: 'female', skin: 'dark', hair: 'hair_buns', hairTint: '#140d0a', cost: 0 },
-  rio: { id: 'rio', name: 'RIO TANAKA', role: 'Parkour artist', perk: 'Snappier lane changes, +20% close calls', perkCraft: 'wheel', body: 'male', skin: 'light', hair: 'hair_simpleparted', hairTint: '#0f0c0b', cost: 220 },
-  mira: { id: 'mira', name: 'MIRA SOL', role: 'Hacker who bends light', perk: 'Pulls nearby shards in', perkCraft: 'prism', body: 'female', skin: 'light', hair: 'hair_long', hairTint: '#3a1d12', cost: 120 },
-  echo: { id: 'echo', name: 'ECHO', role: 'The you that stopped running', perk: 'Balanced · unlocked by the story at 35:00', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#3b2a5a', cost: 0, storyUnlock: 'ch11_echo', glitch: true },
+  kai: { id: 'kai', name: 'KAI VEGA', bioUnlock: null, bio: 'A night courier who was mid-delivery when the Architect folded the roads. Kai never stopped running, so Kai never faded. Archive-09 picked the only light still moving.', role: 'Courier, the hero', perk: 'Balanced in every way', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#1c1410', cost: 0 },
+  dez: { id: 'dez', name: 'DEZ OKAFOR', bioUnlock: 'ch06_the_faded', bio: 'Built engines in the south docks and raced the harbour loop for money. When the Drift closed, she stripped her bike for a board and kept going. She swears she can hear the Architect breathing in the rails.', role: 'Street racer and mechanic from the south docks', perk: '+15% flux charge', perkCraft: 'blade', body: 'female', skin: 'dark', hair: 'hair_buns', hairTint: '#140d0a', cost: 0 },
+  rio: { id: 'rio', name: 'RIO TANAKA', bioUnlock: 'ch06_the_faded', bio: 'Ran rooftops for fun before the city ran on light. Rio reads a road like a wall: every edge is a step. Rio was halfway faded when Archive-09 pulled him back.', role: 'Parkour artist', perk: 'Snappier lane changes, +20% close calls', perkCraft: 'wheel', body: 'male', skin: 'light', hair: 'hair_simpleparted', hairTint: '#0f0c0b', cost: 220 },
+  mira: { id: 'mira', name: 'MIRA SOL', bioUnlock: 'ch06_the_faded', bio: "A city-grid hacker who once rerouted a whole district's lights to spell her name. She knows the Architect's code better than anyone, which is why it fears her.", role: 'Hacker who bends light', perk: 'Pulls nearby shards in', perkCraft: 'prism', body: 'female', skin: 'light', hair: 'hair_long', hairTint: '#3a1d12', cost: 120 },
+  echo: { id: 'echo', name: 'ECHO', bioUnlock: 'ch11_echo', bio: 'The version of you that stopped running. Echo remembers every run you never finished. Freed at 35:00, Echo runs beside you now, glitching at the edges.', role: 'The you that stopped running', perk: 'Balanced · unlocked by the story at 35:00', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#3b2a5a', cost: 0, storyUnlock: 'ch11_echo', glitch: true },
 };
 
 // Dressing room (outfits are painted onto the body by the runner shader).
@@ -757,6 +757,23 @@ export const GAME_MODES = {
     shardMult: 0,
     noCrash: true,
     allowRepair: false,
+    maxHealth: 3,
+  },
+  // Endgame (GAME-DESIGN §9 ch13): after LAST LIGHT, the deep loop remixed: you start at
+  // 35:00 with everything mixed, a little faster, in shifted colours. Not ranked.
+  overdrive: {
+    id: 'overdrive',
+    name: 'OVERDRIVE',
+    badge: 'ENDGAME',
+    desc: 'Starts in the deep loop · harder · shifted colours · unlocked by LAST LIGHT',
+    startMinute: 35,
+    requiresStory: 'ch13_last_light',
+    hueShift: 0.42,
+    startSpeedBonus: 5,
+    scoreMult: 1.5,
+    shardMult: 1.5,
+    noCrash: false,
+    allowRepair: true,
     maxHealth: 3,
   },
   daily: {

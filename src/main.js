@@ -347,6 +347,8 @@ function syncHomeUI() {
 
   for (const btn of el.modeSelector.querySelectorAll('.mode-pill')) {
     btn.classList.toggle('active', btn.dataset.mode === save.selectedMode);
+    const need = GAME_MODES[btn.dataset.mode] && GAME_MODES[btn.dataset.mode].requiresStory;
+    btn.classList.toggle('locked', Boolean(need) && !(save.unlockedStoryIds || []).includes(need));
   }
 }
 
@@ -513,7 +515,8 @@ function renderRunnersPanel() {
     btn.className = `select-card runner-card ${selected ? 'equipped' : ''} ${unlocked ? '' : 'locked'}`;
     btn.dataset.runnerId = r.id;
     btn.innerHTML = `<div class="select-card-top"><span class="select-card-name">${r.name}</span>${badge}</div>
-      <div class="select-card-desc">${r.role}</div><div class="select-card-desc runner-perk">${r.perk}</div>`;
+      <div class="select-card-desc">${r.role}</div><div class="select-card-desc runner-perk">${r.perk}</div>
+      <div class="select-card-desc runner-bio">${!r.bioUnlock || (save.unlockedStoryIds || []).includes(r.bioUnlock) ? r.bio || '' : `Story unlocks at ${formatChapterDepth(STORY_CHAPTERS.find((c) => c.id === r.bioUnlock) || STORY_CHAPTERS[0])} (${(STORY_CHAPTERS.find((c) => c.id === r.bioUnlock) || {}).title || ''})`}</div>`;
     btn.addEventListener('click', () => {
       const res = unlockOrEquipItem(save, 'runner', r.id);
       if (res.ok) {
@@ -782,7 +785,12 @@ function renderStoryLog() {
   for (const ch of STORY_CHAPTERS) {
     const unlocked = unlockedSet.has(ch.id);
     const card = document.createElement('div');
-    card.className = 'mission-card';
+    card.className = `mission-card ${unlocked ? 'chapter-link' : ''}`;
+    if (unlocked) {
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+      card.addEventListener('click', () => renderChapterPage(ch.id));
+    }
     card.innerHTML = unlocked
       ? `
         <div class="mission-top">
@@ -800,6 +808,61 @@ function renderStoryLog() {
       `;
     el.drawerBody.appendChild(card);
   }
+}
+
+/** Story archive page (Lane S2): one chapter, full width, with next and previous. */
+function renderChapterPage(chapterId) {
+  const unlocked = STORY_CHAPTERS.filter((c) => (save.unlockedStoryIds || []).includes(c.id));
+  const i = unlocked.findIndex((c) => c.id === chapterId);
+  const ch = unlocked[i];
+  if (!ch) return;
+  el.drawerBody.innerHTML = '';
+  const n = STORY_CHAPTERS.indexOf(ch) + 1;
+  const page = document.createElement('article');
+  page.className = 'chapter-page';
+  page.style.setProperty('--ch', ch.color || '#c77dff');
+  page.innerHTML = `
+    <button class="btn-ghost chapter-back" type="button">&lsaquo; ALL CHAPTERS</button>
+    <div class="chapter-art"><span class="chapter-portrait">${portraitFor(ch.speaker)}</span><span class="chapter-num">${String(n).padStart(2, '0')}</span></div>
+    <div class="chapter-meta">CHAPTER ${n} OF ${STORY_CHAPTERS.length} · ${formatChapterDepth(ch)}</div>
+    <h3 class="chapter-title">${ch.title}</h3>
+    <div class="chapter-speaker">${ch.speaker}</div>
+    <p class="chapter-text">"${ch.text}"</p>
+    <div class="chapter-nav">
+      <button class="seg-btn" type="button" data-go="-1" ${i <= 0 ? 'disabled' : ''}>&lsaquo; PREVIOUS</button>
+      <button class="seg-btn" type="button" data-go="1" ${i >= unlocked.length - 1 ? 'disabled' : ''}>NEXT &rsaquo;</button>
+    </div>`;
+  page.querySelector('.chapter-back').addEventListener('click', () => openDrawer('story'));
+  page.querySelectorAll('[data-go]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const next = unlocked[i + Number(b.dataset.go)];
+      if (next) renderChapterPage(next.id);
+    })
+  );
+  el.drawerBody.appendChild(page);
+  audio.playUiTap();
+}
+
+/** The ending (Lane S3): shown once, after the run in which LAST LIGHT unlocked. */
+let pendingEnding = false;
+function showEndingCard() {
+  pendingEnding = false;
+  if (save.flags && save.flags.endingSeen) return;
+  save = { ...save, flags: { ...(save.flags || {}), endingSeen: true } };
+  persistSave(save);
+  const card = document.createElement('div');
+  card.className = 'ending-card';
+  card.innerHTML = `
+    <div class="ending-inner">
+      <div class="eyebrow">CHAPTER 13 · LAST LIGHT</div>
+      <h2>THE DRIFT IS A ROAD AGAIN</h2>
+      <p>The two halves of the city's mind chose to merge. The loop opened. Lumen keeps its light, and every drifter who stopped can find the way home.</p>
+      <p>You don't have to run anymore. You can keep running because you want to.</p>
+      <div class="ending-unlock">OVERDRIVE UNLOCKED: the deep loop, remixed</div>
+      <button class="btn-primary" type="button">KEEP RUNNING</button>
+    </div>`;
+  card.querySelector('button').addEventListener('click', () => card.remove());
+  document.body.appendChild(card);
 }
 
 function renderUpgradesList() {
@@ -1531,7 +1594,10 @@ function attachRaceGhost() {
 
 function handleEngineEvents(events) {
   for (const ev of events) {
-    if (ev.type === 'storyTransmission' && ev.chapter) persistStoryUnlock(ev.chapter.id);
+    if (ev.type === 'storyTransmission' && ev.chapter) {
+      persistStoryUnlock(ev.chapter.id);
+      if (ev.chapter.id === 'ch13_last_light' && !engine.debugRun) pendingEnding = true;
+    }
     if (ev.type === 'tutorialComplete') finishTutorial(false);
     if (ev.type === 'trapDiscovered') persistTrapDiscovery(ev.trap);
   }
@@ -1541,6 +1607,7 @@ function handleCrashOverlay(snap) {
   audio.setMusicState({ active: false });
   clearPendingRun();
   afterRunOnline();
+  if (pendingEnding) setTimeout(showEndingCard, 900);
   const result = engine.debugRun
     ? { save, isNewBest: false, totalShardsEarned: 0, missionBonusShards: 0, completedMissions: [] }
     : recordRunResult(save, runSummary(snap));
@@ -2023,6 +2090,12 @@ el.modeSelector.addEventListener('click', (e) => {
   if (!pill) return;
   const mode = pill.dataset.mode;
   if (!GAME_MODES[mode]) return;
+  const need = GAME_MODES[mode].requiresStory;
+  if (need && !(save.unlockedStoryIds || []).includes(need)) {
+    showToast('OVERDRIVE unlocks with the last chapter, LAST LIGHT (45:00).');
+    audio.playUiTap();
+    return;
+  }
   save = { ...save, selectedMode: mode };
   persistSave(save);
   el.modeSelector.classList.add('hidden');

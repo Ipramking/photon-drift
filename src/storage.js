@@ -168,7 +168,7 @@ export function loadSave() {
       muted: Boolean(p.muted),
       musicEnabled: p.musicEnabled !== undefined ? Boolean(p.musicEnabled) : true,
       sfxEnabled: p.sfxEnabled !== undefined ? Boolean(p.sfxEnabled) : true,
-      soundtrack: ['auto', 'neonRush', 'solarEuphoria', 'hyperdrift', 'rainlight', 'sakuraDrift', 'rustRunner', 'stormBreaker', 'glitchCore'].includes(p.soundtrack) ? p.soundtrack : 'auto',
+      soundtrack: ['auto', 'neonRush', 'solarEuphoria', 'hyperdrift', 'rainlight', 'sakuraDrift', 'rustRunner', 'stormBreaker', 'glitchCore', 'neonHearts'].includes(p.soundtrack) ? p.soundtrack : 'auto',
       hapticsEnabled: p.hapticsEnabled !== undefined ? Boolean(p.hapticsEnabled) : true,
       reducedMotion: Boolean(p.reducedMotion),
       // 2.0 moved to the WebGL renderer: older saves start on AUTO once.

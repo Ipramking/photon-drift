@@ -194,6 +194,32 @@ export const SOUNDTRACKS = {
   },
 };
 
+// Love theme (owner request 2026-11-28): attached to SOUNDTRACKS below.
+SOUNDTRACKS.neonHearts = {
+  id: 'neonHearts',
+  name: 'NEON HEARTS',
+  desc: 'The love theme: heartbeat kicks, warm sub, lush chords and a sweet melody for two',
+  bpm: 118,
+  drums: 'heart',
+  bassStyle: 'sub',
+  bassWave: 'sine',
+  arpWave: 'triangle',
+  leadWave: 'triangle',
+  chords: [
+    { bass: 38, notes: [54, 57, 61, 62] }, // Dmaj7
+    { bass: 42, notes: [54, 57, 61, 64] }, // F#m7
+    { bass: 47, notes: [54, 57, 59, 62] }, // Bm7
+    { bass: 43, notes: [55, 59, 62, 66] }, // Gmaj7
+  ],
+  lead: [
+    78, null, null, 76, null, 74, null, null, 76, null, 78, null, 81, null, null, null,
+    81, null, null, 78, null, 76, null, null, 78, null, null, null, 73, null, null, null,
+    74, null, null, 76, null, 78, null, 81, null, 83, null, 81, 78, null, null, null,
+    79, null, 78, null, 76, null, 74, null, 76, null, null, 74, null, null, null, null,
+  ],
+  arpOrder: [0, 2, 3, 2, 1, 2, 3, 2],
+};
+
 // AUTO follows the sector you are in (switches on a bar line). Sector id -> track id.
 export const SECTOR_TRACKS = {
   neon: 'neonRush',
@@ -206,7 +232,7 @@ export const SECTOR_TRACKS = {
   jungle: 'neonRush',
   lava: 'hyperdrift',
   storm: 'stormBreaker',
-  mirror: 'rainlight',
+  mirror: 'neonHearts',
   prism: 'hyperdrift',
   inverted: 'neonRush',
   kaleido: 'glitchCore',
@@ -537,6 +563,11 @@ export class SynthAudio {
     if (drums === 'breaks') {
       kick = barStep === 0 || barStep === 10 || (isDrop && barStep === 7);
       snare = barStep === 4 || barStep === 12;
+    } else if (drums === 'heart') {
+      // a heartbeat: lub-dub on 1 and 3, the dub a touch softer
+      if (barStep === 1 || barStep === 9) this._playKick(t, isDrop ? 0.34 : 0.28);
+      kick = barStep === 0 || barStep === 8;
+      snare = isDrop && (barStep === 4 || barStep === 12);
     } else if (drums === 'half') {
       kick = barStep === 0 || barStep === 11 || (isDrop && barStep === 6);
       snare = barStep === 8;

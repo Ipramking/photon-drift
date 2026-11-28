@@ -1010,6 +1010,7 @@ function renderSettingsPanel() {
         { id: 'rustRunner', label: 'RUST RUNNER' },
         { id: 'stormBreaker', label: 'STORM BREAKER' },
         { id: 'glitchCore', label: 'GLITCH CORE' },
+        { id: 'neonHearts', label: 'NEON HEARTS' },
       ],
       value: save.soundtrack,
       onChange: (val) => {

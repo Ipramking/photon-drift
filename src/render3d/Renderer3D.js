@@ -857,7 +857,7 @@ export class Renderer3D {
     const fx = this._fx || (this._fx = { center: new THREE.Vector2() });
     fx.time = time;
     fx.speedLines = intensity;
-    fx.aberration = this.reducedMotion ? 0 : (p.hyperSurgeTimer > 0 ? 0.012 : 0) + (p.boostTimer > 0 ? 0.006 : 0) + speedT * 0.002;
+    fx.aberration = this.reducedMotion ? 0 : (p.hyperSurgeTimer > 0 ? 0.012 : 0) + (p.boostTimer > 0 ? 0.006 : 0) + speedT * 0.002 + (engine.glitchFx || 0) * 0.014;
     fx.flashColor = this.flashColor;
     fx.flash = clamp(engine.flashAlpha * (this.reducedMotion ? 0.2 : 0.85), 0, 0.85);
     if (this._flashIn > 0) {
@@ -909,10 +909,21 @@ export class Renderer3D {
       const lift = o.yOffset || 0;
       switch (o.kind) {
         case 'pillar': {
-          const moved = o.moveType === 'hand' ? '#c77dff' : o.moveType === 'rearrange' ? '#00f5ff' : '#ff3864';
+          const moved = o.moveType === 'hand' ? '#c77dff' : o.moveType === 'rearrange' ? '#00f5ff' : o.moveType === 'glitchSwap' ? '#39ff14' : '#ff3864';
           fill.set('#2a0414');
           edge.copy(this._color(moved)).multiplyScalar(1.15);
-          bw.push({ iPos: [o.x, lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [3, 1, mirrorA] });
+          if (o.hologram) {
+            // hologram decoy: scanlines, flicker and jitter (subtler once you know the trick);
+            // the real pillar next to it stays rock steady
+            const strong = !o.subtle;
+            const fl = strong ? (Math.sin(time * 29 + o.id) > -0.2 ? 1 : 0.25) : 0.72 + 0.28 * Math.sin(time * 23 + o.id);
+            const jx = (strong ? 0.1 : 0.035) * Math.sin(time * 57 + o.id * 3);
+            fill.multiplyScalar(0.5);
+            edge.multiplyScalar(fl);
+            bw.push({ iPos: [o.x + jx, lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [10, fl, 0] });
+          } else {
+            bw.push({ iPos: [o.x, lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [3, 1, mirrorA] });
+          }
           break;
         }
         case 'barrier':
@@ -923,14 +934,17 @@ export class Renderer3D {
         case 'beam': {
           fill.set('#04122e');
           edge.copy(this._color('#4d9dff'));
-          bw.push({ iPos: [o.x, o.bottomY + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [2, 1, mirrorA] });
+          if (o.trap === 'ceiling') edge.copy(this._color('#39ff14'));
+          bw.push({ iPos: [o.x, o.bottomY + lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill, iEdge: edge, iData: [2, 1, lift > 0.05 ? 0 : mirrorA] });
           for (const s of [-1, 1]) {
-            bw.push({ iPos: [o.x + s * (o.width / 2 - 0.08), o.bottomY / 2, z], iSize: [0.12, o.bottomY, 0.12], iFill: fill, iEdge: edge, iData: [0, 0.8, mirrorA] });
+            bw.push({ iPos: [o.x + s * (o.width / 2 - 0.08), (o.bottomY + lift) / 2, z], iSize: [0.12, o.bottomY + lift, 0.12], iFill: fill, iEdge: edge, iData: [0, 0.8, mirrorA] });
           }
           break;
         }
         case 'phaseGate': {
-          const ph = pal[o.phase] || pal.cyan;
+          // gate flip trap: the colour flickers (6 Hz, flash-safe) before it really changes
+          const shown = o.flipTell && Math.floor(time * 6) % 2 === 1 ? o.flipTo : o.phase;
+          const ph = pal[shown] || pal.cyan;
           const matched = engine.player.phase === o.phase || engine.player.hyperSurgeTimer > 0;
           fill.copy(this._color(ph.primary)).multiplyScalar(0.35);
           edge.copy(this._color(ph.primary));
@@ -1051,10 +1065,22 @@ export class Renderer3D {
         case 'boostPad':
           dw.push({ iPos: [o.x, 0.02, z], iSize: [o.width, 1, o.depth], iColor: this._color('#39ff14'), iKind: 1 });
           break;
+        case 'brakePad':
+          if (!o.hidden) dw.push({ iPos: [o.x, 0.02, z], iSize: [o.width, 1, o.depth], iColor: this._color('#ff2b55'), iKind: 1 });
+          break;
+        case 'crumble':
+          if (o.slammed) dw.push({ iPos: [o.x, 0.015, z], iSize: [o.width, 1, o.depth], iColor: this._color('#39ff14'), iKind: 0 });
+          else if (o.told) dw.push({ iPos: [o.x, 0.025, z], iSize: [2.2, 1, 3.6], iColor: this._tmpColor.copy(this._color('#39ff14')).multiplyScalar(0.4 + 0.8 * (o.crumbleProgress || 0)), iKind: 4 });
+          break;
         default:
           break;
       }
       // Telegraphs: target bracket for rearranging rows, rail for gliders.
+      // Glitch tell (traps): a burst of RGB blocks on the road where the trick is about to fire
+      if (o.trap && o.told && !o.hologram && o.z > engine.speed * 0.45 && z > 2) {
+        const wide = o.trap === 'ceiling' || o.trap === 'gateFlip';
+        if (!wide || o.lane === 0) dw.push({ iPos: [wide ? 0 : o.x, 0.035, z - 1.5], iSize: [wide ? 7.6 : 2.3, 1, 3.2], iColor: this._color('#39ff14'), iKind: 6 });
+      }
       if (o.moveType === 'car' && o.rearrangeProgress > 0 && o.rearrangeProgress < 1 && z > 2) {
         dw.push({ iPos: [o.targetX, 0.03, z], iSize: [2.2, 1, 3.6], iColor: this._tmpColor.copy(this._color('#ffb000')).multiplyScalar(0.7), iKind: 2 });
       } else if ((o.moveType === 'rearrange' || o.moveType === 'hand') && o.rearrangeProgress > 0 && o.rearrangeProgress < 1 && z > 2) {
@@ -1171,6 +1197,7 @@ export class Renderer3D {
       } else if (kind === 'pinch') {
         use({ px: o.x, py: 3.4, pz: -z, curl: 0.15, scale: 3.0, alpha: 1 });
       } else if (kind === 'flick') {
+        if (o.trap) continue;
         const since = o.triggered ? time - (o.flickT || (o.flickT = time)) : 0;
         const alpha = o.triggered ? Math.max(0, 1 - since * 1.6) : Math.min(1, (speed * 1.5 - o.z) / (speed * 0.4));
         if (alpha <= 0.02) continue;

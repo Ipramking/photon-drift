@@ -3,6 +3,7 @@ import {
   CRAFTS,
   RUNNERS,
   sanitizeOutfit,
+  TRAP_IDS,
   GAME_MODES,
   PHASE_PALETTES,
   QUALITY_PRESETS,
@@ -42,6 +43,7 @@ export function createDefaultSave() {
     unlockedRunners: ['kai', 'dez'],
     boardCharges: BOARD_RIDE.startCharges,
     outfits: {},
+    trapsSeen: [],
     selectedTrail: 'ribbon',
     selectedPalette: 'cyber',
     selectedTheme: 'auto',
@@ -134,6 +136,7 @@ export function loadSave() {
         ...(Array.isArray(p.unlockedStoryIds) && p.unlockedStoryIds.includes('ch11_echo') ? ['echo'] : []),
       ])),
       selectedRunner: RUNNERS[p.selectedRunner] ? p.selectedRunner : def.selectedRunner,
+      trapsSeen: Array.isArray(p.trapsSeen) ? Array.from(new Set(p.trapsSeen.filter((id) => TRAP_IDS.has(id)))) : [],
       outfits: p.outfits && typeof p.outfits === 'object'
         ? Object.fromEntries(Object.entries(p.outfits).filter(([id]) => RUNNERS[id]).map(([id, o]) => [id, sanitizeOutfit(id, o)]))
         : {},

@@ -353,7 +353,7 @@ export class NeonRenderer {
     for (let i = 0; i < engine.obstacles.length; i++) {
       const obs = engine.obstacles[i];
       if (obs.z <= -6 || obs.z >= view.farZ) continue;
-      if (obs.kind === 'gap' || (obs.kind === 'crater' && obs.slammed)) {
+      if (obs.kind === 'gap' || ((obs.kind === 'crater' || obs.kind === 'crumble') && obs.slammed)) {
         this._drawGap(ctx, view, obs, engine.time);
       } else if (obs.kind === 'boostPad') {
         this._drawBoostPad(ctx, view, obs, engine.time);
@@ -1053,6 +1053,7 @@ export class NeonRenderer {
     const prevAlpha = ctx.globalAlpha;
     if (fade < 0.98) ctx.globalAlpha = fade;
 
+    if (obs.hologram && Math.sin(engine.time * 29 + obs.id) < -0.2) ctx.globalAlpha *= 0.3;
     if (obs.kind === 'pillar') this._drawPillar(ctx, view, obs, engine.time);
     else if (obs.kind === 'barrier') this._drawBarrier(ctx, view, obs, engine.time);
     else if (obs.kind === 'beam') this._drawBeam(ctx, view, obs, engine.time);

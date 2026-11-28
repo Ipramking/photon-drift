@@ -272,6 +272,9 @@ void main() {
     float yy = vLocal.y + 0.5;
     mark = front * (step(0.55, yy) * step(yy, 0.8) * step(abs(vLocal.x), 0.36) * 0.4);
     mark += front * (1.0 - smoothstep(0.05, 0.09, length(vec2(abs(vLocal.x) - 0.38, (yy - 0.3) * 1.6)))) * 1.4;
+  } else if (pattern > 9.5 && pattern < 10.5) {
+    // hologram decoy: rolling scanlines
+    mark = step(0.55, fract(vEng.y * 4.0 - uTime * 6.0)) * 0.45;
   } else if (pattern > 8.5 && pattern < 9.5) {
     // ramp: arrows climbing the slope
     float slope = step(0.3, vNormalE.y);
@@ -346,6 +349,13 @@ void main() {
     float glow = 1.0 - smoothstep(0.0, 0.5, r);
     col = vColor * (glow * 1.4 + crack * glow * 2.2);
     alpha = glow * 0.9;
+  } else if (vKind > 5.5) {
+    // glitch tell: jittering blocks of corrupted colour
+    vec2 gb = floor(vec2(vUv.x * 8.0, vUv.y * 6.0)) + floor(uTime * 14.0);
+    float gn = fract(sin(dot(gb, vec2(12.9898, 78.233))) * 43758.5453);
+    float on = step(0.48, gn);
+    col = mix(vColor, vec3(1.0, 0.15, 0.45), step(0.75, gn)) * on * 1.8;
+    alpha = on * 0.75;
   } else if (vKind > 4.5) {
     // headlight pool on the road ahead of an oncoming train
     float fall = 1.0 - smoothstep(0.0, 0.5, abs(c.x)) ;

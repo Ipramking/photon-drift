@@ -880,6 +880,8 @@ export const PHYSICS = {
   hyperSurgeDuration: 5.5,
   boostPadSpeedBonus: 11,
   boostPadDuration: 1.5,
+  brakePadSpeedDrop: 24, // m/s, for brakePadDuration (speed trap)
+  brakePadDuration: 1.1,
   shieldInvulnDuration: 1.4,
   damageInvulnDuration: 1.35,
   magnetDuration: 8.5,
@@ -1012,6 +1014,27 @@ Object.assign(OBSTACLE_SPECS, {
   finger: { width: 1.8, depth: 1.6, height: 4.2, bottomY: 0, color: '#c77dff', accent: '#e0b3ff' },
   pinch: { width: 2.3, depth: 150, height: 3.4, bottomY: 0, color: '#c77dff', accent: '#e0b3ff' },
   flick: { width: 2.0, depth: 1.0, height: 0, bottomY: 0, color: '#c77dff', accent: '#e0b3ff' },
+});
+
+// Glitch traps (GAME-DESIGN §8): Level Devil surprises made fair. Each has a tell at least
+// 0.6 s before it fires, costs at most one cell, never makes a chasm, and is logged in the
+// Story archive the first time you meet it (that first time it is slower and more obvious).
+export const TRAP_TYPES = [
+  { id: 'fakeSafe', minute: 16, name: 'FAKE SAFE LANE', answer: 'DODGE', desc: 'The lane with the shards sprouts a pillar.' },
+  { id: 'runaway', minute: 16.25, name: 'RUNAWAY SHARDS', answer: 'NOTHING — IT IS A TROLL', desc: 'A shard line scatters as you reach it.' },
+  { id: 'crumble', minute: 16.75, name: 'CRUMBLING ROAD', answer: 'JUMP', desc: 'Tiles ahead drop into a shallow pit.' },
+  { id: 'ceiling', minute: 17.5, name: 'CEILING DROP', answer: 'SLIDE', desc: 'A gantry falls from above.' },
+  { id: 'laneSwap', minute: 18.5, name: 'LANE-SWAP GLITCH', answer: 'RE-READ AND DODGE', desc: 'Two lanes swap what is in them.' },
+  { id: 'hologram', minute: 19.5, name: 'HOLOGRAM DECOYS', answer: 'READ IT — FLICKER IS FAKE', desc: 'Flickering obstacles are holograms; the steady one is real.' },
+  { id: 'gateFlip', minute: 21, name: 'GATE FLIP', answer: 'PHASE AGAIN', desc: 'A phase gate changes colour at the last moment.' },
+  { id: 'speedTrap', minute: 22, name: 'SPEED TRAP', answer: 'ADAPT', desc: 'A hidden brake pad throws your timing.' },
+];
+export const TRAP_IDS = new Set(TRAP_TYPES.map((t) => t.id));
+export const TRAP_SPACING_SECONDS = 3; // never two traps within 3 s
+
+Object.assign(OBSTACLE_SPECS, {
+  crumble: { width: 2.25, depth: 5.0, height: 0.2, bottomY: -0.2, color: '#39ff14', accent: '#ff2b55' },
+  brakePad: { width: 2.1, depth: 4.4, height: 0.1, bottomY: 0, color: '#ff2b55', accent: '#ff9e00' },
 });
 
 // Kinds that form a walkable second level (roofs), and kinds that never collide.

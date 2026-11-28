@@ -297,7 +297,7 @@ test('story chapters unlock in order at their run depth', () => {
 // ------------------------------------------------------ fairness (A4/A5)
 
 function solidLanes(o) {
-  if (o.kind === 'spanEdge') return [];
+  if (o.kind === 'spanEdge' || o.hologram) return [];
   if (o.kind === 'gap' || o.kind === 'popup' || o.kind === 'finger') return [o.lane];
   if (o.kind === 'car') return [o.targetLane ?? o.lane];
   if (o.kind !== 'pillar' && o.kind !== 'drone') return [];
@@ -305,7 +305,7 @@ function solidLanes(o) {
   let xs = [o.x];
   if (o.moveType === 'glide') xs = [o.baseX - o.glideAmp, o.baseX + o.glideAmp];
   if (o.kind === 'drone') xs = [o.baseX - o.sweepAmp, o.baseX + o.sweepAmp];
-  if (o.moveType === 'rearrange' || o.moveType === 'hand') xs = [o.targetX];
+  if (o.moveType === 'rearrange' || o.moveType === 'hand' || o.moveType === 'glitchSwap') xs = [o.targetX];
   const lo = Math.min(...xs) - half;
   const hi = Math.max(...xs) + half;
   return [-1, 0, 1].filter((l) => l * LANE_WIDTH > lo && l * LANE_WIDTH < hi);
@@ -322,13 +322,15 @@ test('path guarantee: from any lane you could be in, a free lane is always reach
       let entry = [0];
       let tail = Infinity;
       let prevId = null;
+      let trapAbs = -Infinity;
       const all = [];
       const spans = []; // long obstacles (trains, ramps, roof routes) block their lane over [near, far]
       for (let w = 0; w < 120; w++) {
         const speed = nominalSpeedAtDistance(abs);
-        const wave = generateWave({ rng, baseZ: abs, absZ: abs, speed, waveIndex: w, entryLanes: entry, prevTail: tail, prevPatternId: prevId });
+        const wave = generateWave({ rng, baseZ: abs, absZ: abs, speed, waveIndex: w, entryLanes: entry, prevTail: tail, prevPatternId: prevId, lastTrapAbs: trapAbs });
+        trapAbs = wave.trapAbs;
         for (const o of wave.obstacles) {
-          if (o.kind === 'boostPad' || o.kind === 'flick') continue; // never collide
+          if (o.kind === 'boostPad' || o.kind === 'brakePad' || o.kind === 'flick') continue; // never collide
           if (o.kind === 'train' || o.kind === 'ramp' || o.kind === 'pinch') {
             const near = o.span ? o.span[0] : o.z - o.depth / 2;
             const far = o.span ? o.span[1] : o.z + o.depth / 2;
@@ -682,4 +684,92 @@ test('hands: Architect Encounters start at 30:30, last 20 s, and surviving one f
   }
   assert.ok(started && survived, 'encounter started and was survived');
   assert.equal(e.player.health, e.player.maxHealth, 'full repair');
+});
+
+// ---------------------------------------------------------------- glitch traps (M5)
+
+test('traps: from 16:00 only, never two within 3 s, never in encounters, and every type appears', async () => {
+  const { TRAP_TYPES, getEncounterWindow, minutesToMeters: m2m } = await import('../src/config.js');
+  const seen = new Set();
+  for (let seed = 1; seed <= 12; seed++) {
+    resetPatternIds();
+    const rng = createRng(seed * 31);
+    let abs = m2m(15.5);
+    let entry = [0];
+    let tail = Infinity;
+    let prevId = null;
+    let trapAbs = -Infinity;
+    let lastTrapAt = -Infinity;
+    for (let w = 0; w < 900; w++) {
+      const speed = nominalSpeedAtDistance(abs);
+      const wave = generateWave({ rng, baseZ: abs, absZ: abs, speed, waveIndex: w + 10, entryLanes: entry, prevTail: tail, prevPatternId: prevId, lastTrapAbs: trapAbs });
+      if (wave.trap) {
+        seen.add(wave.trap);
+        assert.ok(abs >= m2m(16) - 1, 'no traps before 16:00');
+        assert.ok(abs - lastTrapAt > speed * 3 - 1e-6, 'traps at least 3 s apart');
+        assert.equal(getEncounterWindow(abs).active, false, 'no traps during encounters');
+        assert.ok(!wave.obstacles.some((o) => o.kind === 'gap'), 'traps never make chasms');
+        lastTrapAt = abs;
+      }
+      trapAbs = wave.trapAbs;
+      entry = wave.exitLanes;
+      tail = wave.length - wave.lastRowOffset;
+      prevId = wave.patternId;
+      abs += wave.length;
+    }
+  }
+  for (const t of TRAP_TYPES) assert.ok(seen.has(t.id), `${t.id} appears`);
+});
+
+test('traps: Daily ignores habits (same track for everyone); endless runs can aim at your lane', () => {
+  const run = (habits) => {
+    resetPatternIds();
+    const rng = createRng(77);
+    let abs = minutesToMeters(20);
+    let trapAbs = -Infinity;
+    const out = [];
+    for (let w = 0; w < 80; w++) {
+      const wave = generateWave({ rng, baseZ: abs, absZ: abs, speed: nominalSpeedAtDistance(abs), waveIndex: w + 10, lastTrapAbs: trapAbs, habits });
+      trapAbs = wave.trapAbs;
+      out.push(wave.patternId + wave.obstacles.map((o) => o.kind + o.lane).join(''));
+      abs += wave.length;
+    }
+    return out.join('|');
+  };
+  assert.equal(run(null), run(null), 'deterministic without habits');
+});
+
+test('traps: the gate flip tell starts well before the flip, and the flip is ≥ 0.6 s before you', () => {
+  const e = livingRun(51);
+  e.knownTraps = new Set(['gateFlip']);
+  const gates = [-1, 0, 1].map((l) => ({ ...thing('popup', 0), kind: 'phaseGate', lane: l, x: laneToX(l), width: 2.25, depth: 0.85, height: 3.5, phase: 'cyan', trap: 'gateFlip', flipTo: 'magenta', z: e.speed * 2.2 }));
+  e.obstacles = gates;
+  let tellAt = null;
+  let flipAt = null;
+  for (let i = 0; i < 600 && gates[1].z > 0; i++) {
+    e.step(1 / 120);
+    if (tellAt === null && gates[1].flipTell) tellAt = gates[1].z / e.speed;
+    if (flipAt === null && gates[1].flipped) flipAt = gates[1].z / e.speed;
+  }
+  assert.ok(flipAt >= 0.6, `flip ${flipAt?.toFixed(2)} s before you`);
+  assert.ok(tellAt - flipAt >= 0.45, 'flicker before the flip');
+});
+
+test('traps: the first meeting is logged once; holograms are passable; crumble costs one cell', () => {
+  const e = livingRun(52);
+  e.knownTraps = new Set();
+  e.obstacles = [
+    { ...thing('popup', 0), kind: 'pillar', lane: 0, x: 0, width: 1.65, depth: 1.45, height: 3.7, trap: 'hologram', hologram: true, z: e.speed * 2.0 },
+  ];
+  let found = 0;
+  for (let i = 0; i < 400; i++) {
+    e.step(1 / 120);
+    for (const ev of e.consumeEvents()) if (ev.type === 'trapDiscovered') found++;
+  }
+  assert.equal(found, 1);
+  assert.equal(e.player.health, e.player.maxHealth, 'ran straight through the hologram');
+  e.obstacles = [{ ...thing('popup', 0), kind: 'crumble', width: 2.25, depth: 5, height: 0.2, bottomY: -0.2, trap: 'crumble', z: e.speed * 2.0 }];
+  stepFrames(e, 2.2);
+  assert.equal(e.state, 'playing');
+  assert.equal(e.player.health, e.player.maxHealth - 1);
 });

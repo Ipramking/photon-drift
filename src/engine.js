@@ -195,6 +195,7 @@ export class GameEngine {
       doubleScoreTimer: 0,
       ghostTimer: 0,
       boostTimer: 0,
+      brakeTimer: 0,
       hyperSurgeTimer: 0,
       boardTimer: 0,
       spinAngle: 0,
@@ -243,6 +244,13 @@ export class GameEngine {
     this.entryLanes = [0];
     this.prevTail = Infinity;
     this.prevPatternId = null;
+    this.lastTrapAbs = -Infinity;
+    this.glitchFx = 0;
+    // Habits the Architect learns (endless runs only; Daily never uses them)
+    this.laneTime = [0, 0, 0];
+    this.shardsTaken = 0;
+    this.shardsMissed = 0;
+    this.habits = { favLane: 0, followsShards: 0 };
 
     this.accumulator = 0;
     this.renderAlpha = 1;
@@ -305,6 +313,7 @@ export class GameEngine {
       if (seedOrOpts.palette) this.paletteId = seedOrOpts.palette;
       if (seedOrOpts.theme && WORLD_THEMES[seedOrOpts.theme]) this.themeId = seedOrOpts.theme;
       if (seedOrOpts.upgrades) this.upgrades = { ...this.upgrades, ...seedOrOpts.upgrades };
+      if (Array.isArray(seedOrOpts.knownTraps)) this.knownTraps = new Set(seedOrOpts.knownTraps);
       if (typeof seedOrOpts.seed === 'number') {
         seed = seedOrOpts.seed;
       } else if (this.mode === 'daily') {
@@ -582,7 +591,7 @@ export class GameEngine {
       ? PHYSICS.baseSpeed
       : Math.max(PHYSICS.baseSpeed - 6, nominalSpeedAtDistance(this.distance) + modeSpec.startSpeedBonus);
     const surgeBonus = p.hyperSurgeTimer > 0 ? PHYSICS.hyperSurgeSpeedBonus : 0;
-    const padBonus = p.boostTimer > 0 ? PHYSICS.boostPadSpeedBonus : 0;
+    const padBonus = (p.boostTimer > 0 ? PHYSICS.boostPadSpeedBonus : 0) - ((p.brakeTimer || 0) > 0 ? PHYSICS.brakePadSpeedDrop : 0);
     const targetSpeed = targetBaseSpeed + surgeBonus + padBonus;
     this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-4.5 * dt));
 
@@ -639,6 +648,9 @@ export class GameEngine {
     if (p.doubleScoreTimer > 0) p.doubleScoreTimer = Math.max(0, p.doubleScoreTimer - dt);
     if (p.ghostTimer > 0) p.ghostTimer = Math.max(0, p.ghostTimer - dt);
     if (p.boostTimer > 0) p.boostTimer = Math.max(0, p.boostTimer - dt);
+    if (p.brakeTimer > 0) p.brakeTimer = Math.max(0, p.brakeTimer - dt);
+    if (this.glitchFx > 0) this.glitchFx = Math.max(0, this.glitchFx - dt * 2.5);
+    this._updateHabits(dt);
     if (p.boardTimer > 0) {
       p.boardTimer = Math.max(0, p.boardTimer - dt);
       if (p.boardTimer === 0) this._emit('boardEnd');
@@ -849,7 +861,10 @@ export class GameEngine {
         prevTail: this.prevTail,
         prevPatternId: this.prevPatternId,
         allowRepair: modeSpec.allowRepair !== false,
+        lastTrapAbs: this.lastTrapAbs,
+        habits: modeSpec.id === 'daily' ? null : this.habits,
       });
+      this.lastTrapAbs = wave.trapAbs;
       for (const o of wave.obstacles) this.obstacles.push(o);
       for (const c of wave.collectibles) this.collectibles.push(c);
       if (wave.phantomHand) this.phantomHands.push(wave.phantomHand);
@@ -927,6 +942,7 @@ export class GameEngine {
         }
       }
 
+      if (!item.collected && item.kind === 'shard' && item.z < PHYSICS.despawnZ) this.shardsMissed = this.shardsMissed * 0.98 + 1;
       if (item.collected || item.z < PHYSICS.despawnZ) this.collectibles.splice(i, 1);
     }
   }
@@ -937,6 +953,7 @@ export class GameEngine {
 
     if (item.kind === 'shard') {
       this.stats.shards += 1;
+      this.shardsTaken = this.shardsTaken * 0.98 + 1;
       this._incrementCombo(1);
       const pts = Math.round(SCORING.shardBasePoints * this._scoreMultiplier());
       this.score += pts;
@@ -1007,9 +1024,11 @@ export class GameEngine {
         obs.motionPhase += dt * obs.swingFreq * motion;
         obs.x = obs.baseX + Math.sin(obs.motionPhase + obs.swingPhase) * obs.swingAmp;
       }
+      if (obs.trap) this._updateTrap(obs);
       if (obs.kind === 'popup') {
-        // Rises from ~1.0 s out to fully up ~0.6 s out (scaled by speed).
-        const startZ = this.speed * 1.0;
+        // Rises from ~1.0 s out to fully up ~0.6 s out (scaled by speed); a fake-safe-lane
+        // pillar waits for its glitch tell (slower the first time you meet it).
+        const startZ = this.speed * (obs.trap ? (this._trapKnown(obs) ? 0.95 : 1.25) : 1.0);
         const endZ = this.speed * 0.6;
         const t = clamp((startZ - obs.z) / Math.max(1, startZ - endZ), 0, 1);
         const prevRise = obs.rise || 0;
@@ -1031,7 +1050,7 @@ export class GameEngine {
         }
       }
       if (obs.kind === 'sweep') obs.sweepT = obs.z / Math.max(1, this.speed * 0.25);
-      if (obs.kind === 'flick' && !obs.triggered && obs.z < this.speed * 0.9) {
+      if (obs.kind === 'flick' && !obs.triggered && obs.z < this.speed * (obs.trap ? 0.45 : 0.9)) {
         obs.triggered = true;
         obs.flickTime = this.time;
         let n = 0;
@@ -1043,8 +1062,8 @@ export class GameEngine {
           item.fvy = 7 + n;
           n++;
         }
-        this._spawnPopup('HA!', laneToX(obs.lane), 2.4, '#c77dff');
-        this._emit('handFlick');
+        this._spawnPopup(obs.trap ? 'GLITCH!' : 'HA!', laneToX(obs.lane), 2.4, obs.trap ? '#39ff14' : '#c77dff');
+        this._emit(obs.trap ? 'runawayShards' : 'handFlick');
       }
       if (obs.oncoming && !obs.horn && obs.z < this.viewZ * 0.92) {
         obs.horn = true;
@@ -1056,23 +1075,23 @@ export class GameEngine {
       }
 
       // Rearranging rows (13:00+) and Phantom Hand moves (20:00+).
-      if ((obs.moveType === 'rearrange' || obs.moveType === 'hand' || obs.moveType === 'car') && typeof obs.targetX === 'number') {
+      if ((obs.moveType === 'rearrange' || obs.moveType === 'hand' || obs.moveType === 'car' || obs.moveType === 'glitchSwap') && typeof obs.targetX === 'number') {
         if (obs.z <= obs.rearrangeTriggerZ) {
           const span = Math.max(1, obs.rearrangeTriggerZ - obs.rearrangeFinishZ);
           const rawT = clamp((obs.rearrangeTriggerZ - obs.z) / span, 0, 1);
           const prevT = obs.rearrangeProgress || 0;
           obs.rearrangeProgress = rawT;
           // A clear telegraph first (cars: indicators blink 3x), then the obstacle slides into place.
-          const tell = obs.moveType === 'car' ? 0.4 : 0.24;
+          const tell = obs.moveType === 'car' ? 0.4 : obs.moveType === 'glitchSwap' ? 0.55 : 0.24;
           const moveT = rawT <= tell ? 0 : smoothstep((rawT - tell) / (1 - tell));
           if (obs.moveType === 'car' && prevT === 0 && rawT > 0) this._emit('carSignal');
           obs.x = obs.startX + (obs.targetX - obs.startX) * moveT;
           if (obs.moveType === 'hand') obs.yOffset = Math.sin(moveT * Math.PI) * 1.15;
-          if (prevT === 0 && rawT > 0 && obs.moveType !== 'car') this._emit('rearrangeTelegraph', { byHand: obs.moveType === 'hand' });
+          if (prevT === 0 && rawT > 0 && obs.moveType !== 'car' && obs.moveType !== 'glitchSwap') this._emit('rearrangeTelegraph', { byHand: obs.moveType === 'hand' });
           if (prevT < 1 && rawT >= 1) {
             obs.lane = obs.targetLane;
             obs.yOffset = 0;
-            if (obs.moveType !== 'car') this._spawnBurst(obs.x, 0.2, obs.z, obs.moveType === 'hand' ? '#c77dff' : '#00f5ff', 7, 5);
+            if (obs.moveType !== 'car') this._spawnBurst(obs.x, 0.2, obs.z, obs.moveType === 'hand' ? '#c77dff' : obs.moveType === 'glitchSwap' ? '#39ff14' : '#00f5ff', 7, 5);
           }
         }
       }
@@ -1087,6 +1106,15 @@ export class GameEngine {
             if (!obs.triggered && bounds.minY < 0.45 && Math.abs(this.player.x - obs.x) < obs.width * 0.52) {
               obs.triggered = true;
               this._triggerBoostPad(obs);
+            }
+          } else if (obs.kind === 'brakePad') {
+            if (!obs.triggered && bounds.minY < 0.45 && Math.abs(this.player.x - obs.x) < obs.width * 0.52) {
+              obs.triggered = true;
+              this.player.brakeTimer = PHYSICS.brakePadDuration;
+              this.flashColor = '#ff2b55';
+              this.flashAlpha = 0.14;
+              this._spawnPopup('BRAKE!', this.player.x, this.player.y + 1.7, '#ff2b55');
+              this._emit('brakePad');
             }
           } else if (this._checkObstacleOverlap(obs, bounds)) {
             this._handleObstacleContact(obs);
@@ -1165,6 +1193,91 @@ export class GameEngine {
       else ground = Math.max(ground, o.height * clamp((half - o.z) / o.depth, 0, 1));
     }
     return ground;
+  }
+
+  _trapKnown(obs) {
+    return Boolean(this.knownTraps && this.knownTraps.has(obs.trap));
+  }
+
+  /**
+   * Glitch traps (GAME-DESIGN §8): every one shows a tell (a glitch flicker + a crackle) at
+   * least 0.6 s before it fires. The first time you ever meet one it is slower and more
+   * obvious, and it is logged as an "Architect trick discovered".
+   */
+  _updateTrap(obs) {
+    const known = this._trapKnown(obs);
+    const slow = known ? 1 : 1.35;
+    const v = this.speed;
+    const TELL = { fakeSafe: 1.15, runaway: 0.9, crumble: 1.25, ceiling: 1.35, laneSwap: 1.8, hologram: 1.7, gateFlip: 1.4, speedTrap: 1.1 };
+    const tellZ = v * (TELL[obs.trap] || 1.2) * slow;
+    if (!obs.told && obs.z < tellZ) {
+      obs.told = true;
+      obs.subtle = known; // deeper in, tells get subtler (never gone)
+      this.glitchFx = Math.max(this.glitchFx, known ? 0.35 : 0.7);
+      this._emit('glitchTell', { trap: obs.trap });
+      if (!known && this.mode !== 'tutorial') {
+        if (!this.knownTraps) this.knownTraps = new Set();
+        this.knownTraps.add(obs.trap);
+        this._emit('trapDiscovered', { trap: obs.trap });
+      }
+    }
+    switch (obs.trap) {
+      case 'crumble': {
+        // cracks from the tell, drops into a pit ~0.75 s out
+        const dropZ = v * 0.75;
+        obs.crumbleProgress = clamp((tellZ - obs.z) / Math.max(1, tellZ - dropZ), 0, 1);
+        if (!obs.slammed && obs.crumbleProgress >= 1) {
+          obs.slammed = true;
+          this._spawnBurst(obs.x, 0.2, obs.z, '#39ff14', 14, 6);
+          this._emit('crumbleDrop');
+        }
+        break;
+      }
+      case 'ceiling': {
+        // the gantry falls between the tell and ~0.7 s out
+        const t = clamp((v * 1.15 * slow - obs.z) / Math.max(1, v * (1.15 * slow - 0.7)), 0, 1);
+        obs.yOffset = 5 * (1 - t * t);
+        if (t >= 1 && !obs.landed) {
+          obs.landed = true;
+          if (obs.lane === 0) this._emit('ceilingDrop');
+        }
+        break;
+      }
+      case 'laneSwap':
+        if (obs.rearrangeTriggerZ === undefined) {
+          obs.rearrangeTriggerZ = v * 1.8 * slow;
+          obs.rearrangeFinishZ = v * 0.8;
+        }
+        break;
+      case 'gateFlip': {
+        const flipZ = v * (known ? 0.75 : 0.95);
+        obs.flipTell = obs.z < flipZ + v * 0.55 && obs.z >= flipZ;
+        if (!obs.flipped && obs.z < flipZ) {
+          obs.flipped = true;
+          obs.phase = obs.flipTo;
+          if (obs.lane === 0) this._emit('gateFlip');
+        }
+        break;
+      }
+      case 'speedTrap':
+        if (obs.hidden && obs.z < tellZ) obs.hidden = false;
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** What the Architect learns about you: your favourite lane, and whether you chase shards. */
+  _updateHabits(dt) {
+    const decay = Math.exp(-dt / 45);
+    const lt = this.laneTime;
+    for (let i = 0; i < 3; i++) lt[i] *= decay;
+    lt[this.player.lane + 1] += dt;
+    let best = 0;
+    for (let i = 1; i < 3; i++) if (lt[i] > lt[best]) best = i;
+    this.habits.favLane = best - 1;
+    const total = this.shardsTaken + this.shardsMissed;
+    this.habits.followsShards = total > 8 ? this.shardsTaken / total : 0;
   }
 
   /** Architect Encounters: 20 s of hands only; survive it for shards and a full hull repair. */
@@ -1271,8 +1384,8 @@ export class GameEngine {
 
     const lift = obs.yOffset || 0;
     if (obs.kind === 'gap') return bounds.minY < 0.28;
-    if (obs.kind === 'ramp' || obs.kind === 'flick' || obs.hitOnce) return false;
-    if (obs.kind === 'crater') return Boolean(obs.slammed) && bounds.minY < 0.28;
+    if (obs.kind === 'ramp' || obs.kind === 'flick' || obs.hitOnce || obs.hologram) return false;
+    if (obs.kind === 'crater' || obs.kind === 'crumble') return Boolean(obs.slammed) && bounds.minY < 0.28;
     if (obs.kind === 'sweep') {
       if (obs.high) return bounds.maxY > obs.bottomY + 0.08 && bounds.minY < obs.bottomY + obs.height;
       return bounds.minY < obs.height - 0.14;
@@ -1657,6 +1770,7 @@ export class GameEngine {
     s.actSubtitle = this.actBannerTimer > 0 && this.bannerOverride ? this.bannerOverride.subtitle : this.act.subtitle;
     s.bannerOverride = this.actBannerTimer > 0 && this.bannerOverride ? this.bannerOverride.name : null;
     s.encounterActive = Boolean(this.encounterActive);
+    s.glitchFx = this.glitchFx || 0;
     s.encounterProgress = this.encounterProgress || 0;
     s.actBannerTimer = this.actBannerTimer;
     s.escalationStage = this.act.name;

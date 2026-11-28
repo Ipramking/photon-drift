@@ -16,6 +16,7 @@ import {
   HAIR_STYLES,
   OUTFIT_STYLE_OPTIONS,
   defaultOutfit,
+  TRAP_TYPES,
   getTodayKey,
   minutesToMeters,
 } from './config.js';
@@ -542,6 +543,25 @@ function renderStoryArchive() {
   });
   el.drawerBody.appendChild(watch);
   renderStoryLog();
+  renderTrickLog();
+}
+
+/** The Architect's tricks you have met (glitch traps), with how to beat each one. */
+function renderTrickLog() {
+  const seen = new Set(save.trapsSeen || []);
+  const head = document.createElement('div');
+  head.className = 'subtab-title';
+  head.style.cssText = 'margin:16px 2px 8px;font:800 12px var(--font-mono);letter-spacing:.14em;color:#9fb3d9';
+  head.textContent = `ARCHITECT'S TRICKS · ${seen.size}/${TRAP_TYPES.length} DISCOVERED`;
+  el.drawerBody.appendChild(head);
+  for (const t of TRAP_TYPES) {
+    const card = document.createElement('div');
+    card.className = 'mission-card';
+    card.innerHTML = seen.has(t.id)
+      ? `<div class="mission-top"><div class="mission-title" style="color:#39ff14">${t.name}</div><span class="badge-chip equipped">${t.answer}</span></div><div class="mission-desc">${t.desc}</div>`
+      : `<div class="mission-top"><div class="mission-title" style="color:#5d6a85">??? UNKNOWN TRICK</div><span class="badge-chip">DEEPER</span></div><div class="mission-desc" style="color:#5d6a85">Run past ${Math.floor(t.minute)}:00 to meet it.</div>`;
+    el.drawerBody.appendChild(card);
+  }
 }
 
 function renderRanksPanel() {
@@ -1224,6 +1244,7 @@ function launchNewRun() {
     craft: save.selectedCraft,
     runner: save.selectedRunner,
     boardCharges: save.boardCharges,
+    knownTraps: save.trapsSeen || [],
     trail: save.selectedTrail,
     palette: save.selectedPalette,
     theme: save.selectedTheme,
@@ -1316,10 +1337,21 @@ function persistStoryUnlock(chapterId) {
   persistSave(save);
 }
 
+/** First time you meet an Architect trick: log it in the Story archive (GAME-DESIGN §8). */
+function persistTrapDiscovery(trapId) {
+  const trap = TRAP_TYPES.find((t) => t.id === trapId);
+  if (!trap) return;
+  showToast(`ARCHITECT TRICK DISCOVERED: ${trap.name} — ${trap.answer}`);
+  if (engine.debugRun || (save.trapsSeen || []).includes(trapId)) return;
+  save = { ...save, trapsSeen: [...(save.trapsSeen || []), trapId] };
+  persistSave(save);
+}
+
 function handleEngineEvents(events) {
   for (const ev of events) {
     if (ev.type === 'storyTransmission' && ev.chapter) persistStoryUnlock(ev.chapter.id);
     if (ev.type === 'tutorialComplete') finishTutorial(false);
+    if (ev.type === 'trapDiscovered') persistTrapDiscovery(ev.trap);
   }
 }
 

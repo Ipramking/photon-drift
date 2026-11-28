@@ -7,6 +7,8 @@ import {
   laneToX,
   minutesToMeters,
   RUN_TIMELINE,
+  TRAP_SPACING_SECONDS,
+  TRAP_TYPES,
   getEncounterWindow,
 } from './config.js';
 
@@ -615,6 +617,140 @@ const PATTERNS = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Glitch traps (GAME-DESIGN §8). Standalone waves, so a trap never shares a row with a newly
+// introduced hazard. ctx.habits (endless runs only, never Daily) lets the Architect aim at
+// the lane you favour and at shard-chasers.
+// ---------------------------------------------------------------------------
+const habitLane = (ctx) => (ctx.habits && LANES.includes(ctx.habits.favLane) ? ctx.habits.favLane : ctx.rng.pick(LANES));
+
+const TRAP_BUILDERS = {
+  fakeSafe(ctx) {
+    // The shard trail leads into a lane... that sprouts a pillar.
+    let bait = habitLane(ctx);
+    let frees = ctx.allowed.filter((l) => l !== bait);
+    if (!frees.length) {
+      bait = LANES.find((l) => l !== ctx.allowed[0]);
+      frees = ctx.allowed.filter((l) => l !== bait);
+    }
+    const free = ctx.rng.pick(frees);
+    const third = LANES.find((l) => l !== bait && l !== free);
+    const obstacles = [makeObstacle('popup', bait, ctx.baseZ, { trap: 'fakeSafe', yOffset: -(OBSTACLE_SPECS.popup.height + 0.3) })];
+    const solid = [bait];
+    if (ctx.rng.chance(0.5)) {
+      obstacles.push(makeObstacle('pillar', third, ctx.baseZ));
+      solid.push(third);
+    }
+    return {
+      obstacles,
+      shards: (c) => addShardLine(c, bait, ctx.baseZ - 19, 6, 3),
+      rows: [{ offset: 0, solid }],
+      length: ctx.beat * 1.3,
+      safe: free,
+    };
+  },
+
+  runaway(ctx) {
+    // A shard line scatters as you reach it. Pure troll.
+    const lane = ctx.habits && ctx.habits.followsShards > 0.5 ? habitLane(ctx) : ctx.rng.pick(LANES);
+    return {
+      obstacles: [makeObstacle('flick', lane, ctx.baseZ, { trap: 'runaway', side: lane === 0 ? (ctx.rng.chance(0.5) ? 1 : -1) : lane })],
+      shards: (c) => addShardLine(c, lane, ctx.baseZ - 4, 7, 3),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.3,
+      safe: ctx.rng.pick(ctx.allowed),
+    };
+  },
+
+  crumble(ctx) {
+    // Tiles ahead crack, then drop into a shallow pit: jump.
+    const lane = habitLane(ctx);
+    return {
+      obstacles: [makeObstacle('crumble', lane, ctx.baseZ, { trap: 'crumble' })],
+      shards: (c) => addShardJumpArc(c, lane, ctx.baseZ, 5, 12),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.3,
+      safe: ctx.rng.pick(ctx.allowed),
+    };
+  },
+
+  ceiling(ctx) {
+    // A gantry falls across every lane: slide.
+    const safe = ctx.rng.pick(ctx.allowed);
+    return {
+      obstacles: LANES.map((l) => makeObstacle('beam', l, ctx.baseZ, { trap: 'ceiling', yOffset: 5 })),
+      shards: (c) => addShardLine(c, safe, ctx.baseZ - 4, 3, 3, 0.5),
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.3,
+      safe,
+    };
+  },
+
+  laneSwap(ctx) {
+    // Glitch: the lane you were heading for and a blocked one swap contents.
+    const free = ctx.rng.pick(ctx.allowed);
+    const others = without(LANES, free);
+    let bait = ctx.habits && others.includes(ctx.habits.favLane) ? ctx.habits.favLane : ctx.rng.pick(others);
+    const third = others.find((l) => l !== bait);
+    // the pillar that starts in the final free lane glitches across into the bait lane
+    return {
+      obstacles: [
+        makeObstacle('pillar', free, ctx.baseZ, { trap: 'laneSwap', moveType: 'glitchSwap', startX: laneToX(free), targetLane: bait, targetX: laneToX(bait), rearrangeProgress: 0 }),
+        makeObstacle('pillar', third, ctx.baseZ),
+      ],
+      shards: (c) => addShardLine(c, free, ctx.baseZ - 4, 4, 3),
+      rows: [{ offset: 0, solid: [bait, third] }],
+      length: ctx.beat * 1.35,
+      safe: free,
+    };
+  },
+
+  hologram(ctx) {
+    // Three pillars: the flickering ones are holograms you can run through.
+    const realOptions = LANES.filter((l) => ctx.allowed.some((a) => a !== l));
+    const real = ctx.rng.pick(realOptions);
+    return {
+      obstacles: LANES.map((l) => makeObstacle('pillar', l, ctx.baseZ, { trap: 'hologram', hologram: l !== real })),
+      shards: (c) => addShardLine(c, ctx.rng.pick(ctx.allowed.filter((l) => l !== real)), ctx.baseZ - 4, 4, 3),
+      rows: [{ offset: 0, solid: [real] }],
+      length: ctx.beat * 1.25,
+      safe: ctx.allowed.find((l) => l !== real),
+    };
+  },
+
+  gateFlip(ctx) {
+    // A full phase wall changes colour at the last moment: phase again.
+    const phase = randomPhase(ctx.rng);
+    return {
+      obstacles: LANES.map((l) => makeObstacle('phaseGate', l, ctx.baseZ, { phase, trap: 'gateFlip', flipTo: otherPhase(phase) })),
+      shards: () => {},
+      rows: [{ offset: 0, solid: [] }],
+      length: ctx.beat * 1.4,
+      safe: ctx.rng.pick(ctx.allowed),
+    };
+  },
+
+  speedTrap(ctx) {
+    // A hidden brake pad in your lane, then a barrier to time: adapt.
+    const lane = habitLane(ctx);
+    const bz = ctx.beat * 0.95;
+    return {
+      obstacles: [
+        makeObstacle('brakePad', lane, ctx.baseZ, { trap: 'speedTrap', hidden: true }),
+        ...LANES.map((l) => makeObstacle('barrier', l, ctx.baseZ + bz)),
+      ],
+      shards: () => {},
+      rows: [
+        { offset: 0, solid: [] },
+        { offset: bz, solid: [] },
+      ],
+      length: ctx.beat * 2.25,
+      safe: ctx.rng.pick(ctx.allowed),
+    };
+  },
+};
+const TRAP_METERS = TRAP_TYPES.map((t) => ({ id: t.id, from: minutesToMeters(t.minute) }));
+
 // Which patterns are available, and from when (metres along the run).
 const POOL = [
   { id: 'singlePillarLine', from: 0 },
@@ -849,13 +985,15 @@ export function generateWave({
   prevTail = Infinity,
   prevPatternId = null,
   allowRepair = true,
+  lastTrapAbs = -Infinity,
+  habits = null,
 }) {
   const beatSec = beatSecondsAtDistance(absZ);
   const beat = speed * beatSec;
   const gapSec = prevTail / (speed * SPEED_MARGIN);
   const allowed = reachableLanes(entryLanes, gapSec);
   const chaos = absZ >= TIMELINE_METERS.chaos;
-  const ctx = { rng, baseZ, beat, speed, allowed: allowed.length ? allowed : [0] };
+  const ctx = { rng, baseZ, beat, speed, habits, allowed: allowed.length ? allowed : [0] };
 
   // Pick a pattern: scripted openers, then a weighted pool (no back-to-back repeats).
   const encounter = getEncounterWindow(absZ).active;
@@ -864,8 +1002,20 @@ export function generateWave({
     weight: (p.weight || 1) * (!chaos && p.featuredUntil && absZ < p.featuredUntil ? 3 : 1),
   }));
 
-  let patternId = waveIndex < OPENERS.length ? OPENERS[waveIndex] : weightedPick(rng, available);
-  let built = PATTERNS[patternId](ctx);
+  // Glitch traps from 16:00: at most one every 3 s, never inside an Architect Encounter.
+  let trapId = null;
+  if (!encounter && waveIndex >= OPENERS.length && absZ >= TIMELINE_METERS.glitch && absZ - lastTrapAbs > speed * TRAP_SPACING_SECONDS) {
+    const unlocked = TRAP_METERS.filter((t) => absZ >= t.from);
+    if (unlocked.length && rng.chance(chaos ? 0.3 : 0.2)) trapId = rng.pick(unlocked).id;
+  }
+  let patternId = trapId ? `trap:${trapId}` : waveIndex < OPENERS.length ? OPENERS[waveIndex] : weightedPick(rng, available);
+  let built = trapId ? TRAP_BUILDERS[trapId](ctx) : PATTERNS[patternId](ctx);
+  if (trapId && built) built.trap = trapId;
+  if (trapId && !built) {
+    trapId = null;
+    patternId = weightedPick(rng, available);
+    built = PATTERNS[patternId](ctx);
+  }
   for (let attempt = 0; !built && attempt < 6; attempt++) {
     patternId = weightedPick(rng, available);
     built = PATTERNS[patternId](ctx);
@@ -875,7 +1025,7 @@ export function generateWave({
     built = PATTERNS.singlePillarLine(ctx);
   }
 
-  const phantomHand = applyModifier(rng, built, ctx, absZ, speed, chaos || encounter);
+  const phantomHand = built.trap ? null : applyModifier(rng, built, ctx, absZ, speed, chaos || encounter);
 
   // Shards are laid after modifiers, on the final safe lane (AUDIT B3).
   const collectibles = [];
@@ -914,15 +1064,17 @@ export function generateWave({
     rows: built.rows,
     allowedFirst: ctx.allowed,
     beatSeconds: beatSec,
+    trap: trapId,
+    trapAbs: trapId ? absZ : lastTrapAbs,
   };
 }
 
 /** Debug only (?debug=1): build one named pattern at baseZ, ignoring the timeline. */
 export function debugBuildPattern(id, { rng, baseZ, speed }) {
-  const builder = PATTERNS[id];
+  const builder = id.startsWith('trap:') ? TRAP_BUILDERS[id.slice(5)] : PATTERNS[id];
   if (!builder) return null;
   const beat = speed * beatSecondsAtDistance(0);
-  const built = builder({ rng, baseZ, beat, speed, allowed: [...LANES] });
+  const built = builder({ rng, baseZ, beat, speed, allowed: [...LANES], habits: null });
   if (!built) return null;
   const collectibles = [];
   built.shards(collectibles);

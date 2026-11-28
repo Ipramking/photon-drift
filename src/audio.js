@@ -658,6 +658,37 @@ export class SynthAudio {
           this._tone({ type: 'sine', freqStart: 70, freqEnd: 140, duration: 0.3, volume: 0.2 });
           count++;
           break;
+        case 'glitchTell':
+          // the signature crackle every trap makes before it fires
+          this._playNoise(now, 0.07, 0.16, this.sfxGain);
+          this._tone({ type: 'square', freqStart: 1900, freqEnd: 240, duration: 0.09, volume: 0.09 });
+          this._tone({ type: 'square', freqStart: 2400, freqEnd: 300, duration: 0.07, volume: 0.07, delay: 0.09 });
+          count++;
+          break;
+        case 'gateFlip':
+          this._tone({ type: 'sawtooth', freqStart: 700, freqEnd: 350, duration: 0.12, volume: 0.15 });
+          this._playNoise(now, 0.08, 0.15, this.sfxGain);
+          count++;
+          break;
+        case 'trapDiscovered':
+          this._tone({ type: 'triangle', freqStart: 392, freqEnd: 392, duration: 0.12, volume: 0.16 });
+          this._tone({ type: 'triangle', freqStart: 311, freqEnd: 311, duration: 0.2, volume: 0.16, delay: 0.13 });
+          count++;
+          break;
+        case 'brakePad':
+          this._tone({ type: 'sawtooth', freqStart: 520, freqEnd: 110, duration: 0.3, volume: 0.2 });
+          count++;
+          break;
+        case 'crumbleDrop':
+        case 'ceilingDrop':
+          this._tone({ type: 'sine', freqStart: 160, freqEnd: 50, duration: 0.25, volume: 0.24 });
+          this._playNoise(now, 0.15, 0.18, this.sfxGain);
+          count++;
+          break;
+        case 'runawayShards':
+          this._tone({ type: 'triangle', freqStart: 1200, freqEnd: 600, duration: 0.12, volume: 0.12 });
+          count++;
+          break;
         case 'handSlam':
           this._tone({ type: 'sine', freqStart: 90, freqEnd: 30, duration: 0.35, volume: 0.34 });
           this._playNoise(now, 0.2, 0.25, this.sfxGain);

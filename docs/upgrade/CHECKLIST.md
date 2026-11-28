@@ -70,16 +70,16 @@ The milestone column shows when each part is due (see README → Milestones).
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
 | S1 Intro motion-comic (5 panels) | M4 | [x] | [x] | [ ] | the owner approves the text and look | *(text panels over the live 3D scene; awaiting owner OK)*
-| S2 12 chapters + Story archive pages | M6 | [ ] | [ ] | [ ] | each unlocks once, at its distance, and persists |
-| S3 Bios, ECHO unlock, ending + Overdrive | M6 | [ ] | [ ] | [ ] | unlocks survive an app restart |
+| S2 12 chapters + Story archive pages | M6 | [x] | [x] | [ ] | each unlocks once, at its distance, and persists | *(Claude, 2026-11-28: 13 chapters unlock by depth and persist; tap one for its full page with previous/next)*
+| S3 Bios, ECHO unlock, ending + Overdrive | M6 | [x] | [x] | [ ] | unlocks survive an app restart | *(Claude, 2026-11-28: runner bios unlock with THE FADED and ECHO; ending card once after LAST LIGHT; OVERDRIVE mode starts at 35:00 in shifted colours)*
 
 ## Lane I · Leaderboard
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
 | I0 Owner OKs Cloudflare + account | M6 | [ ] | [ ] | [ ] | no deploy before this |
-| I1 Workers + D1 API, anonymous ID, nickname filter | M6 | [ ] | [ ] | [ ] | daily, all-time and around-you boards |
-| I2 Plausibility checks + top-100 replay verification | M6 | [ ] | [ ] | [ ] | a tampered score is rejected |
-| I3 Offline submit queue | M6 | [ ] | [ ] | [ ] | a score set offline appears after reconnecting |
+| I1 Workers + D1 API, anonymous ID, nickname filter | M6 | [x] | [x] | [ ] | daily, all-time and around-you boards | *(Claude, 2026-11-28: server/leaderboard, tested on an in-memory store; not deployed)*
+| I2 Plausibility checks + top-100 replay verification | M6 | [x] | [x] | [ ] | a tampered score is rejected | *(Claude, 2026-11-28: deterministic replays; exact re-simulation on submit up to 45 s, players re-simulate downloaded ghosts and report mismatches)*
+| I3 Offline submit queue | M6 | [x] | [x] | [ ] | a score set offline appears after reconnecting | *(Claude, 2026-11-28: best 12 runs queued on the phone, sent when online)*
 
 ## Lane C · Mobile and Android
 | Part | M | Start | Done | Audited | Gate |

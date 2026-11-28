@@ -2705,3 +2705,44 @@ body {
 .memory-card.locked {
   opacity: 0.55;
 }
+
+/* ---------------- weekly sector event (M8) ---------------- */
+.event-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 6px auto 0;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  border-radius: 999px;
+  background: rgba(40, 24, 2, 0.7);
+  color: #ffe9b0;
+  font: 700 10.5px var(--font-mono);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.event-chip strong {
+  color: #ffd166;
+}
+.event-tag {
+  opacity: 0.75;
+}
+.event-tiers {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+.event-tier {
+  display: grid;
+  grid-template-columns: 60px 1fr 20px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  font: 600 12px var(--font-mono);
+  color: #dbe6ff;
+}
+.event-tier.done {
+  color: #ffd166;
+  background: rgba(255, 209, 102, 0.1);
+}

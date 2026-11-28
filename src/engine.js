@@ -17,6 +17,7 @@ import {
   getTodayKey,
   minutesToMeters,
   MEMORY_RUNS,
+  getWeeklyEvent,
   getPhasePalette,
   laneToX,
   nominalSpeedAtDistance,
@@ -324,6 +325,7 @@ export class GameEngine {
       if (seedOrOpts.upgrades) this.upgrades = { ...this.upgrades, ...seedOrOpts.upgrades };
       if (Array.isArray(seedOrOpts.knownTraps)) this.knownTraps = new Set(seedOrOpts.knownTraps);
       this.course = seedOrOpts.course ? MEMORY_RUNS.find((c) => c.id === seedOrOpts.course) || null : null;
+      this.eventWeek = typeof seedOrOpts.eventWeek === 'string' ? seedOrOpts.eventWeek : null;
       if (this.course) this.mode = 'memory';
       else if (this.mode === 'memory') this.mode = 'endless';
       if (typeof seedOrOpts.seed === 'number') {
@@ -353,8 +355,10 @@ export class GameEngine {
       theme: this.themeId,
       upgrades: { ...this.upgrades },
       knownTraps: [...(this.knownTraps || [])],
+      eventWeek: this.eventWeek || null,
       actions: [],
     };
+    this.eventSectorId = this.eventWeek && !this.course && this.mode !== 'tutorial' ? getWeeklyEvent(this.eventWeek).sectorId : null;
     this.ghost = { d: [], x: [], y: [], f: [] };
     this.state = 'playing';
     this.sectorBannerTimer = 2.4;
@@ -946,6 +950,15 @@ export class GameEngine {
       }
       this.lastTrapAbs = wave.trapAbs;
       for (const o of wave.obstacles) this.obstacles.push(o);
+      // Weekly event: in the featured sector one shard of each wave becomes a memory chip
+      if (this.eventSectorId && getBiomeStateForDistance(absZ, this._themeFixedIndex(), this._evState || (this._evState = {})).current.id === this.eventSectorId) {
+        const shards = wave.collectibles.filter((c) => c.kind === 'shard');
+        if (shards.length) {
+          const pick = shards[Math.floor(absZ * 7.31) % shards.length];
+          pick.kind = 'token';
+          pick.y = Math.max(pick.y, 1.0);
+        }
+      }
       for (const c of wave.collectibles) this.collectibles.push(c);
       if (wave.phantomHand) this.phantomHands.push(wave.phantomHand);
 
@@ -1035,6 +1048,16 @@ export class GameEngine {
 
   _collectItem(item) {
     const p = this.player;
+    if (item.kind === 'token') {
+      this.stats.tokens = (this.stats.tokens || 0) + 1;
+      const pts = Math.round(150 * this._scoreMultiplier());
+      this.score += pts;
+      this._incrementCombo(1);
+      this._spawnBurst(item.x, item.y, 0, '#ffd166', 12, 6);
+      this._spawnPopup(`MEMORY CHIP +${pts}`, p.x, p.y + 1.8, '#ffd166');
+      this._emit('token', { count: this.stats.tokens });
+      return;
+    }
     const magnetLv = Number(this.upgrades?.magnet || 0);
 
     if (item.kind === 'shard') {
@@ -1926,6 +1949,7 @@ export function simulateReplay(replay, { endTick = Infinity, maxTicks = 120 * 60
     theme: replay.theme,
     upgrades: replay.upgrades,
     knownTraps: replay.knownTraps,
+    eventWeek: replay.eventWeek || undefined,
   });
   e.ghost = null;
   const a = replay.actions || [];

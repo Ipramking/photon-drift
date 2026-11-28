@@ -871,3 +871,47 @@ test('memory runs: every course plays its patterns in order, in its sector, and 
     assert.ok(snap.runDistance > 0 && snap.runDistance < 6000, `${course.id} short course (${snap.runDistance} m)`);
   }
 });
+
+// ---------------------------------------------------------------- weekly events (M8)
+
+test('weekly events: chips appear only in the featured sector, and runs with chips replay exactly', async () => {
+  const { getWeekKey, getWeeklyEvent, minutesToMeters: m2m } = await import('../src/config.js');
+  const { simulateReplay } = await import('../src/engine.js');
+  assert.equal(getWeekKey(new Date(Date.UTC(2026, 10, 28))), '2026-W48');
+  // find a week that features Rainlight Market (2:00-4:00 of a run) and one that doesn't
+  let marketWeek = null;
+  let otherWeek = null;
+  for (let w = 1; w <= 52 && (!marketWeek || !otherWeek); w++) {
+    const key = `2027-W${String(w).padStart(2, '0')}`;
+    if (getWeeklyEvent(key).sectorId === 'market') marketWeek = marketWeek || key;
+    else if (getWeeklyEvent(key).sectorId === 'lava') otherWeek = otherWeek || key;
+  }
+  assert.ok(marketWeek && otherWeek);
+  const chipsIn = (week) => {
+    const e = new GameEngine(3);
+    e.startRun({ seed: 3, mode: 'endless', eventWeek: week });
+    e.distance = m2m(2.3);
+    e.nextWaveAbs = e.distance + 70;
+    e.obstacles = [];
+    e.collectibles = [];
+    e.player.ghostTimer = 1e9;
+    let seen = 0;
+    for (let i = 0; i < 120 * 12; i++) {
+      e.step(1 / 120);
+      seen = Math.max(seen, e.collectibles.filter((c) => c.kind === 'token').length);
+    }
+    return { seen, got: e.stats.tokens || 0 };
+  };
+  assert.ok(chipsIn(marketWeek).seen > 0, 'chips in the featured sector');
+  assert.equal(chipsIn(otherWeek).seen, 0, 'no chips elsewhere');
+  // replay with an event week
+  const e = new GameEngine(77);
+  e.startRun({ seed: 77, mode: 'endless', eventWeek: marketWeek });
+  const rng = createRng(9);
+  for (let f = 0; f < 60 * 40 && e.state === 'playing'; f++) {
+    if (rng.next() < 0.05) e.moveLane(rng.next() < 0.5 ? -1 : 1);
+    e.advance(1 / 60);
+  }
+  const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
+  assert.equal(sim.score, Math.round(e.score));
+});

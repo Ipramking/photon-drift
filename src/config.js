@@ -1102,6 +1102,44 @@ export const MEMORY_RUNS = [
     patterns: ['gauntletMix', 'handSlam', 'trap:laneSwap', 'oncomingTrain', 'swingArm', 'fingerWall', 'trap:gateFlip', 'rooftopRun', 'handPinch', 'popupPillars', 'trafficWeave', 'trap:crumble'] },
 ];
 
+// ---------------------------------------------------------------------------
+// Weekly sector events (M8): each UTC week one sector is featured; golden memory chips appear
+// there (placed by distance, no world RNG, so Daily and replays stay identical) and fill a
+// reward track.
+// ---------------------------------------------------------------------------
+export const EVENT_TIERS = [
+  { need: 10, shards: 100, boardCharges: 0, label: '+100 ◆' },
+  { need: 25, shards: 0, boardCharges: 2, label: '+2 BOARD RIDES' },
+  { need: 50, shards: 250, boardCharges: 0, label: '+250 ◆' },
+  { need: 100, shards: 600, boardCharges: 1, label: '+600 ◆ +1 BOARD RIDE' },
+];
+// the rotation skips the very first sector (everyone sees it every run anyway)
+// only sectors met in the first 20 minutes, so everyone can take part
+const EVENT_SECTORS = ['market', 'snow', 'desert', 'ocean', 'sakura', 'canyon', 'jungle', 'lava'];
+
+/** UTC ISO week key, e.g. "2026-W48". */
+export function getWeekKey(date = new Date()) {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+export function getWeeklyEvent(weekKey = getWeekKey()) {
+  const [y, w] = weekKey.split('-W').map(Number);
+  const sectorId = EVENT_SECTORS[hash32(y * 53 + w) % EVENT_SECTORS.length];
+  const biome = BIOMES.find((b) => b.id === sectorId) || BIOMES[0];
+  return { week: weekKey, sectorId, sectorName: biome.name };
+}
+
+/** Days left in the current event week (UTC). */
+export function eventDaysLeft(date = new Date()) {
+  const day = date.getUTCDay() || 7;
+  return 8 - day;
+}
+
 // Modes with online ranks (M6). Zen and the tutorial are never ranked.
 export const RANKED_MODES_CLIENT = ['daily', 'endless', 'hardcore', 'turbo'];
 

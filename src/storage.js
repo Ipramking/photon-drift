@@ -78,6 +78,7 @@ export function createDefaultSave() {
     frameCap: '60', // '60' smooth | '30' cool (battery and heat) | 'max' (display rate)
     perfOverlay: false, // Settings > PERFORMANCE READOUT (M7)
     memoryStars: {}, // Memory Runs (M8): course id -> stars 0..3
+    event: { week: '', tokens: 0, claimed: 0 }, // weekly sector event (M8)
     ghostChoice: 'best', // ghost racing: 'off' | 'best' (your best on this phone) | 'top' (today's #1)
     online: null, // anonymous leaderboard account { id, token, recovery, name }
 
@@ -181,6 +182,10 @@ export function loadSave() {
       frameCap: ['60', '30', 'max'].includes(p.frameCap) ? p.frameCap : '60',
       ghostChoice: ['off', 'best', 'top'].includes(p.ghostChoice) ? p.ghostChoice : 'best',
       perfOverlay: Boolean(p.perfOverlay),
+      event:
+        p.event && typeof p.event.week === 'string'
+          ? { week: p.event.week, tokens: Math.max(0, Math.floor(Number(p.event.tokens) || 0)), claimed: Math.max(0, Math.floor(Number(p.event.claimed) || 0)) }
+          : { week: '', tokens: 0, claimed: 0 },
       memoryStars:
         p.memoryStars && typeof p.memoryStars === 'object'
           ? Object.fromEntries(Object.entries(p.memoryStars).filter(([, v]) => Number.isInteger(v) && v >= 0 && v <= 3))

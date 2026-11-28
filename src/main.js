@@ -19,6 +19,10 @@ import {
   TRAP_TYPES,
   MEMORY_RUNS,
   MEMORY_STAR_REWARD,
+  EVENT_TIERS,
+  eventDaysLeft,
+  getWeekKey,
+  getWeeklyEvent,
   beatSecondsAtDistance,
   getTodayKey,
   minutesToMeters,
@@ -360,6 +364,7 @@ function syncHomeUI() {
   el.lobbyStreakCount.textContent = String(save.streak?.count || 0);
   el.dailyDate.textContent = getTodayKey();
   el.dailyRank.textContent = '—';
+  syncEventChip();
   el.modeChipName.textContent = GAME_MODES[save.selectedMode]?.name || 'ENDLESS';
   el.badgeStory.textContent = `${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length}`;
 
@@ -469,7 +474,10 @@ function renderDrawer() {
       });
       el.drawerTabs.appendChild(btn);
     }
-    if (activeSubTab === 'missions') renderMissionsList();
+    if (activeSubTab === 'missions') {
+      renderEventCard();
+      renderMissionsList();
+    }
     else if (activeSubTab === 'upgrades') renderUpgradesList();
     else renderAchievementsList();
   } else if (activeDrawer === 'runners') {
@@ -570,6 +578,57 @@ function renderBoardCharges() {
       showToast(res.reason === 'maxed' ? 'Board charges are full.' : `Not enough shards (needs ${BOARD_RIDE.price}).`);
     }
   });
+}
+
+// ---------------------------------------------------------------- weekly sector event (M8)
+
+function currentEvent() {
+  const ev = getWeeklyEvent(getWeekKey());
+  const mine = save.event && save.event.week === ev.week ? save.event : { week: ev.week, tokens: 0, claimed: 0 };
+  return { ...ev, ...mine };
+}
+
+/** After a run: add its memory chips to this week's track and pay any tiers reached. */
+function bankEventTokens(snap) {
+  const got = (snap.stats && snap.stats.tokens) || 0;
+  if (!got || engine.debugRun) return '';
+  const ev = currentEvent();
+  const tokens = ev.tokens + got;
+  let claimed = ev.claimed;
+  let shards = 0;
+  let boards = 0;
+  const paid = [];
+  while (claimed < EVENT_TIERS.length && tokens >= EVENT_TIERS[claimed].need) {
+    shards += EVENT_TIERS[claimed].shards;
+    boards += EVENT_TIERS[claimed].boardCharges;
+    paid.push(EVENT_TIERS[claimed].label);
+    claimed++;
+  }
+  save = {
+    ...save,
+    event: { week: ev.week, tokens, claimed },
+    shardsWallet: save.shardsWallet + shards,
+    boardCharges: Math.min(BOARD_RIDE.maxCharges, (save.boardCharges || 0) + boards),
+  };
+  persistSave(save);
+  if (paid.length) audio.playUnlockChime();
+  return `+${got} MEMORY CHIPS (${tokens} THIS WEEK)${paid.length ? ` · EVENT REWARD ${paid.join(', ')}` : ''}`;
+}
+
+function syncEventChip() {
+  const chip = document.getElementById('event-chip');
+  if (!chip) return;
+  const ev = currentEvent();
+  const next = EVENT_TIERS[Math.min(ev.claimed, EVENT_TIERS.length - 1)];
+  chip.innerHTML = `<span class="event-tag">WEEKLY EVENT</span> <strong>${ev.sectorName}</strong> <span class="event-count">${ev.tokens}/${ev.claimed >= EVENT_TIERS.length ? 'DONE' : next.need} ⬢</span>`;
+}
+
+function renderEventCard() {
+  const ev = currentEvent();
+  const tiers = EVENT_TIERS.map((t, i) => `<div class="event-tier ${i < ev.claimed ? 'done' : ''}"><span>${t.need} ⬢</span><span>${t.label}</span><span>${i < ev.claimed ? '✓' : ''}</span></div>`).join('');
+  card(`<div class="mission-top"><div class="mission-title" style="color:#ffd166">WEEKLY EVENT · ${ev.sectorName}</div><span class="badge-chip equipped">${eventDaysLeft()} DAYS LEFT</span></div>
+    <div class="mission-desc">Golden memory chips appear in ${ev.sectorName} this week, in any mode but Memory Runs (tip: pick it in the Hangar and run it in Zen). You have ${ev.tokens}.</div>
+    <div class="event-tiers">${tiers}</div>`);
 }
 
 function renderMemoryRuns() {
@@ -1470,6 +1529,7 @@ function launchNewRun(courseId = null) {
   engine.startRun({
     mode: save.selectedMode,
     course: courseId,
+    eventWeek: getWeekKey(),
     craft: save.selectedCraft,
     runner: save.selectedRunner,
     boardCharges: save.boardCharges,
@@ -1695,6 +1755,7 @@ function handleCrashOverlay(snap) {
   save = result.save;
   syncHomeUI();
 
+  const eventNote = bankEventTokens(snap);
   let memoryNote = '';
   let memoryTitle = '';
   if (snap.mode === 'memory' && snap.courseId && !engine.debugRun) {
@@ -1748,6 +1809,7 @@ function handleCrashOverlay(snap) {
   for (const up of result.levelUps || []) notes.push(`LEVEL ${up.level}! +${up.reward} ◆`);
   if (result.streakBonus) notes.push(`DAY ${save.streak?.count || 1} STREAK +${result.streakBonus} ◆`);
   if (memoryNote) notes.unshift(memoryNote);
+  if (eventNote) notes.unshift(eventNote);
   el.goXpNotes.innerHTML = notes.map((n) => `<span>${n}</span>`).join('');
   el.goXpBlock.classList.toggle('hidden', Boolean(engine.debugRun));
   syncScreens();
@@ -2153,6 +2215,10 @@ el.btnGoHangar.addEventListener('click', () => {
 // Home hub selectors & drawers
 el.btnPrevCraft.addEventListener('click', () => cycleUnlockedCraft(-1));
 document.getElementById('btn-dressing').addEventListener('click', () => openDressingRoom(save.selectedRunner));
+document.getElementById('event-chip').addEventListener('click', () => {
+  audio.playUiTap();
+  openDrawer('missions', 'missions');
+});
 document.getElementById('btn-dress-done').addEventListener('click', closeDressingRoom);
 document.getElementById('btn-dress-reset').addEventListener('click', () => {
   const fresh = defaultOutfit(dressingState.runner);

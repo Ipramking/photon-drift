@@ -391,6 +391,14 @@ export class Renderer3D {
     this.shards = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.3, 0), this.shardMat, MAX_SHARDS);
     this.shards.frustumCulled = false;
     scene.add(this.shards);
+    // Weekly event memory chips (M8): gold hexagons
+    this.tokenMat = fresnelMaterial({ core: '#5a3a00', rim: '#ffd166', power: 1.2, rimBoost: 3.2 });
+    const tokenGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 6);
+    tokenGeo.rotateX(Math.PI / 2);
+    this.tokens = new THREE.InstancedMesh(tokenGeo, this.tokenMat, 24);
+    this.tokens.frustumCulled = false;
+    this.tokens.count = 0;
+    scene.add(this.tokens);
     this.powerups = new Map();
     this.drones = [];
     this.swings = [];
@@ -1574,6 +1582,7 @@ export class Renderer3D {
     const v = this._v || (this._v = new THREE.Vector3());
     const yAxis = this._yAxis || (this._yAxis = new THREE.Vector3(0, 1, 0));
     let n = 0;
+    let nt = 0;
     for (const list of this.powerups.values()) for (const m of list) m.used = false;
     this.shardMat.uniforms.uRim.value.copy(this._color(engine.getPalette().cyan.primary));
     for (let i = 0; i < engine.collectibles.length; i++) {
@@ -1581,6 +1590,15 @@ export class Renderer3D {
       const z = item.z + zShift;
       if (item.collected || z < -6 || z > farZ) continue;
       const bob = Math.sin(time * 5.2 + item.id) * 0.14;
+      if (item.kind === 'token') {
+        if (nt >= 24) continue;
+        q.setFromAxisAngle(yAxis, time * 3 + item.id);
+        s.set(1, 1, 1);
+        v.set(item.x, item.y + bob, -z);
+        tmpM.compose(v, q, s);
+        this.tokens.setMatrixAt(nt++, tmpM);
+        continue;
+      }
       if (item.kind === 'shard') {
         if (n >= MAX_SHARDS) continue;
         q.setFromAxisAngle(yAxis, time * 4.5 + item.id);
@@ -1608,6 +1626,8 @@ export class Renderer3D {
       }
     }
     this.shards.count = n;
+    this.tokens.count = nt;
+    this.tokens.instanceMatrix.needsUpdate = true;
     this.shards.instanceMatrix.needsUpdate = true;
     for (const list of this.powerups.values()) for (const m of list) if (!m.used) m.group.visible = false;
   }

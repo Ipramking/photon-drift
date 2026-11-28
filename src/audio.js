@@ -971,6 +971,11 @@ export class SynthAudio {
           this._playNoise(now, 0.12, 0.2, this.sfxGain);
           count++;
           break;
+        case 'token':
+          this._tone({ type: 'triangle', freqStart: 988, freqEnd: 1318, duration: 0.12, volume: 0.16 });
+          this._tone({ type: 'triangle', freqStart: 1318, freqEnd: 1760, duration: 0.14, volume: 0.12, delay: 0.07 });
+          count++;
+          break;
         case 'stompPull':
           this._tone({ type: 'sine', freqStart: 700, freqEnd: 1400, duration: 0.14, volume: 0.14 });
           count++;

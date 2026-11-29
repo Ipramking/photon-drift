@@ -2153,6 +2153,7 @@ function resetHudCache() {
   hudCache.board = '';
   hudCache.hell = null;
   hudCache.gravity = null;
+  hudCache.lightWorld = null;
   hudCache.hellHint = null;
   hudCache.fuel = -1;
   hudCache.escapeSecs = -1;
@@ -2206,6 +2207,11 @@ function syncHellHud(snap) {
 
 function syncHUD(snap, nowMs = performance.now(), force = false) {
   syncHellHud(snap);
+  const lightWorld = Boolean(snap.worldId) && snap.state === 'playing';
+  if (lightWorld !== hudCache.lightWorld) {
+    hudCache.lightWorld = lightWorld;
+    document.body.classList.toggle('world-light', lightWorld); // daylight worlds: a scrim behind the HUD
+  }
   const flipped = Boolean(snap.gravityFlipped) && snap.state === 'playing';
   if (flipped !== hudCache.gravity) {
     hudCache.gravity = flipped;

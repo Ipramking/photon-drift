@@ -51,7 +51,7 @@ export const SKY_FRAG = /* glsl */ `
 uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uFog;
 uniform vec3 uSunTop; uniform vec3 uSunBottom; uniform vec3 uCity; uniform vec3 uSil;
 uniform float uTime; uniform float uSilA; uniform float uSilB; uniform float uBlend; uniform float uStars;
-uniform float uInvert; uniform float uMirrorSky; uniform float uFlash; uniform float uBoltAz; uniform float uSkyStream; uniform float uBlackout;
+uniform float uInvert; uniform float uMirrorSky; uniform float uFlash; uniform float uBoltAz; uniform float uSkyStream; uniform float uBlackout; uniform float uReal;
 varying vec3 vDir;
 ${FRAG_COMMON}
 float silhouette(float kind, float az) {
@@ -132,6 +132,22 @@ void main() {
     refl = mix(refl, uTop, smoothstep(0.22, 0.65, -e));
     col = mix(uFog, refl, uMirrorSky);
   }
+  if (uReal > 0.001) {
+    vec3 real = mix(uHorizon, uMid, smoothstep(0.0, 0.25, e));
+    real = mix(real, uTop, smoothstep(0.25, 0.8, e));
+    vec2 cp = vec2(az * 2.6 + uTime * 0.004, e * 7.0);
+    float cl = smoothstep(0.52, 0.78, fbm(cp * vec2(1.0, 2.4))) * smoothstep(0.03, 0.14, e) * (1.0 - smoothstep(0.4, 0.7, e));
+    real = mix(real, vec3(1.0), cl * 0.75);
+    vec2 s2 = vec2(az - 0.42, e - 0.24);
+    float rs = length(s2);
+    real += vec3(1.0, 0.96, 0.86) * (smoothstep(0.03, 0.025, rs) * 1.6 + exp(-rs * 10.0) * 0.3);
+    float m1 = 0.025 + 0.085 * abs(sin(az * 4.3 + 1.3)) * (0.55 + 0.45 * noise2(vec2(az * 7.0, 2.0)));
+    float m2 = 0.015 + 0.05 * abs(sin(az * 7.1 + 0.4)) * (0.6 + 0.4 * noise2(vec2(az * 11.0, 5.0)));
+    if (e < m1 && e > -0.02) real = mix(vec3(0.62, 0.7, 0.82), vec3(0.97, 0.98, 1.0), smoothstep(m1 - 0.03, m1 - 0.004, e));
+    if (e < m2 && e > -0.02) real = mix(vec3(0.42, 0.5, 0.6), vec3(0.92, 0.95, 1.0), smoothstep(m2 - 0.02, m2 - 0.003, e));
+    if (e <= -0.02) real = uFog;
+    col = mix(col, real, uReal);
+  }
   col *= 1.0 - 0.9 * uBlackout;
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -153,8 +169,20 @@ export const TRACK_FRAG = /* glsl */ `
 uniform vec3 uDeckNear; uniform vec3 uDeckFar; uniform vec3 uGrid; uniform vec3 uRail; uniform vec3 uFog; uniform vec3 uSheen;
 uniform float uScroll; uniform float uFar; uniform float uTime; uniform float uHalfWidth; uniform float uLaneWidth;
 uniform float uRailPulse; uniform float uBlackout;
+uniform float uWorldA; uniform float uWorldB; // real world span, metres ahead (M9)
 varying vec3 vEng;
 ${FRAG_COMMON}
+vec3 snowDeck(float x, float zz) {
+  float n = fbm(vec2(x * 0.9, zz * 0.22));
+  vec3 c = mix(vec3(0.78, 0.84, 0.93), vec3(0.95, 0.97, 1.0), n);
+  c *= 0.965 + 0.035 * sin(x * 42.0);                                   // groomed corduroy
+  float g0 = min(abs(abs(x) - 0.22), abs(abs(abs(x) - uLaneWidth) - 0.22));
+  c *= 1.0 - 0.1 * (1.0 - smoothstep(0.0, 0.06, g0));                    // carved board tracks
+  float bank = smoothstep(uHalfWidth - 0.5, uHalfWidth + 0.4, abs(x));
+  c = mix(c, vec3(0.99, 1.0, 1.0), bank * 0.7);                          // snow banks at the edges
+  c += step(0.996, hash21(floor(vec2(x * 50.0, zz * 50.0)))) * 0.5;     // sparkle
+  return c;
+}
 void main() {
   float z = vEng.z; float x = vEng.x;
   vec3 col = mix(uDeckNear, uDeckFar, smoothstep(0.0, uFar * 0.7, z));
@@ -169,6 +197,13 @@ void main() {
   col += uRail * (exp(-rail * rail * 260.0) * 2.0 * pulse + exp(-rail * 5.0) * 0.12);
   col *= 1.0 - 0.88 * uBlackout;
   col += uSheen * (1.0 - smoothstep(0.0, 2.4, abs(x))) * 0.12 * (0.7 + 0.3 * sin(z * 0.08 - uTime * 2.0));
+  if (uWorldA < 9000.0) {
+    float wn = (noise2(vec2(x * 0.7, (z + uScroll) * 0.15)) - 0.5) * 9.0;
+    float inW = smoothstep(-2.5, 2.5, z - uWorldA + wn) * (1.0 - smoothstep(-2.5, 2.5, z - uWorldB + wn));
+    col = mix(col, snowDeck(x, z + uScroll), inW);
+    float seam = exp(-pow((z - uWorldA + wn) / 1.4, 2.0)) + exp(-pow((z - uWorldB + wn) / 1.4, 2.0));
+    col += vec3(0.55, 0.95, 1.0) * seam * 1.6;                          // the world materialising
+  }
   col = applyFog(col, uFog, z, uFar);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -178,7 +213,7 @@ void main() {
 // ---------------------------------------------------------------- side terrain
 export const TERRAIN_VERT = /* glsl */ `
 ${BEND_GLSL}
-uniform float uScroll; uniform float uTime; uniform float uSide; uniform float uKindA; uniform float uKindB; uniform float uBlend; uniform float uInner;
+uniform float uScroll; uniform float uTime; uniform float uSide; uniform float uKindA; uniform float uKindB; uniform float uBlend; uniform float uInner; uniform float uFlat;
 varying vec3 vEng; varying float vH;
 ${COMMON}
 float terrainH(float kind, vec2 p, float edge) {
@@ -205,7 +240,7 @@ float terrainH(float kind, vec2 p, float edge) {
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   float ax = abs(wp.x) - uInner;
-  float edge = smoothstep(0.0, 9.0, ax);
+  float edge = smoothstep(uFlat, uFlat + 9.0, ax);
   vec2 p = vec2(ax, -wp.z + uScroll);
   float h = mix(terrainH(uKindA, p, edge), terrainH(uKindB, p, edge), uBlend);
   wp.y += h;
@@ -217,7 +252,7 @@ void main() {
 
 export const TERRAIN_FRAG = /* glsl */ `
 uniform vec3 uFill; uniform vec3 uStroke; uniform vec3 uFog; uniform vec3 uCap; uniform vec3 uGlow;
-uniform float uScroll; uniform float uFar; uniform float uCapH; uniform float uValleyGlow; uniform float uBlackout;
+uniform float uScroll; uniform float uFar; uniform float uCapH; uniform float uValleyGlow; uniform float uBlackout; uniform float uReal;
 varying vec3 vEng; varying float vH;
 ${FRAG_COMMON}
 void main() {
@@ -229,6 +264,19 @@ void main() {
   if (uCapH > 0.1) col = mix(col, uCap, smoothstep(uCapH, uCapH + 2.0, vH));
   col += uStroke * line * (0.62 + 0.05 * vH) * smoothstep(0.0, 3.0, abs(vEng.x) - 5.7 + 1.0);
   col += uGlow * uValleyGlow * smoothstep(1.2, -0.4, vH) * 1.6;
+  if (uReal > 0.001) {
+    // real snowy mountains: lit slopes, rock on the steep faces, a dark pine belt at the foot
+    vec3 nrm = normalize(cross(dFdx(vEng), dFdy(vEng)));
+    nrm *= sign(nrm.y + 1e-4);
+    float lam = 0.5 + 0.5 * clamp(dot(nrm, normalize(vec3(-0.35, 0.8, 0.45))), 0.0, 1.0);
+    float steep = smoothstep(0.55, 0.85, 1.0 - nrm.y);
+    vec3 real = mix(vec3(0.94, 0.96, 1.0), vec3(0.4, 0.44, 0.5), steep * 0.85) * lam;
+    vec2 wp = vec2(vEng.x, vEng.z + uScroll);
+    float pines = step(0.6, noise2(wp * 0.33)) * smoothstep(0.3, 1.5, vH) * (1.0 - smoothstep(5.0, 9.0, vH));
+    real = mix(real, vec3(0.08, 0.17, 0.13) * (0.7 + 0.3 * lam), pines * 0.85);
+    real *= 0.96 + 0.04 * noise2(wp * 2.0);
+    col = mix(col, real, uReal);
+  }
   col *= 1.0 - 0.9 * uBlackout;
   col = applyFog(col, uFog * (1.0 - 0.85 * uBlackout), vEng.z, uFar);
   gl_FragColor = vec4(col, 1.0);
@@ -282,6 +330,38 @@ void main() {
   float front = step(0.5, -vNormalE.z);
   vec2 uv = vec2(vLocal.x, vLocal.y + 0.5);
   float pattern = vData.x;
+  if (pattern > 10.5) {
+    // real worlds (M9): 11 ice, 12 timber, 13 painted vehicle (vFill = paint)
+    if (uMirror > 0.5) discard;
+    float lam = 0.42 + 0.58 * max(dot(normalize(vNormalE), normalize(vec3(0.35, 0.8, -0.45))), 0.0);
+    float top = step(0.5, vNormalE.y);
+    vec3 c;
+    if (pattern < 11.5) {
+      float cr = 1.0 - smoothstep(0.0, 0.035, abs(noise2(vLocal.xy * vSize.xy * 1.6 + vLocal.z * 3.0) - 0.5));
+      c = mix(vec3(0.42, 0.7, 0.9), vec3(0.86, 0.95, 1.0), 0.35 + 0.65 * noise2(vEng.xy * 1.7)) * lam + cr * 0.3;
+      c += (1.0 - smoothstep(0.02, 0.09, d)) * 0.4;
+      c = mix(c, vec3(0.97, 0.99, 1.0), top * 0.75);
+    } else if (pattern < 12.5) {
+      float rings = 0.5 + 0.5 * sin((vLocal.y + 0.5) * vSize.y * 17.0);
+      c = mix(vec3(0.3, 0.19, 0.1), vec3(0.47, 0.31, 0.17), rings * 0.55 + 0.45 * noise2(vEng.xz * 5.0 + vEng.y)) * lam;
+      c = mix(c, vec3(0.96, 0.98, 1.0), top);
+    } else {
+      float yy = vLocal.y + 0.5;
+      float zm = vLocal.z * vSize.z;
+      float sideF = step(0.5, n.x);
+      c = vFill * lam;
+      float win = sideF * step(0.5, yy) * step(yy, 0.78) * step(0.18, fract(zm / 2.2)) + front * step(0.5, yy) * step(yy, 0.82) * step(abs(vLocal.x), 0.4);
+      c = mix(c, vec3(0.07, 0.11, 0.17) + 0.18 * lam, clamp(win, 0.0, 1.0));
+      c = mix(c, vec3(0.07), step(yy, 0.15));
+      c = mix(c, vec3(0.96, 0.98, 1.0), top);
+      c += front * (1.0 - smoothstep(0.06, 0.1, length(vec2(abs(vLocal.x) - 0.32, (yy - 0.3) * 1.3)))) * 1.6;
+    }
+    c = applyFog(c, uFog, vEng.z, uFar);
+    gl_FragColor = vec4(c, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
   float mark = 0.0;
   if (pattern > 0.5 && pattern < 1.5) mark = chevrons(uv, 0.05, 1.0) * front;                 // jump
   else if (pattern > 1.5 && pattern < 2.5) mark = chevrons(uv, 0.05, -1.0) * front;           // slide
@@ -380,6 +460,12 @@ void main() {
     float glow = 1.0 - smoothstep(0.0, 0.5, r);
     col = vColor * (glow * 1.4 + crack * glow * 2.2);
     alpha = glow * 0.9;
+  } else if (vKind > 7.5) {
+    // crevasse (real snow world, M9): a snowy lip, icy blue walls, darkness below
+    float depth = smoothstep(0.0, 1.1, edgeD);
+    col = mix(vec3(0.5, 0.78, 0.95), vec3(0.01, 0.04, 0.09), depth);
+    col += vec3(0.95, 0.98, 1.0) * (1.0 - smoothstep(0.02, 0.12, edgeD)) * 1.1;
+    alpha = 1.0;
   } else if (vKind > 6.5) {
     // collapsing slab (M9): seams round the slab, cracks spread out from the middle and glow
     // hotter as it is about to fall (vColor.r carries how far along it is)

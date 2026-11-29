@@ -1045,7 +1045,7 @@ export function generateWave({
   // The Underdrift escape (M9): no Architect hands, no collapsing road, no traps.
   const underdrift = realm === 'underdrift';
   const available = POOL.filter(
-    (p) => absZ >= p.from && p.id !== prevPatternId && (!encounter || ENCOUNTER_IDS.has(p.id)) && (!underdrift || !(UNDERDRIFT_SKIP.has(p.id) || p.neonOnly)),
+    (p) => absZ >= p.from && p.id !== prevPatternId && (!encounter || ENCOUNTER_IDS.has(p.id)) && (!underdrift || !UNDERDRIFT_SKIP.has(p.id)) && (!realm || !p.neonOnly),
   ).map((p) => ({
     id: p.id,
     weight: (p.weight || 1) * (!chaos && p.featuredUntil && absZ < p.featuredUntil ? 3 : 1),

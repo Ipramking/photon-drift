@@ -3367,3 +3367,22 @@ body {
   from { box-shadow: 0 0 10px rgba(0, 245, 255, 0.25); }
   to { box-shadow: 0 0 22px rgba(0, 245, 255, 0.6); }
 }
+
+/* ---------------- daylight worlds (M9): keep the HUD readable on snow ---------------- */
+.world-light .hud::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: calc(var(--pad-t, 0px) + 150px);
+  background: linear-gradient(180deg, rgba(6, 14, 30, 0.55), rgba(6, 14, 30, 0));
+  pointer-events: none;
+}
+.world-light .hud-sector,
+.world-light .flux-head,
+.world-light .hud-best,
+.world-light .hud-distance small {
+  color: #eaf6ff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}

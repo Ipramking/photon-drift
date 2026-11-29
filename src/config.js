@@ -1578,3 +1578,80 @@ export function gravityCalm(lo, hi) {
   }
   return false;
 }
+
+// ---------------------------------------------------------------- M9: real worlds (GAME-DESIGN §15.6)
+// Every run starts in the neon Drift and runs INTO real 3D worlds (ground, buildings, gear,
+// themed obstacles). From 2:30, a world every 3.5 minutes of run time, ~75 s each; the sky
+// turns ~300 m ahead, then a seam rolls towards you where the neon road becomes the world.
+// Which world comes is picked from the run seed (Daily: the same for everyone). Hitboxes never
+// change, so fairness holds; collapsing road stays neon only.
+export const WORLDS = { firstSeconds: 150, everySeconds: 210, seconds: 75, skyLeadM: 300 };
+
+export const SNOW_WORLD_BIOME = {
+  ...BIOMES.find((b) => b.id === 'snow'),
+  id: 'snowworld',
+  name: 'SNOW WORLD',
+  subtitle: 'POWDER RUN · SNOWBOARD ON',
+  real: 'snow',
+  terrain: 'snow',
+  weather: 'snow',
+  skyTop: '#3d7cc9',
+  skyMid: '#8fbbe6',
+  skyHorizon: '#e4eef7',
+  sunTop: '#fffaf0',
+  sunBottom: '#ffe9c4',
+  deckNear: '#c9d6e6',
+  deckFar: '#e8eef5',
+  gridColor: '#9fb9d6',
+  railColor: '#7fb2e0',
+  cityGlow: '#ffffff',
+  terrainFill: '#eef3fa',
+  terrainStroke: '#c5d6ea',
+  archColor: '#a9dcff',
+  fogColor: '#dde8f3',
+  musicRootHz: 73.42,
+  tempoBpm: 120,
+};
+
+export const REAL_WORLDS = [{ id: 'snow', name: 'SNOW WORLD', gear: 'snowboard', biome: SNOW_WORLD_BIOME }];
+
+function worldPick(seed, k) {
+  let h = (seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return REAL_WORLDS[h % REAL_WORLDS.length];
+}
+
+/** The real world at (or coming up at) a distance: blend 0..1 for sky and palette, inside = on its ground. */
+export function getWorldWindow(distanceMeters, seed = 0, out = {}) {
+  const t = nominalSecondsAtDistance(Math.max(0, distanceMeters));
+  const k = Math.round((t - WORLDS.firstSeconds - WORLDS.seconds / 2) / WORLDS.everySeconds);
+  out.active = false;
+  out.inside = false;
+  out.blend = 0;
+  out.k = k;
+  if (k < 0) return out;
+  const ts = WORLDS.firstSeconds + k * WORLDS.everySeconds;
+  const w = worldPick(seed >>> 0, k);
+  out.id = w.id;
+  out.name = w.name;
+  out.gear = w.gear;
+  out.biome = w.biome;
+  out.startM = nominalDistanceAtSeconds(ts);
+  out.endM = nominalDistanceAtSeconds(ts + WORLDS.seconds);
+  const d = distanceMeters;
+  const ss = (a, b, x) => {
+    const q = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return q * q * (3 - 2 * q);
+  };
+  out.blend = ss(out.startM - WORLDS.skyLeadM, out.startM + 20, d) * (1 - ss(out.endM - 20, out.endM + WORLDS.skyLeadM, d));
+  out.active = out.blend > 0;
+  out.inside = d >= out.startM && d < out.endM;
+  return out;
+}
+
+/** True when a stretch of road [lo, hi] lies in a real world (the generator skips neon-only patterns). */
+export function inRealWorld(lo, hi, seed = 0) {
+  const w = getWorldWindow(lo, seed);
+  return w.k >= 0 && hi >= w.startM - 60 && lo <= w.endM + 60;
+}

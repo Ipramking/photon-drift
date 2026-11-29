@@ -41,9 +41,16 @@ const SPECS = {
 /** Half-width multiplier along the board, u in [-1, 1] (+1 = nose). */
 function outline(shape, u) {
   const a = Math.abs(u);
+  if (shape === 'snowboard') {
+    // twin tip with a sidecut: narrow waist, wide at the contact points, round tips
+    const side = 0.86 + 0.14 * Math.pow(Math.min(1, a / 0.8), 2);
+    if (a <= 0.8) return side;
+    const k = (a - 0.8) / 0.2;
+    return Math.max(0.05, Math.sqrt(Math.max(0, 1 - k * k)));
+  }
   if (shape === 'pintail') {
     // long teardrop: widest a little ahead of the middle, pointed tail
-    const t = u > 0 ? Math.sqrt(Math.max(0, 1 - Math.pow((a - 0.1) / 0.9, 2.4))) : Math.max(0, 1 - Math.pow(a, 1.8));
+    const t = u > 0 ? Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, a - 0.1) / 0.9, 2.4))) : Math.max(0, 1 - Math.pow(a, 1.8));
     return Math.max(0.06, Math.min(1, t * 1.03));
   }
   const start = shape === 'hover' ? 0.62 : 0.72;
@@ -57,7 +64,7 @@ function deckGeometry(spec) {
   const NV = 10;
   const L = spec.length / 2;
   const W = spec.width / 2;
-  const kickStart = spec.shape === 'pintail' ? 0.85 : 0.68;
+  const kickStart = spec.shape === 'pintail' ? 0.85 : spec.shape === 'snowboard' ? 0.78 : 0.68;
   const kickY = (u) => {
     const a = Math.abs(u);
     if (a <= kickStart) return 0;
@@ -334,4 +341,76 @@ export function buildBoard(craftId) {
   inner.scale.setScalar(1.15);
   group.add(inner);
   return { group, glowMat, deckTop: (-lowest) * 1.15 };
+}
+
+// ---------------------------------------------------------------- world gear (M9): the snowboard
+const SNOWBOARD = {
+  length: 1.42, width: 0.29, kick: 0.07, concave: -0.004, thick: 0.014, shape: 'snowboard',
+  grip: '#e9eef5', plies: ['#1b1d22', '#e9eef5', '#1b1d22'],
+  art: { base: ['#0b2a4a', '#123d6b'], ink: '#ffffff', ink2: '#7fd8ff', word: 'POWDER' },
+};
+
+function snowTopTexture() {
+  return canvasTex('snow-top', 512, 128, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#0d3b73');
+    grad.addColorStop(0.5, '#1d5fae');
+    grad.addColorStop(1, '#0d3b73');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    // mountain-line graphic across the top sheet
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(w * 0.12, h * 0.78);
+    g.lineTo(w * 0.3, h * 0.3);
+    g.lineTo(w * 0.42, h * 0.55);
+    g.lineTo(w * 0.55, h * 0.18);
+    g.lineTo(w * 0.72, h * 0.62);
+    g.lineTo(w * 0.88, h * 0.35);
+    g.stroke();
+    g.fillStyle = '#e8463a';
+    g.fillRect(w * 0.08, h * 0.86, w * 0.84, h * 0.05);
+    g.fillStyle = '#ffb02e';
+    g.font = '900 26px sans-serif';
+    g.textAlign = 'center';
+    g.fillText('POWDER', w * 0.5, h * 0.47);
+  });
+}
+
+/** A real snowboard: twin tip, sidecut, rocker, top sheet, base graphic, two bindings (duck stance). */
+export function buildSnowboard() {
+  const spec = SNOWBOARD;
+  const group = new THREE.Group();
+  const deck = deckGeometry(spec);
+  const top = new THREE.MeshStandardMaterial({ map: snowTopTexture(), roughness: 0.35, metalness: 0.05 });
+  const base = new THREE.MeshStandardMaterial({ map: artTexture('snowboard', spec), roughness: 0.25, metalness: 0.05 });
+  const edge = new THREE.MeshStandardMaterial({ color: '#c8ced6', metalness: 0.9, roughness: 0.25 }); // steel edges
+  group.add(new THREE.Mesh(deck.geo, [top, base, edge]));
+  const bindMat = new THREE.MeshStandardMaterial({ color: '#16181c', roughness: 0.6, metalness: 0.2 });
+  const strapMat = new THREE.MeshStandardMaterial({ color: '#e8463a', roughness: 0.55 });
+  for (const [z, ang] of [[-deck.L * 0.36, 0.26], [deck.L * 0.36, -0.26]]) {
+    const b = new THREE.Group();
+    b.position.set(0, 0.002, z);
+    b.rotation.y = Math.PI / 2 + ang; // across the board, splayed (duck stance)
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.02, 0.11), bindMat);
+    plate.position.y = 0.01;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.13, 0.1), bindMat);
+    back.position.set(-0.12, 0.07, 0);
+    back.rotation.z = -0.25;
+    const ankle = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 12, Math.PI), strapMat);
+    ankle.rotation.y = Math.PI / 2;
+    ankle.position.set(-0.03, 0.03, 0);
+    const toe = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.01, 6, 12, Math.PI), strapMat);
+    toe.rotation.y = Math.PI / 2;
+    toe.position.set(0.08, 0.025, 0);
+    b.add(plate, back, ankle, toe);
+    group.add(b);
+  }
+  const inner = new THREE.Group();
+  while (group.children.length) inner.add(group.children[0]);
+  inner.position.y = spec.thick + 0.005;
+  inner.scale.setScalar(1.05);
+  group.add(inner);
+  return { group, deckTop: (spec.thick + 0.03) * 1.05 };
 }

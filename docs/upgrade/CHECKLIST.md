@@ -122,12 +122,13 @@ The milestone column shows when each part is due (see README → Milestones).
 | U6 New currency (coin model, icon, sound, 1:1 migration) | M9 | [ ] | [ ] | [ ] | balances preserved |
 | U7 Gravity chambers (inverted run; up = slide, down = jump) | M9 | [ ] | [ ] | [ ] | prompt on the first chamber; tells on entry and exit |
 
-## Lane R · Real-world realms (M9, planned)
+## Lane R · Real worlds (M9, GAME-DESIGN §15.6, owner brief 2026-11-29)
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| R1 CC0 PBR asset pipeline + realm budget on phones | M9 | [ ] | [ ] | [ ] | 60 fps at ~0.7 MP on the owner's phone |
-| R2 Neon → real morph over ~600 m (no reality jump) | M9 | [ ] | [ ] | [ ] | the owner approves the transition |
-| R3 First real-world realms + interactive props | M9 | [ ] | [ ] | [ ] | screenshots approved |
+| R1 World framework: schedule by distance + seed, palette/sky/terrain blend, side-scenery pools, themed obstacle skins (same hitboxes), world gear | M9 | [x] | [x] | [ ] | fairness + replay tests pass | *(Claude, 2026-11-29: config getWorldWindow, src/render3d/world3d.js, test "real worlds")*
+| R2 Neon → world transition (sky turns 300 m ahead, a glowing seam rolls in) | M9 | [x] | [x] | [ ] | the owner approves the transition |
+| R3 SNOW WORLD + snowboard (pines, cabins, ski lift, ice arches; ice blocks, log fences, icicle bars, snowcats, crevasses; powder spray) | M9 | [x] | [x] | [ ] | 60 fps at ~0.7 MP; screenshots approved | *(bench in the world: 59 fps, worst frame 33 ms after prewarm)*
+| R4 Volcano, Autumn, City, Desert, Space, Ocean worlds, each with its own board/gear | M9 | [ ] | [ ] | [ ] | one world at a time, owner review |
 
 ## Lane F · Verification
 | Part | M | Start | Done | Audited | Gate |

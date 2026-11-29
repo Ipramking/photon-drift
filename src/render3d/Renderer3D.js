@@ -30,6 +30,8 @@ import { buildBoard, createRunner } from './runner.js';
 import { LobbyScene } from './lobby.js';
 import { DressingRoomScene } from './dressingroom.js';
 import { HellScene, buildWeapon } from './underworld3d.js';
+import { SnowSpray, SnowWorld } from './world3d.js';
+import { buildSnowboard } from './boards.js';
 
 const MAX_BOXES = 320;
 const MAX_GATES = 48;
@@ -231,6 +233,7 @@ export class Renderer3D {
         uSilB: { value: 0 },
         uBlend: { value: 0 },
         uStars: { value: 1 },
+        uReal: { value: 0 },
         uSkyStream: { value: 0 },
         uBlackout: { value: 0 },
         uInvert: { value: 0 },
@@ -267,6 +270,8 @@ export class Renderer3D {
         uHalfWidth: { value: TRACK_HALF_WIDTH },
         uLaneWidth: { value: LANE_WIDTH },
         uRailPulse: { value: 0 },
+        uWorldA: { value: 1e5 },
+        uWorldB: { value: 1e5 },
         uBlackout: { value: 0 },
         uBend: BEND,
       },
@@ -288,6 +293,8 @@ export class Renderer3D {
         uKindB: { value: 0 },
         uBlend: { value: 0 },
         uInner: { value: TERRAIN_INNER },
+        uFlat: { value: 0 },
+        uReal: { value: 0 },
         uFill: { value: this.col.terrainFill },
         uStroke: { value: this.col.terrainStroke },
         uFog: { value: this.col.fogColor },
@@ -647,6 +654,18 @@ export class Renderer3D {
       show(this.moveHands[0].group);
       show(this.hands[0].group);
       show(this.memoryGate.group);
+      // real worlds (M9): the Snow World scenery, the snowboard and the powder spray compile here,
+      // so running into the world later never stalls the frame
+      if (!this.snowWorld) this.snowWorld = new SnowWorld(this.scene);
+      if (!this.snowboard) {
+        this.snowboard = buildSnowboard();
+        this.scene.add(this.snowboard.group);
+      }
+      if (!this.spray) this.spray = new SnowSpray(this.scene);
+      show(this.snowWorld.group);
+      for (const pool of this.snowWorld.pools) pool.mesh.count = 1;
+      show(this.snowboard.group);
+      show(this.spray.points);
       this._bendAll();
       const hide = () => {
         for (const g of shown) g.visible = false;
@@ -1141,6 +1160,15 @@ export class Renderer3D {
     const glowA = biomeA.terrain === 'lava' ? 1 : 0;
     const glowB = biomeB.terrain === 'lava' ? 1 : 0;
     this.terrainMat.uniforms.uValleyGlow.value = glowA + (glowB - glowA) * blendT;
+    // real worlds (M9): where the road turns to the world, and how far sky/terrain have turned
+    const worldNow = engine.world && !isTitle ? engine.world : null;
+    const worldW = worldNow ? worldNow.blend : 0;
+    this.trackMat.uniforms.uWorldA.value = worldNow ? worldNow.startM - dist : 1e5;
+    this.trackMat.uniforms.uWorldB.value = worldNow ? worldNow.endM - dist : 1e5;
+    this.terrainMat.uniforms.uReal.value = worldW;
+    this.terrainMat.uniforms.uFlat.value = worldW * 11;
+    this.skyMat.uniforms.uReal.value = worldW;
+    const inWorld = (z) => worldNow && dist + z >= worldNow.startM - 3 && dist + z < worldNow.endM + 3;
     const terrainOn = this.quality.mountains !== false;
     for (const m of this.terrain) m.visible = terrainOn;
 
@@ -1184,6 +1212,7 @@ export class Renderer3D {
       const spacing = 34;
       const off = dist % spacing;
       for (let z = spacing - off; z < farZ && n < 12; z += spacing) {
+        if (inWorld(z)) continue; // the world has its own arches
         tmpM.makeTranslation(0, 0, -z);
         this.arches.setMatrixAt(n++, tmpM);
       }
@@ -1196,6 +1225,7 @@ export class Renderer3D {
       const spacing = 20;
       const off = dist % spacing;
       for (let z = spacing - off; z < farZ && n < 38; z += spacing) {
+        if (inWorld(z)) continue;
         for (const side of [-1, 1]) {
           tmpM.makeTranslation(side * (TRACK_HALF_WIDTH + 1.45), 1.7, -z);
           this.pylons.setMatrixAt(n++, tmpM);
@@ -1204,6 +1234,12 @@ export class Renderer3D {
     }
     this.pylons.count = n;
     this.pylons.instanceMatrix.needsUpdate = true;
+
+    // --- real-world scenery (M9) ---
+    if (worldNow && worldNow.id === 'snow') {
+      if (!this.snowWorld) this.snowWorld = new SnowWorld(this.scene);
+      this.snowWorld.update(dist, farZ, worldNow, time);
+    } else if (this.snowWorld) this.snowWorld.update(dist, farZ, null, time);
 
     // --- obstacles ---
     this._syncObstacles(engine, zShift, farZ, time);
@@ -1215,6 +1251,13 @@ export class Renderer3D {
     this._syncTrail(engine, zShift);
     this._syncParticles(engine, focal);
     this._syncGlass(engine.debugFreeze ? 0 : dt);
+    if (this.spray || this._snowboarding) {
+      if (!this.spray) this.spray = new SnowSpray(this.scene);
+      const riding = this._snowboarding && p.grounded && engine.state === 'playing' && !engine.debugFreeze;
+      if (this._snowboarding && p.grounded && this._wasGroundedSnow === false) this.spray.emit(26, p.x, 0.05, 0, 1.3);
+      this._wasGroundedSnow = p.grounded;
+      this.spray.update(engine.debugFreeze ? 0 : dt, focal * this.dpr, riding, p.x, p.vx);
+    }
     this._syncWeather(engine, biomeA, biomeB, blendT, time, focal);
 
     // --- post ---
@@ -1238,8 +1281,9 @@ export class Renderer3D {
     fx.chrono = p.chronoTimer > 0 ? 0.6 : 0;
     fx.center.set(0.5, 1 - horizonFrac);
     fx.aspect = w / h;
-    fx.bloomStrength = 0.72;
-    fx.threshold = 1.05;
+    // real worlds are daylight: less neon haze
+    fx.bloomStrength = 0.72 - 0.42 * (worldW || 0);
+    fx.threshold = 1.05 + 0.35 * (worldW || 0);
     fx.vignette = 0.55;
     this.post.render(this.scene, cam, fx);
 
@@ -1263,10 +1307,14 @@ export class Renderer3D {
     const fill = this._fillTmp || (this._fillTmp = new THREE.Color());
     const edge = this._edgeTmp || (this._edgeTmp = new THREE.Color());
     let droneIdx = 0;
+    const world = engine.world && engine.state !== 'title' ? engine.world : null;
+    const roadDist = engine.distance - zShift;
+    const realAt = (zz) => world && world.id === 'snow' && roadDist + zz >= world.startM && roadDist + zz < world.endM;
 
     for (let i = 0; i < engine.obstacles.length; i++) {
       const o = engine.obstacles[i];
       let z = o.z + zShift;
+      if (realAt(z) && this._realObstacle(o, z, bw, dw, fill, edge)) continue;
       if (o.kind === 'train' || o.kind === 'ramp') {
         // long obstacles: cull by their ends; oncoming trains are drawn further out and close faster
         let near = z - o.depth / 2;
@@ -1734,6 +1782,39 @@ export class Renderer3D {
     for (let k = i; k < this.hands.length; k++) this.hands[k].group.visible = false;
   }
 
+  /**
+   * Snow World skins (M9): same hitboxes, real materials. Pillars are ice blocks, barriers log
+   * fences, beams icicle bars on timber posts, trains red snowcats, chasms icy crevasses.
+   * Returns false for anything that keeps its usual look.
+   */
+  _realObstacle(o, z, bw, dw, fill, edge) {
+    const lift = o.yOffset || 0;
+    switch (o.kind) {
+      case 'pillar':
+        if (o.hologram) return false;
+        bw.push({ iPos: [o.x, lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set('#bfe6ff'), iEdge: edge.set('#ffffff'), iData: [11, 0, 0] });
+        return true;
+      case 'barrier':
+        bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set('#6b4428'), iEdge: edge.set('#ffffff'), iData: [12, 0, 0] });
+        return true;
+      case 'beam':
+        bw.push({ iPos: [o.x, o.bottomY + lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set('#bfe6ff'), iEdge: edge.set('#ffffff'), iData: [11, 0, 0] });
+        for (const s of [-1, 1]) {
+          bw.push({ iPos: [o.x + s * (o.width / 2 - 0.1), (o.bottomY + lift) / 2, z], iSize: [0.18, o.bottomY + lift, 0.18], iFill: fill.set('#6b4428'), iEdge: edge.set('#ffffff'), iData: [12, 0, 0] });
+        }
+        return true;
+      case 'train':
+        bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set(o.oncoming ? '#e0661c' : '#c0392b'), iEdge: edge.set('#ffffff'), iData: [13, 0, 0] });
+        return true;
+      case 'gap':
+        if (o.collapse) return false;
+        dw.push({ iPos: [o.x, 0.015, z], iSize: [o.width, 1, o.depth], iColor: this._tmpColor.set('#bfe6ff'), iKind: 8 });
+        return true;
+      default:
+        return false;
+    }
+  }
+
   /** Moves the runner and the particle layer between the run scene and the Underdrift. */
   _moveActors(scene) {
     this._actorsIn = scene;
@@ -1809,14 +1890,37 @@ export class Renderer3D {
       this.boardSkin = engine.craftId;
       this.scene.add(this.board.group);
     }
+    // World gear (M9): in the Snow World you ride a snowboard, sideways, carving the lanes
+    const snowGear = Boolean(engine.world && engine.world.inside && engine.world.gear === 'snowboard' && engine.state !== 'title' && !engine.hell);
+    if (snowGear && !this.snowboard) {
+      this.snowboard = buildSnowboard();
+      this.scene.add(this.snowboard.group);
+    }
+    if (snowGear !== this._snowboarding) {
+      this._snowboarding = snowGear;
+      if (snowGear) {
+        // gear up: a burst of powder and a white flash as the board appears under you
+        if (!this.spray) this.spray = new SnowSpray(this.scene);
+        this.spray.emit(90, p.x, 0.15, 0, 1.7);
+        this._flashIn = 0.22;
+      }
+    }
+    if (this.snowboard) {
+      this.snowboard.group.visible = snowGear;
+      if (snowGear) {
+        this.snowboard.group.position.set(p.x, p.y, 0);
+        this.snowboard.group.rotation.set(0, 0, THREE.MathUtils.clamp(-p.vx * 0.035, -0.35, 0.35));
+      }
+    }
+    runner.group.rotation.y = snowGear ? -1.3 : 0;
     if (this.board) {
-      this.board.group.visible = boarding;
+      this.board.group.visible = boarding && !snowGear;
       if (boarding) {
         this.board.group.position.set(p.x, p.y + 0.12, 0);
         this.board.group.rotation.z = THREE.MathUtils.clamp(-p.vx * 0.03, -0.3, 0.3);
       }
     }
-    this.runnerHolder.position.set(p.x, p.y + (boarding ? 0.2 : 0), 0);
+    this.runnerHolder.position.set(p.x, p.y + (snowGear ? this.snowboard.deckTop : boarding ? 0.2 : 0), 0);
     runner.rim.color.value.copy(color).multiplyScalar(0.55); // neon edge, outfit still readable
     runner.update(engine, dt, speedT);
     const blink = p.invulnTimer > 0 && engine.state === 'playing' && Math.floor(engine.time * 18) % 2 === 0;
@@ -1883,8 +1987,14 @@ export class Renderer3D {
     const hf = clamp(1 - p.y * 0.22, 0.25, 1);
     this.shadow.position.set(p.x, 0.03, 0);
     this.shadow.scale.setScalar(0.9 * hf + 0.3);
-    this.shadowMat.uniforms.uColor.value.copy(color);
-    this.shadowMat.uniforms.uOpacity.value = 0.55 * hf;
+    if (this._snowboarding) {
+      // on snow a real shadow, not a neon glow
+      this.shadowMat.uniforms.uColor.value.setRGB(0.12, 0.16, 0.24);
+      this.shadowMat.uniforms.uOpacity.value = 0.35 * hf;
+    } else {
+      this.shadowMat.uniforms.uColor.value.copy(color);
+      this.shadowMat.uniforms.uOpacity.value = 0.55 * hf;
+    }
   }
 
   _syncTrail(engine, zShift) {
@@ -1896,8 +2006,8 @@ export class Renderer3D {
     const count = Math.min(TRAIL_N, trail.length);
     const isTitle = engine.state === 'title';
     const show = count > 2 && engine.state !== 'gameover';
-    this.trailA.visible = show;
-    this.trailB.visible = show && style === 'twin';
+    this.trailA.visible = show && !this._snowboarding; // on snow the powder spray is the trail
+    this.trailB.visible = show && style === 'twin' && !this._snowboarding;
     if (!show) return;
     const c = this._trailCol || (this._trailCol = new THREE.Color());
     const halfBase = style === 'twin' ? 0.12 : 0.22;

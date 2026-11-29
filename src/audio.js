@@ -239,6 +239,7 @@ export const SECTOR_TRACKS = {
   glitch: 'glitchCore',
   void: 'stormBreaker',
   underdrift: 'stormBreaker',
+  snowworld: 'solarEuphoria',
 };
 
 export class SynthAudio {
@@ -804,6 +805,12 @@ export class SynthAudio {
       if (count >= 3) break;
       switch (ev.type) {
         case 'laneShift':
+          if (ev.gear === 'snowboard') {
+            // a carve: a hiss of snow off the edge
+            this._playNoise(now, 0.18, 0.16, this.sfxGain);
+            count++;
+            break;
+          }
           this._tone({
             type: 'triangle',
             freqStart: ev.delta > 0 ? 310 : 370,
@@ -847,6 +854,14 @@ export class SynthAudio {
           count++;
           break;
         }
+        // ---- real worlds (M9)
+        case 'worldEnter':
+          this._playNoise(now, 0.5, 0.2, this.sfxGain);
+          this._tone({ type: 'sine', freqStart: 523.25, freqEnd: 523.25, duration: 0.25, volume: 0.12 });
+          this._tone({ type: 'sine', freqStart: 783.99, freqEnd: 783.99, duration: 0.35, volume: 0.12, delay: 0.1 });
+          this._tone({ type: 'sine', freqStart: 1046.5, freqEnd: 1046.5, duration: 0.5, volume: 0.1, delay: 0.2 });
+          count++;
+          break;
         // ---- gravity chambers (M9)
         case 'gravityWarn':
           this._tone({ type: 'square', freqStart: 880, freqEnd: 880, duration: 0.12, volume: 0.1 });

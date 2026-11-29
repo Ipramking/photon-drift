@@ -27,7 +27,8 @@ async function bench() {
       } catch {}
     });
     const page = await ctx.newPage();
-    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    // BENCH_QUERY='?debug=1&start=2.9' benches inside the Snow World (M9)
+    await page.goto(baseUrl + (process.env.BENCH_QUERY || ''), { waitUntil: 'networkidle' });
     await page.waitForFunction(() => window.__PHOTON_STATE__().runnerVisible === true, null, { timeout: 30000 }).catch(() => {});
     await page.tap('#btn-start');
     await page.waitForTimeout(1500);

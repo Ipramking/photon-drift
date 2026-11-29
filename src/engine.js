@@ -15,6 +15,8 @@ import {
   getEncounterWindow,
   getGravityWindow,
   gravityCalm,
+  getWorldWindow,
+  inRealWorld,
   getActForDistance,
   getBiomeStateForDistance,
   getDailySeed,
@@ -286,6 +288,8 @@ export class GameEngine {
     this.lastTickDz = 0;
     this.renderZShift = 0;
     this.debugRun = false;
+    this.world = null; // real worlds (M9): { id, gear, biome, startM, endM, blend, inside }
+    this._worldInside = false;
     this.gravityFlipped = false; // gravity chambers (M9): up = slide, down = jump, left/right swap
     this.gravityWarnK = -1;
     this.hell = null; // the Underdrift (M9)
@@ -463,7 +467,7 @@ export class GameEngine {
     const nextLane = clamp(this.player.lane + delta, LANES[0], LANES[LANES.length - 1]);
     if (nextLane === this.player.lane) return false;
     this.player.lane = nextLane;
-    this._emit('laneShift', { lane: nextLane, delta });
+    this._emit('laneShift', { lane: nextLane, delta, gear: this.world && this.world.inside ? this.world.gear : null });
     return true;
   }
 
@@ -744,7 +748,8 @@ export class GameEngine {
     const prevBiomeId = this.sector.id;
     getBiomeStateForDistance(this.distance, this._themeFixedIndex(), this.biomeState);
     if (this.sectorOverride) applySectorOverride(this);
-    this.sector = this.biomeState.current;
+    this._updateWorld(modeSpec);
+    this.sector = this.world && this.world.blend > 0.5 ? this.world.biome : this.biomeState.current;
     this.sectorIndex = this.biomeState.index;
     if (this.sector.id !== prevBiomeId) {
       this.stats.biomesVisited += 1;
@@ -903,6 +908,25 @@ export class GameEngine {
     if (modeSpec.id === 'tutorial') this._updateTutorial();
   }
 
+  /** Real worlds (M9, §15.6): blend the palette towards the world, hand out its gear on entry. */
+  _updateWorld(modeSpec) {
+    const off = this.course || this.hell || modeSpec.id === 'tutorial' || this._themeFixedIndex() !== null;
+    const wasInside = Boolean(this._worldInside); // the window object is reused, so keep our own flag
+    const w = off ? null : getWorldWindow(this.distance, this.seed, this._ww || (this._ww = {}));
+    this.world = w && w.active ? w : null;
+    if (this.world) {
+      // the natural sector fades into the world (and back out at the end)
+      this.biomeState.next = this.world.biome;
+      this.biomeState.blend = this.world.blend;
+    }
+    const inside = Boolean(this.world && this.world.inside);
+    this._worldInside = inside;
+    if (inside !== wasInside) {
+      if (inside) this.stats.worldsVisited = (this.stats.worldsVisited || 0) + 1;
+      this._emit(inside ? 'worldEnter' : 'worldExit', { id: w && w.id, gear: w && w.gear });
+    }
+  }
+
   /** Gravity chambers (M9, §15.5): announce, flip, restore. Not in tutorials, Memory Runs or the Underdrift. */
   _updateGravity(modeSpec) {
     const w = this.course || this.hell || modeSpec.id === 'tutorial' ? null : getGravityWindow(this.distance, this._gw || (this._gw = {}));
@@ -1027,7 +1051,7 @@ export class GameEngine {
         lastTrapAbs: this.lastTrapAbs,
         habits: modeSpec.id === 'daily' || this.course ? null : this.habits,
         forcePattern: this.course ? this.course.patterns[this.coursePatternIdx] : null,
-        realm: this.hell ? 'underdrift' : null,
+        realm: this.hell ? 'underdrift' : !this.course && modeSpec.id !== 'tutorial' && inRealWorld(absZ, absZ + 160, this.seed) ? 'world' : null,
       });
       if (this.course) {
         (this.coursePatternLog || (this.coursePatternLog = [])).push(wave.patternId);
@@ -2050,6 +2074,7 @@ export class GameEngine {
     s.hellT = h ? h.t : 0;
     s.weaponId = this.weapon;
     s.gravityFlipped = this.gravityFlipped;
+    s.worldId = this.world && this.world.inside ? this.world.id : null;
     return s;
   }
 }

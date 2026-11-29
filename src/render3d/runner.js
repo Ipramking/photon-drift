@@ -468,6 +468,8 @@ export function createRunner(runnerId, opts = {}) {
       const dead = engine.state === 'gameover';
       const ducking = engine.isDucking();
       const boarding = (p.boardTimer || 0) > 0;
+      // world gear (M9): on the snowboard the runner rides low and sideways and carves
+      const snowboarding = Boolean(engine.world && engine.world.inside && engine.world.gear === 'snowboard' && !engine.hell && engine.state === 'playing');
       if (state.oneShotTimer > 0) state.oneShotTimer -= dt;
       // Leaving the game-over screen (RUN AGAIN or back to the lobby): drop the held death
       // pose so the new run starts on its feet instead of sprawled in mid-air.
@@ -517,13 +519,15 @@ export function createRunner(runnerId, opts = {}) {
             else if (state.current === state.actions.jumpStart && state.current.time > 0.35) play('jumpLoop', 0.2);
           } else if (!state.wasGrounded) {
             oneShot('jumpLand', 0.22, 0.06);
+          } else if (ducking && snowboarding) {
+            play('crouch', 0.1);
           } else if (ducking) {
             if (!state.wasDucking) play('slideStart', 0.06);
             else if (state.current === state.actions.slideStart && state.current.time > 0.25) play('slideLoop', 0.12);
-          } else if (state.wasDucking) {
+          } else if (state.wasDucking && !snowboarding) {
             oneShot('slideExit', 0.25, 0.08);
           } else if (state.oneShotTimer <= 0) {
-            if (boarding) play('crouch', 0.2);
+            if (boarding || snowboarding) play('crouch', 0.2);
             else play(speedT > 0.45 ? 'sprint' : 'jog', 0.35);
           }
         }
@@ -535,8 +539,9 @@ export function createRunner(runnerId, opts = {}) {
       const runRate = title ? 0.9 : Math.min(1.75, 1 + speedT * 0.75);
       for (const name of ['jog', 'sprint']) if (state.actions[name]) state.actions[name].timeScale = runRate;
       state.mixer.update(dt);
-      root.rotation.z = THREE.MathUtils.clamp(-p.vx * 0.022, -0.22, 0.22);
-      root.rotation.y = THREE.MathUtils.clamp(p.vx * 0.018, -0.25, 0.25);
+      root.rotation.z = snowboarding ? THREE.MathUtils.clamp(-p.vx * 0.045, -0.45, 0.45) : THREE.MathUtils.clamp(-p.vx * 0.022, -0.22, 0.22);
+      root.rotation.y = snowboarding ? 0 : THREE.MathUtils.clamp(p.vx * 0.018, -0.25, 0.25);
+      root.position.y = snowboarding && ducking ? -0.2 : 0;
       if (spec.glitch) rim.opacity.value = 0.55 + 0.25 * Math.sin(engine.time * 31) * Math.sin(engine.time * 7);
     },
   };

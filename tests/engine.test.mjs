@@ -1130,3 +1130,36 @@ test('gravity chambers: a run through a chamber replays exactly', async () => {
   const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
   assert.equal(sim.score, Math.round(e.score));
 });
+
+// ---------------------------------------------------------------- M9: real worlds
+test('real worlds: neon first, the Snow World from 2:30 for ~75 s, no neon-only patterns on its ground, exact replays', async () => {
+  const { getWorldWindow, minutesToMeters } = await import('../src/config.js');
+  const { simulateReplay } = await import('../src/engine.js');
+  assert.equal(getWorldWindow(minutesToMeters(2), 9).inside, false, 'the first minutes are neon');
+  const w = getWorldWindow(minutesToMeters(3), 9);
+  assert.ok(w.inside && w.id === 'snow' && w.gear === 'snowboard');
+  assert.ok(w.endM - w.startM > 3000, 'a world lasts a while');
+  assert.equal(getWorldWindow(minutesToMeters(4.5), 9).inside, false, 'then back to neon');
+  // play through the first world in Zen with random inputs; the replay must match exactly
+  const e = new GameEngine(2024);
+  e.startRun({ seed: 2024, mode: 'zen' });
+  let x = 99;
+  const rnd = () => ((x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  let entered = false;
+  let ticks = 0;
+  while (e.distance < w.endM + 500 && ticks < 120 * 60 * 8) {
+    if (rnd() < 0.02) [() => e.moveLane(-1), () => e.moveLane(1), () => e.jump(), () => e.duck(false)][Math.floor(rnd() * 4)]();
+    e.advance(1 / 60);
+    for (const ev of e.events) if (ev.type === 'worldEnter') entered = true;
+    e.events.length = 0;
+    if (e.world && e.world.inside) {
+      assert.equal(e.sector.id, 'snowworld');
+      for (const o of e.obstacles) assert.ok(!o.collapse || e.distance + o.z > e.world.endM, 'no collapsing road in a real world');
+    }
+    ticks++;
+  }
+  assert.ok(entered, 'entered the Snow World');
+  assert.equal(e.stats.worldsVisited, 1);
+  const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
+  assert.equal(sim.score, Math.round(e.score));
+});

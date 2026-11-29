@@ -1,4 +1,4 @@
-# Photon Drift Upgrade: Checklist
+undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |# Photon Drift Upgrade: Checklist *(Claude, 2026-11-29: Hardcore → hell too, 2 trips, LUMENS, weapons/places Claude's pick)* *(Claude, 2026-11-29: roadCollapse from 25:00; cracks 2.4 s, drop 0.8 s; fair from any slab (path test))* *(Claude, 2026-11-29: src/underworld.js + render3d/underworld3d.js; imp/brute/wraith with lane-lighting wind-ups)* *(Claude, 2026-11-29: tap/up/left-right/hold-down reuse the replay actions; bot test wins with every weapon; idle player loses)* *(Claude, 2026-11-29: STORE → WEAPONS: fists, bat, katana, Spark-9, spear, cannon (no upgrades yet))* *(Claude, 2026-11-29: tunnel cut, 25 s escape with a light meter, out into a random sector)* *(Claude, 2026-11-29: LUMENS coin shader, SVG icon, coin sound; same balance)* *(Claude, 2026-11-29: from 14:00 every 4 min, 18 s; tests incl. exact replay)*
 
 How to use it: each part moves through **Start → Done → Audited**. "Audited" means someone other than the builder checked it against the gate.
 Mark the boxes as `[ ]` not started, `[~]` in progress, `[x]` done. Put your initials or AI name and the date next to anything you tick.
@@ -110,7 +110,7 @@ The milestone column shows when each part is due (see README → Milestones).
 | X4 Lobby photo mode | M8 | [x] | [x] | [ ] | full-resolution picture saved to the gallery | *(Claude, 2026-11-29: poses, orbit, zoom, 5 skies, save/share)*
 | X5 Love theme track (owner request) | M8 | [x] | [x] | [ ] | plays in Settings and in Mirror Flats on AUTO | *(Claude, 2026-11-28: NEON HEARTS)*
 
-## Lane U · Underworld (M9, planned, GAME-DESIGN §15)
+## Lane U · Underworld (M9, GAME-DESIGN §15)
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
 | U0 Owner answers §15.7 (Hardcore, chances per run, currency, weapons, places) | M9 | [ ] | [ ] | [ ] | written answers |

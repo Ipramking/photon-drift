@@ -286,7 +286,10 @@ function hitEnemy(e, a, en, dmg, { heavy, headshot, fromX, fromZ, knock = false 
   const color = headshot ? '#ffd166' : '#ffffff';
   e._spawnPopup(headshot ? `HEADSHOT ${dmg}` : String(dmg), en.x, (t.flying ? 2.6 : 2.0) * t.scale, color, en.z);
   e._spawnBurst(en.x, 1.1 * t.scale, en.z, headshot ? '#ffd166' : '#ff5a1f', headshot ? 14 : 8, 6);
-  if (headshot) a.headshots++;
+  if (headshot) {
+    a.headshots++;
+    e.stats.headshots = (e.stats.headshots || 0) + 1;
+  }
   // knock back away from the hit
   const ang = angleOf(en.x - fromX, en.z - fromZ);
   const push = t.heavy ? (heavy ? 0.6 : 0.15) : heavy || knock ? 1.4 : 0.55;
@@ -308,6 +311,7 @@ function killEnemy(e, a, en, headshot) {
   en.hp = 0;
   a.kills++;
   e.stats.demonsDefeated = (e.stats.demonsDefeated || 0) + 1;
+  e.stats.bestFightKills = Math.max(e.stats.bestFightKills || 0, a.kills);
   const embers = Math.round((t.embers * (en.elite ? 2 : 1) + (headshot ? 1 : 0)) * a.emberMult);
   a.embers += embers;
   e.stats.embers = (e.stats.embers || 0) + embers;

@@ -11,6 +11,9 @@ import {
   SCORING,
   HELL,
   UNDERWORLD,
+  HELL_POWER_IDS,
+  HELL_POWERS,
+  HELL_SLOTS,
   WEAPON_BY_ID,
   WORLD_THEMES,
   getEncounterWindow,
@@ -296,6 +299,7 @@ export class GameEngine {
     this.hellTrips = 0;
     this.lastHellExitAt = null; // run seconds when you last came out (repeat-fall rule)
     this._lastStickKey = undefined;
+    this.lastCrashKind = null;
     this.hellItems = []; // hell power-ups carried (only work in the Underdrift)
     this.sectorOverride = null;
     this.cleanSeconds = 0;
@@ -1092,6 +1096,20 @@ export class GameEngine {
         }
       }
       if (this.hell && this.hell.phase === 'escape') placeFuelCells(this, wave);
+      // Hell power-up crystals (M10): rare red crystals, one Lumen of a wave now and then. Placed
+      // from the distance alone (no world RNG), so the track stays the same and replays match.
+      if (!this.course && !modeSpec.noCrash && modeSpec.id !== 'tutorial' && !this.hell && absZ > 2000) {
+        const roll = (Math.sin(absZ * 12.9898) * 43758.5453) % 1;
+        if (Math.abs(roll) < 0.07) {
+          const shards = wave.collectibles.filter((c) => c.kind === 'shard');
+          if (shards.length) {
+            const pick = shards[Math.floor(Math.abs(roll) * 1000) % shards.length];
+            pick.kind = 'crystal';
+            pick.power = HELL_POWER_IDS[Math.floor(absZ / 7) % HELL_POWER_IDS.length];
+            pick.y = Math.max(pick.y, 1.05);
+          }
+        }
+      }
       for (const c of wave.collectibles) this.collectibles.push(c);
       if (wave.phantomHand) this.phantomHands.push(wave.phantomHand);
 
@@ -1183,6 +1201,20 @@ export class GameEngine {
     const p = this.player;
     if (item.kind === 'fuel') {
       collectFuel(this, item);
+      return;
+    }
+    if (item.kind === 'crystal') {
+      const spec = HELL_POWERS[item.power] || HELL_POWERS.medkit;
+      const inv = this.hellItems || (this.hellItems = []);
+      if (inv.length < HELL_SLOTS) {
+        inv.push(spec.id);
+        this._spawnPopup(`${spec.name} · FOR THE UNDERDRIFT`, p.x, p.y + 1.9, spec.color);
+      } else {
+        this.score += Math.round(200 * this._scoreMultiplier());
+        this._spawnPopup('HELL SLOTS FULL +200', p.x, p.y + 1.9, '#ff9e00');
+      }
+      this._spawnBurst(item.x, item.y, 0, '#ff2b4a', 14, 6);
+      this._emit('crystal', { power: spec.id });
       return;
     }
     if (item.kind === 'token') {
@@ -2103,6 +2135,8 @@ export class GameEngine {
     s.hellT = h ? h.t : 0;
     s.weaponId = this.weapon;
     s.gravityFlipped = this.gravityFlipped;
+    s.lastCrashKind = this.lastCrashKind || null;
+    s.hellItemsCount = (this.hellItems || []).length;
     s.worldId = this.world && this.world.inside ? this.world.id : null;
     return s;
   }

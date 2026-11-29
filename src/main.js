@@ -400,6 +400,11 @@ function syncHomeUI() {
   el.btnMode.classList.toggle('on', selMode === 'hardcore');
   el.btnMode.setAttribute('aria-pressed', String(selMode === 'hardcore'));
   el.badgeStory.textContent = `${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length}`;
+  const emPill = document.getElementById('home-embers-pill');
+  if (emPill) {
+    emPill.classList.toggle('hidden', !((save.hellStats && save.hellStats.fights) || save.embers));
+    document.getElementById('home-embers').textContent = formatInt(save.embers || 0);
+  }
 
   for (const btn of el.modeSelector.querySelectorAll('.mode-pill')) {
     const m = btn.dataset.mode;
@@ -742,6 +747,24 @@ function renderRanksPanel() {
   for (const [label, value] of rows) {
     card(`<div class="mission-top"><div class="mission-title">${label}</div><strong class="rank-value">${value}</strong></div>`);
   }
+  // the hell board (M10): your Underdrift record
+  const hs = save.hellStats || {};
+  if ((hs.fights || 0) > 0) {
+    const cells = [
+      ['FIGHTS', hs.fights],
+      ['WON', hs.wins],
+      ['LOST', hs.deaths],
+      ['DEMONS DOWN', hs.kills],
+      ['HEADSHOTS', hs.headshots],
+      ['MOST IN ONE FIGHT', hs.bestKills],
+      ['EMBERS EARNED', hs.embersEarned],
+      ['EMBERS NOW', save.embers || 0],
+    ];
+    card(`<div class="mission-title hell-board-title">THE HELL BOARD</div>
+      <div class="hell-board">${cells.map(([k, v]) => `<div><span>${k}</span><strong>${formatInt(v || 0)}</strong></div>`).join('')}</div>`);
+  } else {
+    card(`<div class="mission-title hell-board-title">THE HELL BOARD</div><div class="mission-desc">Fall into a gap to find the Underdrift. Your fights, kills and headshots show up here.</div>`);
+  }
   // ghost racing choice
   const ghostCard = card(`<div class="mission-title">GHOST RACE</div>
     <div class="mission-desc">Race a see-through ghost: your best run on this phone, or today's #1 online (checked by re-running it first).</div>
@@ -848,7 +871,7 @@ function renderHangarGrid(category) {
   if (category === 'weapon') {
     const note = document.createElement('div');
     note.className = 'controls-help';
-    note.innerHTML = '<strong>THE UNDERDRIFT:</strong> weapons are for the fights after a fall. Tap to attack, swipe up for a heavy hit, left/right to dodge, hold down to block.';
+    note.innerHTML = `<strong>THE UNDERDRIFT:</strong> weapons are for the fights after a fall, and they cost <strong>EMBERS</strong>, which you only earn there (one per kill and more for elites and headshots). You have <i class="em" aria-hidden="true"></i> <strong>${formatInt(save.embers || 0)}</strong>.`;
     el.drawerBody.appendChild(note);
   }
   const cfg = configMap[category];
@@ -865,7 +888,7 @@ function renderHangarGrid(category) {
     let badgeHtml = '';
     if (isEquipped) badgeHtml = '<span class="badge-chip equipped">EQUIPPED</span>';
     else if (isUnlocked) badgeHtml = '<span class="badge-chip owned">SELECT</span>';
-    else badgeHtml = `<span class="badge-chip cost"><i class="lm" aria-hidden="true"></i> ${item.cost}</span>`;
+    else badgeHtml = `<span class="badge-chip cost${category === 'weapon' ? ' ember' : ''}"><i class="${category === 'weapon' ? 'em' : 'lm'}" aria-hidden="true"></i> ${item.cost}</span>`;
 
     let extraHtml = '';
     if (category === 'craft') {
@@ -911,6 +934,8 @@ function renderHangarGrid(category) {
         renderDrawer();
       } else {
         haptics.trigger('duck');
+        if (res.reason === 'insufficient_embers') showToast(`Not enough Embers (needs ${res.cost}). Earn them by defeating demons in the Underdrift.`);
+        else if (res.reason === 'insufficient_shards') showToast(`Not enough Lumens (needs ${res.cost}).`);
       }
     });
 
@@ -2476,6 +2501,7 @@ function resetHudCache() {
   hudCache.board = '';
   hudCache.hell = null;
   hudCache.fighting = null;
+  hudCache.crystals = -1;
   hudCache.hellEmbers = -1;
   hudCache.hellBuffs = null;
   hudCache.fatal = -1;
@@ -2598,6 +2624,12 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     if (snap.score !== hudCache.score) {
       hudCache.score = snap.score;
       el.hudScore.textContent = formatInt(snap.score);
+    }
+    const cry = snap.hellItemsCount || 0;
+    if (cry !== hudCache.crystals) {
+      hudCache.crystals = cry;
+      document.getElementById('hud-crystals').classList.toggle('hidden', !cry);
+      document.getElementById('hud-crystals-n').textContent = String(cry);
     }
     const lum = snap.stats ? snap.stats.shards : 0;
     if (lum !== hudCache.lumens) {

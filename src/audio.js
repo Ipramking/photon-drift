@@ -933,6 +933,11 @@ export class SynthAudio {
           this._tone({ type: 'triangle', freqStart: 783.99, freqEnd: 783.99, duration: 0.4, volume: 0.18, delay: 0.24 });
           count++;
           break;
+        case 'crystal':
+          this._tone({ type: 'sine', freqStart: 330, freqEnd: 990, duration: 0.25, volume: 0.16 });
+          this._tone({ type: 'triangle', freqStart: 660, freqEnd: 660, duration: 0.3, volume: 0.08, delay: 0.08 });
+          count++;
+          break;
         case 'fuelCell':
           this._tone({ type: 'sine', freqStart: 660, freqEnd: 1320, duration: 0.16, volume: 0.16 });
           count++;

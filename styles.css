@@ -3612,3 +3612,53 @@ body {
     bottom: calc(var(--pad-b, 0px) + 12px);
   }
 }
+
+/* ---------------- Embers, crystals, the hell board (M10) ---------------- */
+.badge-chip.ember {
+  border-color: rgba(255, 140, 60, 0.6);
+  color: #ffc48a;
+}
+.ember-pill {
+  border-color: rgba(255, 140, 60, 0.5);
+  color: #ffd0a0;
+}
+.hud-crystals {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #ff8aa0;
+  font: 800 12px var(--font-mono);
+}
+.hud-crystals.hidden {
+  display: none;
+}
+.hud-crystals i {
+  width: 11px;
+  height: 14px;
+  background: linear-gradient(180deg, #ff8aa0, #ff2b4a 60%, #8a0016);
+  clip-path: polygon(50% 0, 100% 45%, 50% 100%, 0 45%);
+  filter: drop-shadow(0 0 4px rgba(255, 43, 74, 0.8));
+}
+.hell-board-title {
+  color: #ff9a5a;
+}
+.hell-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.hell-board div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(255, 90, 30, 0.08);
+  font: 700 10px var(--font-mono);
+  color: var(--muted);
+}
+.hell-board strong {
+  color: #ffe2c8;
+  font-size: 12px;
+}

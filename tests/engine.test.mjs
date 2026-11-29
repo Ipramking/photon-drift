@@ -430,7 +430,7 @@ test('levels: XP curve, level-up rewards and achievement payouts', () => {
   // achievements never pay twice
   const again = applyProgression(res.save, run, '2026-11-26', 0);
   assert.equal(again.newAchievements.length, 0);
-  assert.equal(ACHIEVEMENTS.length, 18);
+  assert.equal(ACHIEVEMENTS.length, 21); // +3 Underdrift achievements (M10)
 });
 
 test('daily streak: consecutive UTC days count up, a gap resets, same day pays once', () => {
@@ -1185,4 +1185,29 @@ test('real worlds: neon first, the Snow World from 2:30 for ~75 s, no neon-only 
   assert.equal(e.stats.worldsVisited, 1);
   const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
   assert.equal(sim.score, Math.round(e.score));
+});
+
+test('hell crystals: rare red crystals appear in runs and fill the 3 hell slots', async () => {
+  const { minutesToMeters } = await import('../src/config.js');
+  const e = new GameEngine(31);
+  e.startRun({ seed: 31, mode: 'endless' });
+  e.debugRun = false;
+  let crystals = 0;
+  const seen = new Set();
+  for (let i = 0; i < 120 * 60 * 3 && e.state === 'playing'; i++) {
+    e.player.invulnTimer = 1; // keep running through everything
+    for (const c of e.collectibles) {
+      if (c.kind === 'crystal' && !seen.has(c.id)) {
+        seen.add(c.id);
+        crystals++;
+        c.lane = e.player.lane;
+        c.x = e.player.x;
+      }
+    }
+    e._tick(PHYSICS.fixedDt);
+    if (e.hell) break;
+  }
+  assert.ok(e.distance > minutesToMeters(2), 'ran a while');
+  assert.ok(crystals >= 2, `crystals seen: ${crystals}`);
+  assert.ok(e.hellItems.length >= 1 && e.hellItems.length <= 3, 'picked into the hell slots');
 });

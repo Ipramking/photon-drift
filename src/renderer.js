@@ -1391,6 +1391,20 @@ export class NeonRenderer {
       ctx.beginPath();
       ctx.ellipse(pos.x, pos.y, rx * 0.45, r * 0.45, 0, 0, Math.PI * 2);
       ctx.fill();
+    } else if (item.kind === 'crystal') {
+      const r = Math.max(3, pos.scale * 0.42);
+      this._drawGlow(ctx, pos.x, pos.y, r * 2.4, '#ff2b4a', 0.7);
+      ctx.fillStyle = '#ff5a72';
+      ctx.strokeStyle = '#ffd0d8';
+      ctx.lineWidth = Math.max(1, pos.scale * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y - r * 1.3);
+      ctx.lineTo(pos.x + r * 0.8, pos.y);
+      ctx.lineTo(pos.x, pos.y + r * 1.3);
+      ctx.lineTo(pos.x - r * 0.8, pos.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     } else if (item.kind === 'repair') {
       const color = POWERUP_SPECS.repair.color;
       const r = Math.max(6, pos.scale * 0.66);

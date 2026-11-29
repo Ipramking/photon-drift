@@ -38,6 +38,8 @@ export function createDefaultSave() {
     peakSpeedKmh: 0,
     totalRuns: 0,
     shardsWallet: 0,
+    embers: 0, // Hell 2.0: earned only in the Underdrift, the only currency for weapons
+    hellStats: { fights: 0, wins: 0, deaths: 0, kills: 0, headshots: 0, bestKills: 0, embersEarned: 0 },
     dailyDate: getTodayKey(),
     dailyBestScore: 0,
 
@@ -195,6 +197,10 @@ export function loadSave() {
         p.event && typeof p.event.week === 'string'
           ? { week: p.event.week, tokens: Math.max(0, Math.floor(Number(p.event.tokens) || 0)), claimed: Math.max(0, Math.floor(Number(p.event.claimed) || 0)) }
           : { week: '', tokens: 0, claimed: 0 },
+      embers: Number.isFinite(p.embers) ? Math.max(0, Math.floor(p.embers)) : 0,
+      hellStats: Object.fromEntries(
+        ['fights', 'wins', 'deaths', 'kills', 'headshots', 'bestKills', 'embersEarned'].map((k) => [k, p.hellStats && Number.isFinite(p.hellStats[k]) ? Math.max(0, Math.floor(p.hellStats[k])) : 0]),
+      ),
       memoryStars:
         p.memoryStars && typeof p.memoryStars === 'object'
           ? Object.fromEntries(Object.entries(p.memoryStars).filter(([, v]) => Number.isInteger(v) && v >= 0 && v <= 3))
@@ -244,7 +250,7 @@ export function unlockOrEquipItem(save, category, itemId) {
     trail: { catalog: TRAILS, unlockedKey: 'unlockedTrails', selectedKey: 'selectedTrail' },
     palette: { catalog: PHASE_PALETTES, unlockedKey: 'unlockedPalettes', selectedKey: 'selectedPalette' },
     theme: { catalog: WORLD_THEMES, unlockedKey: 'unlockedThemes', selectedKey: 'selectedTheme' },
-    weapon: { catalog: WEAPON_CATALOG, unlockedKey: 'unlockedWeapons', selectedKey: 'selectedWeapon' },
+    weapon: { catalog: WEAPON_CATALOG, unlockedKey: 'unlockedWeapons', selectedKey: 'selectedWeapon', currency: 'embers' },
   };
   const cfg = maps[category];
   if (!cfg || !cfg.catalog[itemId]) return { save, ok: false, reason: 'invalid' };
@@ -258,13 +264,14 @@ export function unlockOrEquipItem(save, category, itemId) {
   }
 
   if (item.storyUnlock) return { save, ok: false, reason: 'story_locked' };
-  if (save.shardsWallet < item.cost) {
-    return { save, ok: false, reason: 'insufficient_shards', cost: item.cost };
+  const cur = cfg.currency || 'shardsWallet';
+  if ((save[cur] || 0) < item.cost) {
+    return { save, ok: false, reason: cur === 'embers' ? 'insufficient_embers' : 'insufficient_shards', cost: item.cost };
   }
 
   const next = {
     ...save,
-    shardsWallet: save.shardsWallet - item.cost,
+    [cur]: (save[cur] || 0) - item.cost,
     [cfg.unlockedKey]: [...unlocked, itemId],
     [cfg.selectedKey]: itemId,
   };
@@ -359,6 +366,20 @@ export function recordRunResult(save, snap) {
     peakSpeedKmh: Math.max(save.peakSpeedKmh || 0, snap.stats.peakSpeedKmh || 0),
     totalRuns: save.totalRuns + 1,
     shardsWallet: save.shardsWallet + totalShardsEarned,
+    // Hell 2.0: Embers and the hell board
+    embers: (save.embers || 0) + (snap.stats.embers || 0),
+    hellStats: (() => {
+      const h = { ...(save.hellStats || {}) };
+      const st = snap.stats;
+      h.fights = (h.fights || 0) + (st.underworldTrips || 0);
+      h.wins = (h.wins || 0) + (st.hellWins || 0);
+      h.deaths = (h.deaths || 0) + (snap.lastCrashKind === 'demon' ? 1 : 0);
+      h.kills = (h.kills || 0) + (st.demonsDefeated || 0);
+      h.headshots = (h.headshots || 0) + (st.headshots || 0);
+      h.bestKills = Math.max(h.bestKills || 0, st.bestFightKills || 0);
+      h.embersEarned = (h.embersEarned || 0) + (st.embers || 0);
+      return h;
+    })(),
     dailyDate: today,
     dailyBestScore: isDailyRun ? Math.max(prevDaily, runScore) : prevDaily,
     unlockedStoryIds: mergedStory,

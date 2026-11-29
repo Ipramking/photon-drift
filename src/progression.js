@@ -55,6 +55,9 @@ export const ACHIEVEMENTS = [
   { id: 'hardcore_5km', title: 'ONE LIFE', desc: 'Run 5 km in Hardcore', reward: 250, check: (r) => r.mode === 'hardcore' && r.distance >= 5000 },
   { id: 'daily_run', title: 'DAILY DRIFTER', desc: 'Finish a Daily run', reward: 60, check: (r) => r.mode === 'daily' },
   { id: 'streak_7', title: 'SEVEN NIGHTS', desc: 'Play 7 days in a row', reward: 300, check: (r, save) => (save.streak?.count || 0) >= 7 },
+  { id: 'underdrift', title: 'INTO THE UNDERDRIFT', desc: 'Fall into the Underdrift and face what waits there', reward: 100, check: (r) => (r.stats && r.stats.underworldTrips) > 0 },
+  { id: 'underdrift_win', title: 'WAY OUT', desc: 'Defeat every demon in an Underdrift fight', reward: 150, check: (r) => (r.stats && r.stats.hellWins) > 0 },
+  { id: 'headhunter', title: 'HEADHUNTER', desc: 'Land 25 headshots in the Underdrift', reward: 200, check: (r, save) => ((save.hellStats && save.hellStats.headshots) || 0) >= 25 },
   { id: 'shards_1000', title: 'HOARDER', desc: 'Bank 1,000 Lumens in total', reward: 200, check: (r, save) => (save.lifetimeShards || 0) >= 1000 },
 ];
 

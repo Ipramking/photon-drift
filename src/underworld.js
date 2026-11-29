@@ -148,6 +148,7 @@ export function tickUnderworld(e, dt) {
       if (arenaDone(h.arena) || h.t > 14) {
         setPhase(h, 'cut');
         e.stats.hellEmbersEarned = (e.stats.hellEmbersEarned || 0) + h.arena.embers;
+        e.stats.hellWins = (e.stats.hellWins || 0) + 1;
         e._emit('underworldTunnel');
       }
       break;

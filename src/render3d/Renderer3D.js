@@ -409,6 +409,12 @@ export class Renderer3D {
     this.shards = new THREE.InstancedMesh(coinGeo, this.shardMat, MAX_SHARDS);
     this.shards.frustumCulled = false;
     scene.add(this.shards);
+    // Hell power-up crystals (M10): rare red crystals, only used in the Underdrift
+    this.crystalMat = fresnelMaterial({ core: '#4a0010', rim: '#ff2b4a', power: 1.1, rimBoost: 3.4 });
+    this.crystals = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.36, 0), this.crystalMat, 8);
+    this.crystals.frustumCulled = false;
+    this.crystals.count = 0;
+    scene.add(this.crystals);
     // Weekly event memory chips (M8): gold hexagons
     this.tokenMat = fresnelMaterial({ core: '#2a0a40', rim: '#c77dff', power: 1.2, rimBoost: 3.2 }); // violet so they never read as Lumens
     const tokenGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 6);
@@ -1714,6 +1720,7 @@ export class Renderer3D {
     const yAxis = this._yAxis || (this._yAxis = new THREE.Vector3(0, 1, 0));
     let n = 0;
     let nt = 0;
+    let nc = 0;
     for (const list of this.powerups.values()) for (const m of list) m.used = false;
     this.shardMat.uniforms.uTime.value = time;
     for (let i = 0; i < engine.collectibles.length; i++) {
@@ -1721,6 +1728,15 @@ export class Renderer3D {
       const z = item.z + zShift;
       if (item.collected || z < -6 || z > farZ) continue;
       const bob = Math.sin(time * 5.2 + item.id) * 0.14;
+      if (item.kind === 'crystal') {
+        if (nc >= 8) continue;
+        q.setFromAxisAngle(yAxis, time * 2.2 + item.id);
+        s.set(0.85, 1.35, 0.85);
+        v.set(item.x, item.y + bob, -z);
+        tmpM.compose(v, q, s);
+        this.crystals.setMatrixAt(nc++, tmpM);
+        continue;
+      }
       if (item.kind === 'token') {
         if (nt >= 24) continue;
         q.setFromAxisAngle(yAxis, time * 3 + item.id);
@@ -1758,6 +1774,8 @@ export class Renderer3D {
     }
     this.shards.count = n;
     this.tokens.count = nt;
+    this.crystals.count = nc;
+    this.crystals.instanceMatrix.needsUpdate = true;
     this.tokens.instanceMatrix.needsUpdate = true;
     this.shards.instanceMatrix.needsUpdate = true;
     for (const list of this.powerups.values()) for (const m of list) if (!m.used) m.group.visible = false;

@@ -319,10 +319,10 @@ All of these are now in scope. The README milestones show when each lands.
 | **Beat-synced world** | Obstacles land on the music grid, sliders and hands move to the beat, and Hyper-Surge triggers the drop | M6 |
 | **Board ride** | Like the Subway Surfers hoverboard: double-tap to ride your Drift Board for 10 s with one free hit. Charges come from runs and missions. | M3 |
 | **Player level, XP, achievements, daily streak** | Every run gives XP; levels unlock cosmetics; achievements; login-streak rewards | M4 |
-| **Memory Runs** | Like Subway Surfers City's City Tour: short handcrafted courses per sector with 3 stars and objectives. Acts you've reached can be replayed here. | M8 |
-| **Weekly sector events** | A featured sector each week with collectible tokens and a reward track | M8 |
-| **Shareable run clip** | The last 10 s recorded from the game canvas, plus a result card, shared through the Android share sheet | M8 |
-| **Lobby photo mode** | Pose your runner, change the camera and sector, save a picture | M8 |
+| **Memory Runs** | Like Subway Surfers City's City Tour: short handcrafted courses per sector with 3 stars and objectives. Acts you've reached can be replayed here. | M8 ✓ (8 courses in the Story tab) |
+| **Weekly sector events** | A featured sector each week with collectible tokens and a reward track | M8 ✓ (memory chips) |
+| **Shareable run clip** | The last seconds of a run plus a result card, shared through the Android share sheet. Built as a re-play of the run's exact replay after it ends, so nothing is recorded during play (no heat). | M8 ✓ |
+| **Lobby photo mode** | Pose your runner, change the camera and sky, save a picture | M8 ✓ |
 | **Cloud save** | Progress tied to your leaderboard ID, restorable on a new phone with a recovery code | M6 |
 | **Left-handed layout + one-hand mode** | Mirrored buttons; a one-thumb control scheme | M4 |
 

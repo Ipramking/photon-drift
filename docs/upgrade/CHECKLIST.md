@@ -101,6 +101,15 @@ The milestone column shows when each part is due (see README → Milestones).
 | D2 Boss music + beat grid for gameplay | M6 | [x] | [x] | [ ] | sliders and hands land on the beat | *(Claude, 2026-11-28: music tempo follows the game beat (125 → 161 bpm), arches and pylons kick on the beat, sliders swing once per two bars, boss variation in encounters)*
 | D3 SFX pool, ducking, new sounds | M6 | [x] | [x] | [ ] | no clipping under shatter or boost spam | *(Claude, 2026-11-28: per-tick SFX cap, compressor, music ducks under crashes, hits and slams, new M5 sounds)*
 
+## Lane X · Live & Extras (M8)
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| X1 Memory Runs: 8 handcrafted courses, 3 stars each | M8 | [x] | [x] | [ ] | each course plays its fixed patterns and can be cleared | *(Claude, 2026-11-29: Story tab; stars = finish, 75% shards, no hits; 30 ◆ per new star)*
+| X2 Weekly sector events with a reward track | M8 | [x] | [x] | [ ] | Daily and replays stay identical | *(Claude, 2026-11-29: memory chips in the featured early sector, 10/25/50/100 tiers)*
+| X3 Shareable run clip | M8 | [x] | [x] | [ ] | an 8 s clip with a result card saves and shares | *(Claude, 2026-11-29: re-played from the run's replay after the run, MP4 where supported)*
+| X4 Lobby photo mode | M8 | [x] | [x] | [ ] | full-resolution picture saved to the gallery | *(Claude, 2026-11-29: poses, orbit, zoom, 5 skies, save/share)*
+| X5 Love theme track (owner request) | M8 | [x] | [x] | [ ] | plays in Settings and in Mirror Flats on AUTO | *(Claude, 2026-11-28: NEON HEARTS)*
+
 ## Lane U · Underworld (M9, planned, GAME-DESIGN §15)
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|

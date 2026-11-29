@@ -360,12 +360,40 @@ The owner asked for these to be planned now and built later (milestone M9 in the
 - The first time, a clear prompt shows: "GRAVITY FLIPPED: UP IS SLIDE, DOWN IS JUMP". Every entry and exit has a tell.
 - This is a deliberate, owner-requested exception to the Vertigo rule "controls never flip" (§7). It only happens inside chambers, is always announced, and never in Daily's first minutes.
 
-### 15.6 Real-world realms
-- Alongside the neon sectors: **real-world-looking places** (city streets and buildings, highways, bridges and more).
-- The neon world doesn't jump to reality. It **morphs**: over about 600 m the wireframes fill in with realistic materials, buildings and lighting, so you never feel teleported between realities.
-- Realms switch at random with the neon sectors, and the map has things you can interact with (signs, cars and props that react or break).
-- Ground breaking (15.1) stays in neon sectors.
-- **Main risk: phones.** Realistic materials cost more GPU, so realms must hold 60 fps at about 0.7 MP (see PERF.md). Plan: CC0 PBR textures and kits (Poly Haven, Kenney, Quaternius), baked lighting, no real-time shadows on phones.
+### 15.6 Real-world worlds (owner, 2026-11-29: replaces the earlier "realms" idea)
+**What the owner wants:** full **3D ground and buildings**, like Subway Surfers' city, for every theme: snow, lava/volcano, autumn (fall), a normal city, space, desert, ocean and more. Every run **starts in the abstract neon world and runs into the real ones**, all mixed. In each world the runner gets **that world's gear** and meets **that world's obstacles**: run into the snow world and you get a **snowboard**, ride the snow terrain and jump over snow-themed obstacles. The same applies to every real world.
+
+**How it is built** (everything in code, low-poly and instanced, like the rest of the game):
+1. **World framework:** a prop spawner that lines both sides of the track with 3D structures, per-world track surfaces, themed skins for every existing obstacle kind (same hitboxes, so fairness and the path test stay as they are), and per-world sky, weather, light and music.
+2. **Running into a world:** over about 400 m the neon grid materialises into the real ground (a dissolve band sweeps towards you), and the side structures build up from wireframe to solid. It never feels like a teleport.
+3. **World gear:** each world hands the runner a ride as it begins (a short "gear up" moment). It changes the look, animation, trail and sound. Any change to how the run plays must keep the generator's timing guarantees (tested).
+4. **Mixing:** the first minutes are always neon. After that, real worlds and neon sectors alternate at random, each world for about 2–3 km. The Underdrift still opens from any fall (in real worlds the gaps are crevasses, pits or broken bridges). Ground-breaking (15.1) stays neon only.
+
+| World | Ground and structures (3D) | Obstacles (themed skins) | Gear |
+|---|---|---|---|
+| Snow | packed snow, pine forests, log cabins, ski-lift towers, ice arches | snowmen and ice blocks, log fences, icicle beams, crevasses, snowcats | **Snowboard** (carving lean, powder spray) |
+| Volcano / lava | black basalt, lava rivers, basalt columns, temple ruins, lava falls | basalt pillars, fallen rock walls, fire jets, lava pits, magma carts | Heat-shield hoverboard |
+| Autumn | leafy road, maple and oak trees in red/orange, barns, fences, hay bales | tree trunks, hay-bale walls, low branches, creek gaps, tractors | Longboard (leaf trail) |
+| City | asphalt and kerbs, street blocks, lamps, bus stops, traffic lights | barriers, buses (trains), scaffold beams, open roadworks | Skateboard |
+| Desert | dunes, mesas, cacti, a roadside gas station | rock pillars, crates, wooden beams, sinkholes, trucks | Sandboard |
+| Space / moon | regolith, habitat modules, antennae, craters, Earth in the sky | cargo crates, fences, laser beams, craters, rovers | Jet boots (glide trail) |
+| Ocean coast | boardwalk and sand, palm trees, piers, a lighthouse | umbrellas, surfboard racks, low signs, pier gaps, trams | Surfboard on a hover-fin |
+
+**Phones:** shared materials, gradient lighting baked into the shaders, no real-time shadows on phones, fewer props at range. Each world must hold 60 fps at about 0.7 MP (PERF.md).
+
+**Build order:** the world framework first, then **Snow + snowboard** as the first world for the owner to review, then Volcano, Autumn, City, Desert, Space and Ocean.
+
+### 15.8 From runner to fighter: more ways in (owner asked for ideas, 2026-11-29). NEEDS THE OWNER'S PICK
+Today the only way into a fight is a fall into the Underdrift. Options for blending fights into the run, so it feels like one game:
+
+- **A. Brawl lanes (fight while you run).** Now and then an enemy stands in a lane on the track. Tap to strike it as you pass, for Lumens and score. Miss it and it acts like an obstacle. Combat becomes part of the everyday run.
+- **B. Sector boss / gatekeeper.** At some sector gates a guardian blocks the road. The run slows into a short arena on the track itself (same three lanes, same swipes), you beat it and sprint on with a reward. Lose and you take a hull hit and smash through.
+- **C. The Hunter (chase).** A recurring enforcer chases you from behind for about 20 s. Each clean dodge slows it down. If it catches you, you fight it on the move. If you outrun it, you get a bonus.
+- **D. Ambush in slow motion.** The world drops to slow motion for about 3 s as attackers leap in. You counter by striking the right lane at the right moment, then you are back to full speed.
+- **E. Red portals (choose your fight).** Glowing red portals on the track take you to the Underdrift on purpose for a fight round with bigger rewards (risk/reward), instead of only by falling.
+- **F. The bridge between them (for every option).** The same three lanes become the arena lanes, with the same gestures. A slow-motion beat, the camera swings from chase view to fight view, the runner draws the weapon, the music crossfades to the fight theme. After the fight: a 3-2-1 sprint-out and the camera swings back.
+
+**Recommendation:** F as the base for every fight, A as the everyday mix, and B as the highlight. C, D and E can follow later.
 
 ### 15.7 Owner answers (2026-11-29)
 1. **Hardcore:** a fall goes to the Underworld too.

@@ -383,7 +383,7 @@ The owner asked for these to be planned now and built later (milestone M9 in the
 
 **Build order:** the world framework first, then **Snow + snowboard** as the first world for the owner to review, then Volcano, Autumn, City, Desert, Space and Ocean.
 
-### 15.8 From runner to fighter: more ways in (owner asked for ideas, 2026-11-29). NEEDS THE OWNER'S PICK
+### 15.8 From runner to fighter: more ways in (owner asked for ideas, 2026-11-29). DECIDED: A and B scratched, F folded into Hell 2.0 (§16.13)
 Today the only way into a fight is a fall into the Underdrift. Options for blending fights into the run, so it feels like one game:
 
 - **A. Brawl lanes (fight while you run).** Now and then an enemy stands in a lane on the track. Tap to strike it as you pass, for Lumens and score. Miss it and it acts like an obstacle. Combat becomes part of the everyday run.
@@ -421,7 +421,7 @@ The current Underdrift is a lane fight: few demons (two early on), you stand in 
 - A fall into any gap **no longer costs health**. You always drop into the Underdrift and fight. **You only die there, if the demons kill you.**
 - You can **only leave once every enemy is dead.** The exit gate shows DEMONS LEFT and opens on the last kill.
 - After the fight: the escape tunnel, then back to the run. Proposal: keep the burning escape track as a short bonus sprint (about 12 s, light cells pay Embers) with **no fuel death**, because the owner wants the Underdrift to be the only place a fall can kill you.
-- Owner's line "falling into another gap after leaving hell doesn't count" needs confirming (16.13, Q1).
+- **Repeat falls (owner, 2026-11-29):** for the first few seconds after you come out of the Underdrift, a fall just bounces you back up. After that, **for 3 minutes, a fall is fatal**: you die instead of going back down. After those 3 minutes, every fall sends you to the Underdrift again, with no limit. The HUD shows the countdown ("FALLS ARE FATAL 2:41") so it is always fair.
 
 ### 16.3 Landscape fights and on-screen controls
 - On landing, the screen **turns to landscape automatically** and goes back to portrait after the fight. Android app: the activity orientation is switched through the bridge. Browsers: fullscreen + orientation lock where allowed, otherwise a "turn your phone" card. PC: no change.
@@ -437,10 +437,11 @@ The current Underdrift is a lane fight: few demons (two early on), you stand in 
 - A third-person camera behind the runner that follows and widens to keep nearby threats in view.
 
 ### 16.5 Enemies
-- **How many: one more per 500 m of the run** (owner rule), at least 2. At 10 km that is 20, at 30 km 60. Only about 6 are awake at once (phones and fairness); the rest wait in pits and portals and join as others fall. A cap is proposed in 16.13 (Q2).
+- **How many (owner rule): one more enemy per 500 m you ran in the Drift before the fall**, at least 2, **capped at 40** (owner OK'd the cap; past it the enemies get stronger instead). Note: at our speeds 500 m passes in about 6 s, so a fall at 1:30 (~6.6 km) means about 13 enemies and the cap arrives around 4–5 minutes in. Only about 6 are awake at once (phones and fairness); the rest wait in pits and portals and join as others fall.
 - **Scattered** around the arena. They idle and patrol until you enter their range, then **hunt you down and attack.** At most two or three attack at the same moment (attack tokens), and every attack is telegraphed.
 - **Roster** (unlocked by depth): Imp (fast claws), Brute (heavy, breaks guard), Wraith (teleports), Caster (fire bolts from range), Charger (rushes in lines), Shieldbearer (blocks from the front: hit the sides or back), Swarmers (small, in packs). Glowing **elites** later; **bosses** in the Tower.
 - **Readable:** health bars over every enemy, damage numbers, hit flashes, stagger and knockback, death animations, and **finishers** on enemies at low health.
+- **Models (owner, 2026-11-29): free CC0 rigged monster packs** (Quaternius, like the runners), with their own walk, attack, hit and death animations.
 
 ### 16.6 Combat
 - **Moves:** run, jump, slide (dodge), light combo (3 hits), heavy (hold), jump attack (a slam that hits around you), slide kick (knocks down).
@@ -495,15 +496,19 @@ A separate board for the Underdrift: total kills, headshots, most kills in one f
 ### 16.12 How it all fits (one loop)
 Run the Drift and its worlds (Lumens, hell crystals) → fall → fight in the Underdrift (Embers, kills) → back to the run → Lumens buy looks, boards and worlds; Embers buy and upgrade weapons → Hell Ground for depth and legendary gear → Multiplayer to race, climb and duel with friends. Every screen shows what you own, what it looks like, and what it costs.
 
-### 16.13 Open questions for the owner
-1. **"Falling into another gap after leaving hell doesn't count."** Which did you mean?
-   - (a) Every fall sends you back to hell, with no limit, and you only ever die there.
-   - (b) For a few seconds after you come back out, a fall doesn't send you down again (you bounce back up).
-   - (c) After one hell trip, the next fall ends the run.
-   (Claude's suggestion: **a + b together**.)
-2. **Enemy cap.** One per 500 m means 100 enemies at 50 km. Suggestion: the count grows to **40**, and past that the enemies get stronger (elites) instead of more numerous. That keeps fights to a few minutes.
-3. **Demon models.** Keep building them in code (as now), or use **free CC0 rigged monster packs** (the same source as the human runners), which come with proper walk, attack and death animations? Suggestion: **CC0 packs** for a real fighting-game feel.
-4. **Order.** Suggestion: build **Hell 2.0 (M10) before brawl lanes and sector bosses**, so those two reuse the new combat instead of the old lane fight.
+### 16.13 Owner answers (2026-11-29)
+1. **Repeat falls:** a few seconds of bounce-back protection right after leaving the Underdrift, then 3 minutes where a fall is fatal, then falls send you down again (no limit). See 16.2.
+2. **Enemy cap:** yes, 40. One more per 500 m run in the Drift (16.5).
+3. **Demon models:** free CC0 monster packs.
+4. **Brawl lanes and sector bosses:** scratched. The runner stays a pure runner; all fighting lives in the Underdrift, Hell Ground and Duel. The smooth hand-over (landscape turn, camera swing, weapon draw, music change) is part of Hell 2.0.
+5. **Multiplayer cost:** it can run on Cloudflare's free plan at hobby scale (16.14).
+
+### 16.14 Running multiplayer for free (checked against Cloudflare's docs, 2026-11-29)
+- Durable Objects (one per match room) are available on the **Workers Free plan** (SQLite-backed).
+- Free limits: 100,000 requests a day and 13,000 GB-s of compute a day. Each **incoming** WebSocket message counts as 1/20 of a request; outgoing messages are free. With the WebSocket Hibernation API, idle rooms cost nothing.
+- Our engine is deterministic, so a match only sends player inputs (a few small messages a second), not the game state. Estimate: about **60 billable requests per 3-minute race** (roughly 1,500 races a day) and about **180 per duel or co-op fight** (roughly 500 a day) before the free daily limit.
+- On the free plan, going over a limit does not bill: new matches fail until the reset at 00:00 UTC. If the game outgrows it, the Workers Paid plan starts at $5 a month.
+- The leaderboard (Workers + D1) also fits the free plan. Nothing is deployed without the owner's OK.
 
 ## 14. Research sources
 

@@ -173,7 +173,7 @@ export const CRAFTS = {
     id: 'blade',
     name: 'NOVA BLADE',
     tag: 'CYBER HOVER-JET',
-    perk: '+15% Flux Charge from shards & shatters',
+    perk: '+15% Flux Charge from Lumens & shatters',
     cost: 0,
     fluxMult: 1.15,
     laneSpringMult: 1.06,
@@ -184,7 +184,7 @@ export const CRAFTS = {
     id: 'prism',
     name: 'PRISM MATRIX',
     tag: 'CRYSTAL OCTAHEDRON',
-    perk: 'Passive shard pull field around craft',
+    perk: 'Passive Lumen pull field around craft',
     cost: 120,
     fluxMult: 1.05,
     laneSpringMult: 1.0,
@@ -210,7 +210,7 @@ export const RUNNERS = {
   kai: { id: 'kai', name: 'KAI VEGA', bioUnlock: null, bio: 'A night courier who was mid-delivery when the Architect folded the roads. Kai never stopped running, so Kai never faded. Archive-09 picked the only light still moving.', role: 'Courier, the hero', perk: 'Balanced in every way', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#1c1410', cost: 0 },
   dez: { id: 'dez', name: 'DEZ OKAFOR', bioUnlock: 'ch06_the_faded', bio: 'Built engines in the south docks and raced the harbour loop for money. When the Drift closed, she stripped her bike for a board and kept going. She swears she can hear the Architect breathing in the rails.', role: 'Street racer and mechanic from the south docks', perk: '+15% flux charge', perkCraft: 'blade', body: 'female', skin: 'dark', hair: 'hair_buns', hairTint: '#140d0a', cost: 0 },
   rio: { id: 'rio', name: 'RIO TANAKA', bioUnlock: 'ch06_the_faded', bio: 'Ran rooftops for fun before the city ran on light. Rio reads a road like a wall: every edge is a step. Rio was halfway faded when Archive-09 pulled him back.', role: 'Parkour artist', perk: 'Snappier lane changes, +20% close calls', perkCraft: 'wheel', body: 'male', skin: 'light', hair: 'hair_simpleparted', hairTint: '#0f0c0b', cost: 220 },
-  mira: { id: 'mira', name: 'MIRA SOL', bioUnlock: 'ch06_the_faded', bio: "A city-grid hacker who once rerouted a whole district's lights to spell her name. She knows the Architect's code better than anyone, which is why it fears her.", role: 'Hacker who bends light', perk: 'Pulls nearby shards in', perkCraft: 'prism', body: 'female', skin: 'light', hair: 'hair_long', hairTint: '#3a1d12', cost: 120 },
+  mira: { id: 'mira', name: 'MIRA SOL', bioUnlock: 'ch06_the_faded', bio: "A city-grid hacker who once rerouted a whole district's lights to spell her name. She knows the Architect's code better than anyone, which is why it fears her.", role: 'Hacker who bends light', perk: 'Pulls nearby Lumens in', perkCraft: 'prism', body: 'female', skin: 'light', hair: 'hair_long', hairTint: '#3a1d12', cost: 120 },
   echo: { id: 'echo', name: 'ECHO', bioUnlock: 'ch11_echo', bio: 'The version of you that stopped running. Echo remembers every run you never finished. Freed at 35:00, Echo runs beside you now, glitching at the edges.', role: 'The you that stopped running', perk: 'Balanced · unlocked by the story at 35:00', perkCraft: 'core', body: 'male', skin: 'dark', hair: 'hair_buzzed', hairTint: '#3b2a5a', cost: 0, storyUnlock: 'ch11_echo', glitch: true },
 };
 
@@ -711,7 +711,7 @@ export const GAME_MODES = {
     id: 'hardcore',
     name: 'HARDCORE',
     badge: '1 HULL',
-    desc: 'One hit ends it · no repairs · 2x shards',
+    desc: 'One hit ends it · no repairs · 2x Lumens',
     startSpeedBonus: 0,
     scoreMult: 1.5,
     shardMult: 2.0,
@@ -840,7 +840,7 @@ export const UPGRADES = {
 
 export const POWERUP_SPECS = {
   shield: { id: 'shield', label: 'AEGIS SHIELD', color: '#39ff14' },
-  magnet: { id: 'magnet', label: 'SHARD MAGNET', color: '#ffe066' },
+  magnet: { id: 'magnet', label: 'LUMEN MAGNET', color: '#ffe066' },
   chrono: { id: 'chrono', label: 'CHRONO SLOW', color: '#38bdf8' },
   multiplier: { id: 'multiplier', label: '2X OVERCLOCK', color: '#ff6d00' },
   ghost: { id: 'ghost', label: 'SPECTRAL GHOST', color: '#c77dff' },
@@ -1057,8 +1057,8 @@ Object.assign(OBSTACLE_SPECS, {
 // 0.6 s before it fires, costs at most one cell, never makes a chasm, and is logged in the
 // Story archive the first time you meet it (that first time it is slower and more obvious).
 export const TRAP_TYPES = [
-  { id: 'fakeSafe', minute: 16, name: 'FAKE SAFE LANE', answer: 'DODGE', desc: 'The lane with the shards sprouts a pillar.' },
-  { id: 'runaway', minute: 16.25, name: 'RUNAWAY SHARDS', answer: 'NOTHING — IT IS A TROLL', desc: 'A shard line scatters as you reach it.' },
+  { id: 'fakeSafe', minute: 16, name: 'FAKE SAFE LANE', answer: 'DODGE', desc: 'The lane with the Lumens sprouts a pillar.' },
+  { id: 'runaway', minute: 16.25, name: 'RUNAWAY LUMENS', answer: 'NOTHING — IT IS A TROLL', desc: 'A Lumen line scatters as you reach it.' },
   { id: 'crumble', minute: 16.75, name: 'CRUMBLING ROAD', answer: 'JUMP', desc: 'Tiles ahead drop into a shallow pit.' },
   { id: 'ceiling', minute: 17.5, name: 'CEILING DROP', answer: 'SLIDE', desc: 'A gantry falls from above.' },
   { id: 'laneSwap', minute: 18.5, name: 'LANE-SWAP GLITCH', answer: 'RE-READ AND DODGE', desc: 'Two lanes swap what is in them.' },
@@ -1108,10 +1108,10 @@ export const MEMORY_RUNS = [
 // reward track.
 // ---------------------------------------------------------------------------
 export const EVENT_TIERS = [
-  { need: 10, shards: 100, boardCharges: 0, label: '+100 ◆' },
+  { need: 10, shards: 100, boardCharges: 0, label: '+100 LUMENS' },
   { need: 25, shards: 0, boardCharges: 2, label: '+2 BOARD RIDES' },
-  { need: 50, shards: 250, boardCharges: 0, label: '+250 ◆' },
-  { need: 100, shards: 600, boardCharges: 1, label: '+600 ◆ +1 BOARD RIDE' },
+  { need: 50, shards: 250, boardCharges: 0, label: '+250 LUMENS' },
+  { need: 100, shards: 600, boardCharges: 1, label: '+600 LUMENS +1 BOARD RIDE' },
 ];
 // the rotation skips the very first sector (everyone sees it every run anyway)
 // only sectors met in the first 20 minutes, so everyone can take part

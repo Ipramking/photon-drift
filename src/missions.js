@@ -1,8 +1,8 @@
 export const MISSION_CATALOG = [
   {
     id: 'shards_25',
-    title: 'SHARD HARVEST',
-    desc: 'Collect 25 shards across runs',
+    title: 'LUMEN HARVEST',
+    desc: 'Collect 25 Lumens across runs',
     stat: 'shards',
     target: 25,
     reward: 50,
@@ -56,7 +56,7 @@ export const MISSION_CATALOG = [
   {
     id: 'shards_80',
     title: 'NEON MAGNET',
-    desc: 'Collect 80 shards across runs',
+    desc: 'Collect 80 Lumens across runs',
     stat: 'shards',
     target: 80,
     reward: 100,

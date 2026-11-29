@@ -838,8 +838,11 @@ export class SynthAudio {
           if (now - this._lastSfxAt < 0.045) break;
           this._lastSfxAt = now;
           const idx = Math.min(PENTATONIC_SEMITONES.length - 1, (ev.combo || 1) % PENTATONIC_SEMITONES.length);
-          const freq = 523.25 * Math.pow(2, PENTATONIC_SEMITONES[idx] / 12);
-          this._tone({ type: 'sine', freqStart: freq, freqEnd: freq * 1.04, duration: 0.1, volume: 0.18 });
+          const freq = 783.99 * Math.pow(2, PENTATONIC_SEMITONES[idx] / 12);
+          // a minted coin: a bright strike, then a ringing fifth with a faint metallic partial
+          this._tone({ type: 'triangle', freqStart: freq, freqEnd: freq, duration: 0.05, volume: 0.12 });
+          this._tone({ type: 'sine', freqStart: freq * 1.5, freqEnd: freq * 1.5, duration: 0.16, volume: 0.1, delay: 0.04 });
+          this._tone({ type: 'sine', freqStart: freq * 2.76, freqEnd: freq * 2.74, duration: 0.1, volume: 0.03, delay: 0.04 });
           count++;
           break;
         }

@@ -2815,3 +2815,29 @@ body {
   transform: translateX(-50%);
   pointer-events: none;
 }
+
+/* ---------------- LUMENS coin icon (M9) ---------------- */
+.lm {
+  display: inline-block;
+  width: 1.05em;
+  height: 1.05em;
+  flex: none;
+  vertical-align: -0.17em;
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><radialGradient id='g' cx='.36' cy='.3' r='.78'><stop offset='0' stop-color='%23fff4c8'/><stop offset='.42' stop-color='%23f2bf45'/><stop offset='.8' stop-color='%23b57a16'/><stop offset='1' stop-color='%236e450a'/></radialGradient><radialGradient id='c'><stop offset='0' stop-color='%23ffffff'/><stop offset='.55' stop-color='%23fff1b0'/><stop offset='1' stop-color='%23ffd76a'/></radialGradient></defs><circle cx='16' cy='16' r='15.6' fill='%236e450a'/><circle cx='16' cy='16' r='14.4' fill='url(%23g)'/><circle cx='16' cy='16' r='11.8' fill='none' stroke='%238d5c10' stroke-width='.9' opacity='.75'/><circle cx='16' cy='16' r='7.6' fill='url(%23c)'/><circle cx='16' cy='16' r='7.6' fill='none' stroke='%23a06a12' stroke-width='.8'/><path d='M12.9 10.6h2.6v8.3h4.4v2.5h-7z' fill='%23a46c12'/></svg>") center / contain no-repeat;
+  filter: drop-shadow(0 0 0.22em rgba(255, 196, 80, 0.55));
+}
+.wallet-pill .lm {
+  width: 1.25em;
+  height: 1.25em;
+}
+.hud-lumens {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #ffe2a0;
+  font: 800 12px var(--font-mono);
+}
+.hud-lumens .lm {
+  width: 14px;
+  height: 14px;
+}

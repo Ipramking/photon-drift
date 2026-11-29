@@ -21,6 +21,8 @@ import {
   TRAIL_VERT,
   WEATHER_FRAG,
   WEATHER_VERT,
+  COIN_FRAG,
+  COIN_VERT,
 } from './shaders.js';
 import { PostPipeline } from './post.js';
 import { buildCraft, buildDrone, buildHand, buildPowerup, fresnelMaterial, hdr } from './models.js';
@@ -34,6 +36,7 @@ const MAX_DECALS = 64;
 const MAX_RAMPS = 8;
 const SWING_PIVOT_Y = 7.4;
 const MAX_SHARDS = 140;
+const COIN_RADIUS = 0.27;
 const MAX_POINTS = 256;
 const TRAIL_N = 48;
 const RING_POOL = 14;
@@ -387,12 +390,19 @@ export class Renderer3D {
     scene.add(this.decals);
 
     // Collectibles
-    this.shardMat = fresnelMaterial({ core: '#e8ffff', rim: '#00f5ff', power: 1.3, rimBoost: 2.8 });
-    this.shards = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.3, 0), this.shardMat, MAX_SHARDS);
+    // LUMENS (M9): minted gold coins (the old prism shards, same item underneath)
+    this.shardMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uRadius: { value: COIN_RADIUS }, uGlow: { value: new THREE.Color('#fff2c4') }, uBend: BEND },
+      vertexShader: COIN_VERT,
+      fragmentShader: COIN_FRAG,
+    });
+    const coinGeo = new THREE.CylinderGeometry(COIN_RADIUS, COIN_RADIUS, 0.055, 30, 1);
+    coinGeo.rotateX(Math.PI / 2); // faces the runner at rest
+    this.shards = new THREE.InstancedMesh(coinGeo, this.shardMat, MAX_SHARDS);
     this.shards.frustumCulled = false;
     scene.add(this.shards);
     // Weekly event memory chips (M8): gold hexagons
-    this.tokenMat = fresnelMaterial({ core: '#5a3a00', rim: '#ffd166', power: 1.2, rimBoost: 3.2 });
+    this.tokenMat = fresnelMaterial({ core: '#2a0a40', rim: '#c77dff', power: 1.2, rimBoost: 3.2 }); // violet so they never read as Lumens
     const tokenGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 6);
     tokenGeo.rotateX(Math.PI / 2);
     this.tokens = new THREE.InstancedMesh(tokenGeo, this.tokenMat, 24);
@@ -1632,7 +1642,7 @@ export class Renderer3D {
     let n = 0;
     let nt = 0;
     for (const list of this.powerups.values()) for (const m of list) m.used = false;
-    this.shardMat.uniforms.uRim.value.copy(this._color(engine.getPalette().cyan.primary));
+    this.shardMat.uniforms.uTime.value = time;
     for (let i = 0; i < engine.collectibles.length; i++) {
       const item = engine.collectibles[i];
       const z = item.z + zShift;
@@ -1649,8 +1659,8 @@ export class Renderer3D {
       }
       if (item.kind === 'shard') {
         if (n >= MAX_SHARDS) continue;
-        q.setFromAxisAngle(yAxis, time * 4.5 + item.id);
-        s.set(0.75, 1.3, 0.75);
+        q.setFromAxisAngle(yAxis, time * 3.2 + item.id);
+        s.set(1, 1, 1);
         v.set(item.x, item.y + bob, -z);
         tmpM.compose(v, q, s);
         this.shards.setMatrixAt(n++, tmpM);

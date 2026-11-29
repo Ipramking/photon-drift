@@ -55,7 +55,7 @@ export const ACHIEVEMENTS = [
   { id: 'hardcore_5km', title: 'ONE LIFE', desc: 'Run 5 km in Hardcore', reward: 250, check: (r) => r.mode === 'hardcore' && r.distance >= 5000 },
   { id: 'daily_run', title: 'DAILY DRIFTER', desc: 'Finish a Daily run', reward: 60, check: (r) => r.mode === 'daily' },
   { id: 'streak_7', title: 'SEVEN NIGHTS', desc: 'Play 7 days in a row', reward: 300, check: (r, save) => (save.streak?.count || 0) >= 7 },
-  { id: 'shards_1000', title: 'HOARDER', desc: 'Bank 1,000 shards in total', reward: 200, check: (r, save) => (save.lifetimeShards || 0) >= 1000 },
+  { id: 'shards_1000', title: 'HOARDER', desc: 'Bank 1,000 Lumens in total', reward: 200, check: (r, save) => (save.lifetimeShards || 0) >= 1000 },
 ];
 
 function dayBefore(dayKey) {

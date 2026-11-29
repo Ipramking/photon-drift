@@ -1375,24 +1375,21 @@ export class NeonRenderer {
     if (fade < 0.95) ctx.globalAlpha = fade;
 
     if (item.kind === 'shard') {
-      const shardColor = engine.getPalette().cyan.primary;
-      const r = Math.max(2.6, pos.scale * 0.35);
-      const rx = Math.max(1.6, Math.abs(Math.cos(time * 4.5 + item.id)) * r * 0.88);
-
-      // Fast pre-baked glow sprite instead of createRadialGradient!
-      this._drawGlow(ctx, pos.x, pos.y, r * 2.1, shardColor, 0.55);
-
-      ctx.fillStyle = '#e8ffff';
-      ctx.strokeStyle = shardColor;
-      ctx.lineWidth = Math.max(1.2, pos.scale * 0.042);
+      // LUMEN coin: a gold disc that spins (width follows the turn), with a light core
+      const r = Math.max(2.6, pos.scale * 0.3);
+      const rx = Math.max(1.1, Math.abs(Math.cos(time * 3.2 + item.id)) * r);
+      this._drawGlow(ctx, pos.x, pos.y, r * 2.1, '#ffcf55', 0.5);
+      ctx.fillStyle = '#f2bf45';
+      ctx.strokeStyle = '#8d5c10';
+      ctx.lineWidth = Math.max(1, pos.scale * 0.03);
       ctx.beginPath();
-      ctx.moveTo(pos.x, pos.y - r * 1.22);
-      ctx.lineTo(pos.x + rx, pos.y);
-      ctx.lineTo(pos.x, pos.y + r * 1.22);
-      ctx.lineTo(pos.x - rx, pos.y);
-      ctx.closePath();
+      ctx.ellipse(pos.x, pos.y, rx, r, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#fff6d0';
+      ctx.beginPath();
+      ctx.ellipse(pos.x, pos.y, rx * 0.45, r * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
     } else if (item.kind === 'repair') {
       const color = POWERUP_SPECS.repair.color;
       const r = Math.max(6, pos.scale * 0.66);

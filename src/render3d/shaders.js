@@ -440,6 +440,71 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// ---------------------------------------------------------------- LUMEN coin (M9): minted gold, milled edge, embossed L on a glowing core
+export const COIN_VERT = /* glsl */ `
+${BEND_GLSL}
+varying vec3 vN; varying vec3 vV; varying vec3 vLocal; varying vec3 vLN;
+void main() {
+  vLocal = position; vLN = normal;
+  #ifdef USE_INSTANCING
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+  #else
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vN = normalize(mat3(modelMatrix) * normal);
+  #endif
+  vV = normalize(cameraPosition - wp.xyz);
+  wp.xyz = bendWorld(wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+export const COIN_FRAG = /* glsl */ `
+uniform float uTime; uniform float uRadius; uniform vec3 uGlow;
+varying vec3 vN; varying vec3 vV; varying vec3 vLocal; varying vec3 vLN;
+// a cheap studio "environment" so the metal reads as polished gold without an env map
+vec3 studio(vec3 r) {
+  float up = r.y * 0.5 + 0.5;
+  vec3 e = mix(vec3(0.12, 0.06, 0.02), vec3(1.0, 0.88, 0.6), smoothstep(0.3, 0.8, up));
+  e += vec3(1.3, 1.1, 0.8) * pow(max(0.0, dot(r, normalize(vec3(-0.45, 0.7, 0.55)))), 18.0);
+  return e;
+}
+void main() {
+  vec3 n = normalize(vN);
+  vec3 v = normalize(vV);
+  vec3 gold = vec3(1.0, 0.74, 0.3);
+  vec3 metal = gold * studio(reflect(-v, n)) * 1.15 + gold * 0.12;
+  vec3 col;
+  if (abs(vLN.z) > 0.5) {
+    vec2 p = vLocal.xy / uRadius;
+    if (vLN.z < 0.0) p.x = -p.x; // the back face reads the right way round too
+    float r = length(p);
+    float lip = smoothstep(0.83, 0.87, r);
+    float groove = smoothstep(0.76, 0.8, r) * (1.0 - smoothstep(0.8, 0.84, r));
+    float sun = 0.86 + 0.14 * sin(atan(p.y, p.x) * 40.0);
+    col = metal * mix(sun, 1.2, lip) * (1.0 - groove * 0.6);
+    // the light core with an embossed L
+    vec2 q = p / 0.44;
+    float lv = step(-0.4, q.x) * step(q.x, -0.08) * step(-0.52, q.y) * step(q.y, 0.56);
+    float lh = step(-0.4, q.x) * step(q.x, 0.44) * step(-0.52, q.y) * step(q.y, -0.22);
+    float L = max(lv, lh);
+    float core = 1.0 - smoothstep(0.4, 0.46, r);
+    float ring = smoothstep(0.38, 0.44, r) * (1.0 - smoothstep(0.44, 0.5, r));
+    vec3 light = uGlow * (1.7 + 0.35 * sin(uTime * 6.0)) * (1.0 - 0.55 * smoothstep(0.0, 0.44, r));
+    col = mix(col, light, core * (1.0 - L));
+    col = mix(col, metal * 1.25, core * L);
+    col *= 1.0 - ring * 0.55;
+  } else {
+    // milled edge
+    float a = atan(vLocal.y, vLocal.x);
+    float mill = 0.55 + 0.45 * step(0.5, fract(a * 9.549));
+    col = metal * mill * 0.9;
+  }
+  col += gold * pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 3.0) * 0.5;
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 // ---------------------------------------------------------------- particles + weather (points)
 export const POINTS_VERT = /* glsl */ `
 ${BEND_GLSL}

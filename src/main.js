@@ -165,6 +165,7 @@ const el = {
   goDistance: document.getElementById('go-distance'),
   goCombo: document.getElementById('go-combo'),
   goShards: document.getElementById('go-shards'),
+  hudLumens: document.getElementById('hud-lumens'),
   goBreaks: document.getElementById('go-breaks'),
   goClose: document.getElementById('go-close'),
   goBoosts: document.getElementById('go-boosts'),
@@ -513,7 +514,7 @@ const RUNNER_ROSTER = [
   { name: 'KAI VEGA', role: 'Courier, the hero', perk: 'Balanced in every way' },
   { name: 'DEZ OKAFOR', role: 'Street racer and mechanic from the south docks', perk: '+15% flux charge' },
   { name: 'RIO TANAKA', role: 'Parkour artist', perk: 'Snappier lane changes, +20% close calls' },
-  { name: 'MIRA SOL', role: 'Hacker who bends light', perk: 'Pulls nearby shards in' },
+  { name: 'MIRA SOL', role: 'Hacker who bends light', perk: 'Pulls nearby Lumens in' },
   { name: 'ECHO', role: 'The version of you that stopped running', perk: 'Glitch traps warn earlier · story unlock at 35:00' },
 ];
 
@@ -536,7 +537,7 @@ function renderRunnersPanel() {
         ? '<span class="badge-chip owned">SELECT</span>'
         : r.storyUnlock
           ? '<span class="badge-chip cost">STORY 35:00</span>'
-          : `<span class="badge-chip cost">&#9670; ${r.cost}</span>`;
+          : `<span class="badge-chip cost"><i class="lm" aria-hidden="true"></i> ${r.cost}</span>`;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `select-card runner-card ${selected ? 'equipped' : ''} ${unlocked ? '' : 'locked'}`;
@@ -555,7 +556,7 @@ function renderRunnersPanel() {
         syncHomeUI();
         renderDrawer();
       } else {
-        showToast(res.reason === 'story_locked' ? 'Echo joins you in the story at 35:00.' : `Not enough shards (needs ${res.cost}).`);
+        showToast(res.reason === 'story_locked' ? 'Echo joins you in the story at 35:00.' : `Not enough Lumens (needs ${res.cost}).`);
       }
     });
     grid.appendChild(btn);
@@ -566,7 +567,7 @@ function renderRunnersPanel() {
 function renderBoardCharges() {
   const charges = save.boardCharges || 0;
   const div = card(`<div class="mission-top"><div class="mission-title">DRIFT BOARD CHARGES · ${charges}/${BOARD_RIDE.maxCharges}</div>
-    <button class="seg-btn active" id="buy-board" type="button">BUY 1 · &#9670; ${BOARD_RIDE.price}</button></div>
+    <button class="seg-btn active" id="buy-board" type="button">BUY 1 · <i class="lm" aria-hidden="true"></i> ${BOARD_RIDE.price}</button></div>
     <div class="mission-desc">Double-tap (or B) during a run to ride your board for ${BOARD_RIDE.seconds} s. It takes one hit for you. Level-ups give a free charge.</div>`);
   div.querySelector('#buy-board').addEventListener('click', () => {
     const res = buyBoardCharge(save);
@@ -576,7 +577,7 @@ function renderBoardCharges() {
       syncHomeUI();
       renderDrawer();
     } else {
-      showToast(res.reason === 'maxed' ? 'Board charges are full.' : `Not enough shards (needs ${BOARD_RIDE.price}).`);
+      showToast(res.reason === 'maxed' ? 'Board charges are full.' : `Not enough Lumens (needs ${BOARD_RIDE.price}).`);
     }
   });
 }
@@ -764,7 +765,7 @@ function renderAchievementsList() {
   for (const a of ACHIEVEMENTS) {
     const done = Boolean(unlocked[a.id]);
     card(`<div class="mission-top"><div class="mission-title" style="${done ? '' : 'opacity:0.6'}">${a.title}</div>
-      <span class="badge-chip ${done ? 'equipped' : 'owned'}">${done ? 'UNLOCKED' : `+${a.reward} &#9670;`}</span></div>
+      <span class="badge-chip ${done ? 'equipped' : 'owned'}">${done ? 'UNLOCKED' : `+${a.reward} <i class="lm" aria-hidden="true"></i>`}</span></div>
       <div class="mission-desc">${a.desc}</div>`, done ? 'achieved' : '');
   }
 }
@@ -820,7 +821,7 @@ function renderHangarGrid(category) {
     let badgeHtml = '';
     if (isEquipped) badgeHtml = '<span class="badge-chip equipped">EQUIPPED</span>';
     else if (isUnlocked) badgeHtml = '<span class="badge-chip owned">SELECT</span>';
-    else badgeHtml = `<span class="badge-chip cost">&#9670; ${item.cost}</span>`;
+    else badgeHtml = `<span class="badge-chip cost"><i class="lm" aria-hidden="true"></i> ${item.cost}</span>`;
 
     let extraHtml = '';
     if (category === 'craft') {
@@ -878,7 +879,7 @@ function renderMissionsList() {
           <div class="mission-title">${spec.title}</div>
           <div class="mission-desc">${spec.desc}</div>
         </div>
-        <span class="badge-chip cost">+&#9670; ${spec.reward}</span>
+        <span class="badge-chip cost">+<i class="lm" aria-hidden="true"></i> ${spec.reward}</span>
       </div>
       <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
       <div class="mission-desc">${Math.min(slot.progress, spec.target)} / ${spec.target} (${pct}%)</div>
@@ -992,7 +993,7 @@ function renderUpgradesList() {
           <div class="upgrade-desc">${spec.desc}</div>
         </div>
         <button class="btn-buy" type="button" ${maxed || !canAfford ? 'disabled' : ''}>
-          ${maxed ? 'MAXED' : `&#9670; ${nextCost}`}
+          ${maxed ? 'MAXED' : `<i class="lm" aria-hidden="true"></i> ${nextCost}`}
         </button>
       </div>
       <div class="level-pips">${pips}</div>
@@ -1126,7 +1127,7 @@ function renderSettingsPanel() {
     },
     {
       title: 'SOUND EFFECTS',
-      desc: 'Shards, phase shatters, boosts & alerts',
+      desc: 'Lumens, phase shatters, boosts & alerts',
       options: [
         { id: 'on', label: 'ON' },
         { id: 'off', label: 'OFF' },
@@ -1975,7 +1976,7 @@ function handleCrashOverlay(snap) {
     const reward = Math.max(0, stars - before) * MEMORY_STAR_REWARD;
     save = { ...save, memoryStars: { ...(save.memoryStars || {}), [snap.courseId]: Math.max(before, stars) }, shardsWallet: save.shardsWallet + reward };
     persistSave(save);
-    memoryNote = `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  ·  finish ${marks[0] ? '✓' : '✗'}  ·  shards ${Math.round(shardShare * 100)}% ${marks[1] ? '✓' : '✗'}  ·  no hits ${marks[2] ? '✓' : '✗'}${reward ? `  ·  +${reward} ◆ for new stars` : ''}`;
+    memoryNote = `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  ·  finish ${marks[0] ? '✓' : '✗'}  ·  Lumens ${Math.round(shardShare * 100)}% ${marks[1] ? '✓' : '✗'}  ·  no hits ${marks[2] ? '✓' : '✗'}${reward ? `  ·  +${reward} ◆ for new stars` : ''}`;
     if (course) memoryTitle = course.name;
   }
   const goTitle = document.getElementById('gameover-title');
@@ -1985,12 +1986,12 @@ function handleCrashOverlay(snap) {
   el.gameoverRecord.classList.toggle('hidden', !result.isNewBest);
   el.gameoverPayout.textContent =
     result.missionBonusShards > 0
-      ? `+${formatInt(result.totalShardsEarned)} SHARDS (+${result.missionBonusShards} MISSION BONUS!)`
-      : `+${formatInt(result.totalShardsEarned)} SHARDS BANKED`;
+      ? `+${formatInt(result.totalShardsEarned)} LUMENS (+${result.missionBonusShards} MISSION BONUS!)`
+      : `+${formatInt(result.totalShardsEarned)} LUMENS BANKED`;
 
   const toasts = [
-    ...result.completedMissions.map((m) => `<div class="mission-toast">MISSION COMPLETE: ${m.title} (+${m.reward} &#9670;)</div>`),
-    ...(result.newAchievements || []).map((a) => `<div class="mission-toast achievement">ACHIEVEMENT: ${a.title} (+${a.reward} &#9670;)</div>`),
+    ...result.completedMissions.map((m) => `<div class="mission-toast">MISSION COMPLETE: ${m.title} (+${m.reward} <i class="lm" aria-hidden="true"></i>)</div>`),
+    ...(result.newAchievements || []).map((a) => `<div class="mission-toast achievement">ACHIEVEMENT: ${a.title} (+${a.reward} <i class="lm" aria-hidden="true"></i>)</div>`),
   ];
   if (toasts.length > 0) {
     el.gameoverMissions.classList.remove('hidden');
@@ -2014,8 +2015,8 @@ function handleCrashOverlay(snap) {
   el.goLevel.textContent = `LEVEL ${lvAfter.level}`;
   el.goXpFill.style.transform = `scaleX(${(lvAfter.into / lvAfter.needed).toFixed(3)})`;
   const notes = [];
-  for (const up of result.levelUps || []) notes.push(`LEVEL ${up.level}! +${up.reward} ◆`);
-  if (result.streakBonus) notes.push(`DAY ${save.streak?.count || 1} STREAK +${result.streakBonus} ◆`);
+  for (const up of result.levelUps || []) notes.push(`LEVEL ${up.level}! +${up.reward} <i class="lm" aria-hidden="true"></i>`);
+  if (result.streakBonus) notes.push(`DAY ${save.streak?.count || 1} STREAK +${result.streakBonus} <i class="lm" aria-hidden="true"></i>`);
   if (memoryNote) notes.unshift(memoryNote);
   if (eventNote) notes.unshift(eventNote);
   el.goXpNotes.innerHTML = notes.map((n) => `<span>${n}</span>`).join('');
@@ -2092,6 +2093,11 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     if (snap.score !== hudCache.score) {
       hudCache.score = snap.score;
       el.hudScore.textContent = formatInt(snap.score);
+    }
+    const lum = snap.stats ? snap.stats.shards : 0;
+    if (lum !== hudCache.lumens) {
+      hudCache.lumens = lum;
+      el.hudLumens.textContent = formatInt(lum);
     }
     const bestVal = Math.max(save.bestScore, snap.score);
     if (bestVal !== hudCache.best) {

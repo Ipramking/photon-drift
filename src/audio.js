@@ -847,6 +847,18 @@ export class SynthAudio {
           count++;
           break;
         }
+        // ---- gravity chambers (M9)
+        case 'gravityWarn':
+          this._tone({ type: 'square', freqStart: 880, freqEnd: 880, duration: 0.12, volume: 0.1 });
+          this._tone({ type: 'square', freqStart: 660, freqEnd: 660, duration: 0.12, volume: 0.1, delay: 0.16 });
+          this._tone({ type: 'square', freqStart: 880, freqEnd: 880, duration: 0.12, volume: 0.1, delay: 0.32 });
+          count++;
+          break;
+        case 'gravityFlip':
+          this._tone({ type: 'sine', freqStart: ev.on ? 180 : 720, freqEnd: ev.on ? 720 : 180, duration: 0.55, volume: 0.2 });
+          this._playNoise(now, 0.4, 0.12, this.sfxGain);
+          count++;
+          break;
         // ---- the Underdrift (M9)
         case 'hellAttack': {
           const ranged = ev.kind === 'ranged';

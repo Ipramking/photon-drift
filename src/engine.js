@@ -13,6 +13,8 @@ import {
   WEAPON_BY_ID,
   WORLD_THEMES,
   getEncounterWindow,
+  getGravityWindow,
+  gravityCalm,
   getActForDistance,
   getBiomeStateForDistance,
   getDailySeed,
@@ -284,6 +286,8 @@ export class GameEngine {
     this.lastTickDz = 0;
     this.renderZShift = 0;
     this.debugRun = false;
+    this.gravityFlipped = false; // gravity chambers (M9): up = slide, down = jump, left/right swap
+    this.gravityWarnK = -1;
     this.hell = null; // the Underdrift (M9)
     this.hellTrips = 0;
     this.sectorOverride = null;
@@ -455,6 +459,7 @@ export class GameEngine {
     this._rec(delta < 0 ? 1 : 2);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
     if (inHellScene(this)) return hellMove(this, delta);
+    if (this.gravityFlipped) delta = -delta; // the view is upside down: screen-left stays left
     const nextLane = clamp(this.player.lane + delta, LANES[0], LANES[LANES.length - 1]);
     if (nextLane === this.player.lane) return false;
     this.player.lane = nextLane;
@@ -469,6 +474,11 @@ export class GameEngine {
       hellAttack(this, true);
       return false;
     }
+    if (this.gravityFlipped) return this._slide(false); // swipe up = slide on the ceiling
+    return this._jumpNow();
+  }
+
+  _jumpNow() {
     this.player.jumpBufferTimer = PHYSICS.jumpBufferTime;
     return this._tryConsumeJump();
   }
@@ -497,6 +507,11 @@ export class GameEngine {
       hellBlock(this, held);
       return false;
     }
+    if (this.gravityFlipped) return this._jumpNow(); // swipe down = jump on the ceiling
+    return this._slide(held);
+  }
+
+  _slide(held) {
     const p = this.player;
     p.duckHeld = held;
     if (!p.grounded && p.y > p.groundY + 0.15) {
@@ -747,6 +762,7 @@ export class GameEngine {
     }
 
     if (!modeSpec.noEncounters && !this.hell) this._updateEncounter();
+    this._updateGravity(modeSpec);
     if (this.hell) {
       tickEscape(this, dt);
       if (this.state !== 'playing') return;
@@ -887,6 +903,25 @@ export class GameEngine {
     if (modeSpec.id === 'tutorial') this._updateTutorial();
   }
 
+  /** Gravity chambers (M9, §15.5): announce, flip, restore. Not in tutorials, Memory Runs or the Underdrift. */
+  _updateGravity(modeSpec) {
+    const w = this.course || this.hell || modeSpec.id === 'tutorial' ? null : getGravityWindow(this.distance, this._gw || (this._gw = {}));
+    if (w && w.warn && this.gravityWarnK !== w.k) {
+      this.gravityWarnK = w.k;
+      this.bannerOverride = { name: 'GRAVITY CHAMBER', subtitle: 'UP IS SLIDE · DOWN IS JUMP' };
+      this.actBannerTimer = 2.6;
+      this._emit('gravityWarn');
+    }
+    const on = Boolean(w && w.active);
+    if (on === this.gravityFlipped) return;
+    this.gravityFlipped = on;
+    const p = this.player;
+    p.duckHeld = false;
+    if (on) this.stats.gravityChambers = (this.stats.gravityChambers || 0) + 1;
+    this._spawnPopup(on ? 'GRAVITY FLIPPED' : 'GRAVITY RESTORED', p.x, p.y + 1.9, '#9ff7ff');
+    this._emit('gravityFlip', { on });
+  }
+
   /** Shows the prompt for the next scripted wave and ends the tutorial after the last one. */
   _updateTutorial() {
     let nearest = null;
@@ -1000,6 +1035,14 @@ export class GameEngine {
         for (const c of wave.collectibles) if (c.kind === 'shard') this.courseShardsTotal++;
       }
       this.lastTrapAbs = wave.trapAbs;
+      if (!this.course && modeSpec.id !== 'tutorial') {
+        const base = this.distance;
+        wave.obstacles = wave.obstacles.filter((o) => {
+          const half = (o.depth || 1) / 2;
+          return !gravityCalm(base + o.z - half, base + o.z + half);
+        });
+        if (wave.phantomHand && gravityCalm(base + wave.phantomHand.z - 4, base + wave.phantomHand.z + 4)) wave.phantomHand = null;
+      }
       for (const o of wave.obstacles) this.obstacles.push(o);
       // Weekly event: in the featured sector one shard of each wave becomes a memory chip
       if (this.eventSectorId && getBiomeStateForDistance(absZ, this._themeFixedIndex(), this._evState || (this._evState = {})).current.id === this.eventSectorId) {
@@ -2006,6 +2049,7 @@ export class GameEngine {
     s.hellTrips = this.hellTrips || 0;
     s.hellT = h ? h.t : 0;
     s.weaponId = this.weapon;
+    s.gravityFlipped = this.gravityFlipped;
     return s;
   }
 }

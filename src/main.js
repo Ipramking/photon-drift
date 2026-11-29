@@ -169,6 +169,7 @@ const el = {
   goShards: document.getElementById('go-shards'),
   hudLumens: document.getElementById('hud-lumens'),
   hellHud: document.getElementById('hell-hud'),
+  gravityChip: document.getElementById('gravity-chip'),
   hellCount: document.getElementById('hell-count'),
   hellHint: document.getElementById('hell-hint'),
   escapeHud: document.getElementById('escape-hud'),
@@ -2151,6 +2152,7 @@ function resetHudCache() {
   hudCache.coach = -2;
   hudCache.board = '';
   hudCache.hell = null;
+  hudCache.gravity = null;
   hudCache.hellHint = null;
   hudCache.fuel = -1;
   hudCache.escapeSecs = -1;
@@ -2204,6 +2206,11 @@ function syncHellHud(snap) {
 
 function syncHUD(snap, nowMs = performance.now(), force = false) {
   syncHellHud(snap);
+  const flipped = Boolean(snap.gravityFlipped) && snap.state === 'playing';
+  if (flipped !== hudCache.gravity) {
+    hudCache.gravity = flipped;
+    el.gravityChip.classList.toggle('hidden', !flipped);
+  }
   const modeLabel = (GAME_MODES[snap.mode]?.name || 'ENDLESS').toUpperCase();
   if (modeLabel !== hudCache.mode) {
     hudCache.mode = modeLabel;

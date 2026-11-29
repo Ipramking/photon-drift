@@ -1073,3 +1073,60 @@ test('collapsing road: slabs crack, then drop before you arrive, and only droppe
   assert.ok(slab.dropped, 'dropped by 0.8 s out');
   assert.equal(e._checkObstacleOverlap(slab, bounds), true);
 });
+
+// ---------------------------------------------------------------- M9: gravity chambers
+test('gravity chambers: from 14:00, announced, gestures swap while flipped, road clear at both flips', async () => {
+  const { getGravityWindow, gravityCalm, minutesToMeters } = await import('../src/config.js');
+  assert.equal(getGravityWindow(minutesToMeters(13.5)).active, false, 'nothing before 14:00');
+  const w = getGravityWindow(minutesToMeters(14.1));
+  assert.ok(w.active, 'first chamber at 14:00');
+  assert.ok(w.endM > w.startM);
+  const e = new GameEngine(77);
+  e.startRun({ seed: 77, mode: 'endless' });
+  e.debugJumpTo(w.startM - 400);
+  e.debugRun = false;
+  e.player.invulnTimer = 1e9;
+  let warned = false;
+  let flipped = false;
+  for (let i = 0; i < 120 * 30 && e.state === 'playing'; i++) {
+    for (const ev of e.events) if (ev.type === 'gravityWarn') warned = true;
+    e.events.length = 0;
+    e._tick(PHYSICS.fixedDt);
+    if (e.gravityFlipped && !flipped) {
+      flipped = true;
+      assert.ok(warned, 'announced before the flip');
+      // no obstacle near the flip
+      for (const o of e.obstacles) assert.ok(!gravityCalm(e.distance + o.z, e.distance + o.z) || o.z > 200, 'clear around the flip');
+      // gestures: left moves right on screen = world lane +1, up slides, down jumps
+      e.player.lane = 0;
+      e.moveLane(-1);
+      assert.equal(e.player.lane, 1);
+      e.jump();
+      assert.ok(e.player.duckTimer > 0 && e.player.grounded, 'swipe up = slide');
+      e.player.duckTimer = 0;
+      e.duck(true);
+      assert.ok(!e.player.grounded || e.player.vy > 0, 'swipe down = jump');
+    }
+  }
+  assert.ok(flipped);
+});
+
+test('gravity chambers: a run through a chamber replays exactly', async () => {
+  const { getGravityWindow, minutesToMeters } = await import('../src/config.js');
+  const { simulateReplay } = await import('../src/engine.js');
+  const w = getGravityWindow(minutesToMeters(14.1));
+  const e = new GameEngine(5150);
+  e.startRun({ seed: 5150, mode: 'zen' });
+  // reach the chamber by playing (Zen never ends); inputs are random but recorded
+  let x = 12345;
+  const rnd = () => ((x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  let ticks = 0;
+  while (e.distance < w.endM + 300 && ticks < 120 * 60 * 20) {
+    if (rnd() < 0.02) [() => e.moveLane(-1), () => e.moveLane(1), () => e.jump(), () => e.duck(false), () => e.togglePhase()][Math.floor(rnd() * 5)]();
+    e.advance(1 / 60 + (rnd() - 0.5) * 0.004);
+    ticks++;
+  }
+  assert.ok(e.stats.gravityChambers >= 1, 'went through a chamber');
+  const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
+  assert.equal(sim.score, Math.round(e.score));
+});

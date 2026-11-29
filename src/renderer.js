@@ -329,7 +329,8 @@ export class NeonRenderer {
 
   render(engine, frameDt = 1 / 60) {
     const ctx = this.ctx;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (engine.gravityFlipped && engine.state === 'playing') ctx.setTransform(-this.dpr, 0, 0, -this.dpr, this.canvas.width, this.canvas.height);
+    else ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     const view = this._makeProjection(engine, frameDt);
     const biome = this._resolveBiome(engine.biomeState);

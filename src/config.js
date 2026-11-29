@@ -1520,3 +1520,61 @@ export const UNDERDRIFT_BIOME = {
   musicRootHz: 61.74,
   tempoBpm: 150,
 };
+
+// ---------------------------------------------------------------- M9: gravity chambers (GAME-DESIGN §15.5)
+// From 14:00, one chamber every 4 minutes of run time: about 18 s running on the ceiling. The view
+// flips and, by the owner's rule, so do the gestures: swipe UP = SLIDE, swipe DOWN = JUMP, and
+// left/right stay screen-relative. Announced 1.8 s ahead; the road is kept clear around both flips.
+// Laid out by distance (Daily is the same for everyone) and never on top of an Encounter.
+export const GRAVITY = { firstSeconds: 14 * 60, everySeconds: 240, seconds: 18, warnSeconds: 1.8, calmBefore: 1.2, calmAfter: 0.9 };
+
+function gravityClashes(ts) {
+  const te = ts + GRAVITY.seconds;
+  const t0 = RUN_TIMELINE.encounters * 60;
+  if (te + 8 < t0) return false;
+  const j0 = Math.max(0, Math.floor((ts - t0) / ENCOUNTER_EVERY_SECONDS) - 1);
+  const j1 = Math.floor((te - t0) / ENCOUNTER_EVERY_SECONDS) + 1;
+  for (let j = j0; j <= j1; j++) {
+    const es = t0 + j * ENCOUNTER_EVERY_SECONDS;
+    if (ts < es + ENCOUNTER_SECONDS + 8 && te + 8 > es) return true;
+  }
+  return false;
+}
+
+function gravityChamber(k) {
+  if (k < 0) return null;
+  const ts = GRAVITY.firstSeconds + k * GRAVITY.everySeconds;
+  if (gravityClashes(ts)) return null;
+  return { k, ts, startM: nominalDistanceAtSeconds(ts), endM: nominalDistanceAtSeconds(ts + GRAVITY.seconds) };
+}
+
+export function getGravityWindow(distanceMeters, out = {}) {
+  const t = nominalSecondsAtDistance(Math.max(0, distanceMeters));
+  const c = gravityChamber(Math.round((t - GRAVITY.firstSeconds) / GRAVITY.everySeconds));
+  out.active = false;
+  out.warn = false;
+  out.k = -1;
+  if (!c) return out;
+  out.k = c.k;
+  out.startM = c.startM;
+  out.endM = c.endM;
+  out.active = distanceMeters >= c.startM && distanceMeters < c.endM;
+  out.warn = !out.active && t >= c.ts - GRAVITY.warnSeconds && distanceMeters < c.startM;
+  out.progress = out.active ? (distanceMeters - c.startM) / Math.max(1, c.endM - c.startM) : 0;
+  return out;
+}
+
+/** True when [lo, hi] (metres) touches the clear stretch kept around a gravity flip. */
+export function gravityCalm(lo, hi) {
+  const t = nominalSecondsAtDistance(Math.max(0, lo));
+  const k = Math.round((t - GRAVITY.firstSeconds) / GRAVITY.everySeconds);
+  for (let i = k - 1; i <= k + 1; i++) {
+    const c = gravityChamber(i);
+    if (!c) continue;
+    for (const f of [c.startM, c.endM]) {
+      const v = nominalSpeedAtDistance(f);
+      if (hi >= f - v * GRAVITY.calmBefore && lo <= f + v * GRAVITY.calmAfter) return true;
+    }
+  }
+  return false;
+}

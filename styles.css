@@ -3336,3 +3336,34 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------------- gravity chambers (M9) ---------------- */
+.gravity-chip {
+  position: absolute;
+  bottom: calc(var(--pad-b, 0px) + 92px);
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border: 1px solid rgba(159, 247, 255, 0.6);
+  border-radius: 999px;
+  background: rgba(2, 16, 24, 0.78);
+  color: #9ff7ff;
+  font: 800 11px var(--font-mono);
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  box-shadow: 0 0 18px rgba(0, 245, 255, 0.3);
+  pointer-events: none;
+  animation: gravity-pulse 0.9s ease-in-out infinite alternate;
+}
+.gravity-chip b {
+  color: #ffffff;
+  font-size: 13px;
+}
+@keyframes gravity-pulse {
+  from { box-shadow: 0 0 10px rgba(0, 245, 255, 0.25); }
+  to { box-shadow: 0 0 22px rgba(0, 245, 255, 0.6); }
+}

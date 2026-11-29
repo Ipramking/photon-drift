@@ -1076,7 +1076,12 @@ export class Renderer3D {
     this._updateVertigo(engine, dt, time);
 
     // --- camera: same framing as the Lite renderer (lens-shifted horizon) ---
-    const horizonFrac = isTitle ? (isPortrait ? 0.33 : 0.34) : isPortrait ? 0.41 : 0.43;
+    // gravity chambers (M9): roll the view over (~0.5 s) and move the horizon to the other side
+    const flipTarget = engine.gravityFlipped && !isTitle ? 1 : 0;
+    this._flip = (this._flip || 0) + (flipTarget - (this._flip || 0)) * Math.min(1, dt * 6);
+    const flipE = this._flip * this._flip * (3 - 2 * this._flip);
+    const horizonBase = isTitle ? (isPortrait ? 0.33 : 0.34) : isPortrait ? 0.41 : 0.43;
+    const horizonFrac = horizonBase + (1 - 2 * horizonBase) * flipE;
     // A human runner gets a closer chase camera (Subway-style); the craft keeps the wide one.
     const runnerOn = this.runnerHolder.visible;
     const targetCamX = isTitle ? p.x * 0.32 : p.x * 0.44;
@@ -1112,7 +1117,7 @@ export class Renderer3D {
     const shakeX = shake > 0.002 ? Math.sin(time * 67) * shake : 0;
     const shakeY = shake > 0.002 ? Math.cos(time * 53) * shake * 0.7 : 0;
     cam.position.set(this._camX + shakeX, this._camY + shakeY, -camZ);
-    cam.rotation.set(0, 0, -this._camRoll);
+    cam.rotation.set(0, 0, -this._camRoll + Math.PI * flipE);
     cam.updateMatrixWorld();
 
     // --- shared uniforms ---

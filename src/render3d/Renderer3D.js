@@ -1072,6 +1072,7 @@ export class Renderer3D {
       return;
     }
     if (this._actorsIn && this._actorsIn !== this.scene) this._moveActors(this.scene);
+    this.runnerHolder.rotation.set(0, 0, 0);
     if (this._weaponShown) this._syncWeapon(engine, null);
     this._time = engine.time;
     const time = engine.time;

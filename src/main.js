@@ -1336,8 +1336,8 @@ function renderSettingsPanel() {
 
 // ---------------------------------------------------------------- Hell 2.0 fight controls (M10)
 // A joystick (or direction buttons) and ATTACK / JUMP / SLIDE / POWER, placed where the player
-// wants them (Settings → ARRANGE FIGHT BUTTONS). Keyboard: WASD/arrows, J attack, K jump,
-// L slide, Q power, E next power. Everything goes through engine.fightStick / fightButton.
+// wants them (Settings → ARRANGE FIGHT BUTTONS). PC: WASD/arrows move, left click or J attack
+// (hold = heavy), Space or K jump, L / Shift slide, Q power, E next power. Everything goes through engine.fightStick / fightButton.
 const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 const FIGHT_LAYOUT_DEFAULT = {
   stick: { x: 15, y: 72, s: 1 },
@@ -1518,8 +1518,8 @@ function bindFightPad() {
         return;
       }
       if (ev.repeat) return;
-      if (ev.code === 'KeyJ' || ev.code === 'Space') engine.fightButton('attack', true);
-      else if (ev.code === 'KeyK') engine.fightButton('jump');
+      if (ev.code === 'KeyJ') engine.fightButton('attack', true);
+      else if (ev.code === 'KeyK' || ev.code === 'Space') engine.fightButton('jump');
       else if (ev.code === 'KeyL' || ev.code === 'ShiftLeft') engine.fightButton('slide');
       else if (ev.code === 'KeyQ') engine.fightButton('power');
       else if (ev.code === 'KeyE') engine.fightButton('cycle');
@@ -1535,10 +1535,20 @@ function bindFightPad() {
       if (KEYS[ev.code]) {
         stickState.keys.delete(KEYS[ev.code]);
         keyDir();
-      } else if (ev.code === 'KeyJ' || ev.code === 'Space') engine.fightButton('attack', false);
+      } else if (ev.code === 'KeyJ') engine.fightButton('attack', false);
     },
     true,
   );
+
+  // mouse (PC): left button attacks (hold for a heavy)
+  const stage = el.canvas.parentElement || el.canvas;
+  stage.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType !== 'mouse' || ev.button !== 0 || !inFightNow() || ev.target.closest('button, .fp-el')) return;
+    engine.fightButton('attack', true);
+  });
+  window.addEventListener('pointerup', (ev) => {
+    if (ev.pointerType === 'mouse' && ev.button === 0 && inFightNow()) engine.fightButton('attack', false);
+  });
 
   // the layout editor
   let drag = null;
@@ -2331,7 +2341,10 @@ function handleEngineEvents(events) {
   }
 }
 
+let lastGameOverAt = 0;
+
 function handleCrashOverlay(snap) {
+  lastGameOverAt = performance.now();
   audio.setMusicState({ active: false });
   clearPendingRun();
   afterRunOnline();
@@ -2837,6 +2850,8 @@ function handleAction(action) {
   if (action === 'confirm' || action === 'space') {
     if (activeDrawer) return;
     if (engine.state === 'title' || engine.state === 'gameover') {
+      // after a game over, ignore Enter/Space for a moment: keys mashed in a fight must not restart the run
+      if (engine.state === 'gameover' && performance.now() - lastGameOverAt < 1500) return;
       launchNewRun();
       return;
     }

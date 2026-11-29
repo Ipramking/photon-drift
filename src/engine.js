@@ -9,6 +9,7 @@ import {
   POWERUP_SPECS,
   RUNNERS,
   SCORING,
+  HELL,
   UNDERWORLD,
   WEAPON_BY_ID,
   WORLD_THEMES,
@@ -33,13 +34,12 @@ import { TUTORIAL_STEPS, buildTutorialWave, debugBuildPattern, generateWave, res
 import { STORY_CHAPTERS, getNextTriggeredChapter } from './story.js';
 import {
   applySectorOverride,
-  canEnterUnderworld,
   collectFuel,
   enterUnderworld,
-  hellAttack,
-  hellBlock,
-  hellMove,
-  hellRelease,
+  fallOutcome,
+  hellButton,
+  hellStick,
+  sinceHellExit,
   inHellScene,
   placeFuelCells,
   tickEscape,
@@ -294,6 +294,9 @@ export class GameEngine {
     this.gravityWarnK = -1;
     this.hell = null; // the Underdrift (M9)
     this.hellTrips = 0;
+    this.lastHellExitAt = null; // run seconds when you last came out (repeat-fall rule)
+    this._lastStickKey = undefined;
+    this.hellItems = []; // hell power-ups carried (only work in the Underdrift)
     this.sectorOverride = null;
     this.cleanSeconds = 0;
     // Tutorial state (mode 'tutorial')
@@ -455,6 +458,27 @@ export class GameEngine {
 
   // --- Player controls ---
 
+  /** Fight stick (Hell 2.0): dir 0..15 clockwise from up, -1 to let go; mag 1 walk / 2 run. */
+  fightStick(dir, mag = 2) {
+    const d = dir < 0 ? -1 : Math.max(0, Math.min(15, Math.round(dir)));
+    const m = mag >= 2 ? 2 : 1;
+    const key = d < 0 ? -1 : d * 2 + m;
+    if (key === this._lastStickKey) return;
+    this._lastStickKey = key;
+    this._rec(d < 0 ? 99 : 100 + d * 2 + (m - 1));
+    if (this.state !== 'playing') return;
+    hellStick(this, d, m);
+  }
+
+  /** Fight buttons: attack (down/up), jump, slide, power, cycle. */
+  fightButton(name, down = true) {
+    const code = FIGHT_CODES[name + (name === 'attack' ? (down ? 'Down' : 'Up') : '')];
+    if (!code) return;
+    this._rec(code);
+    if (this.state !== 'playing') return;
+    hellButton(this, name, down);
+  }
+
   _rec(code) {
     if (this.replay && this.state === 'playing') this.replay.actions.push(this.runTicks, code);
   }
@@ -462,7 +486,7 @@ export class GameEngine {
   moveLane(delta) {
     this._rec(delta < 0 ? 1 : 2);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
-    if (inHellScene(this)) return hellMove(this, delta);
+    if (inHellScene(this)) return false;
     if (this.gravityFlipped) delta = -delta; // the view is upside down: screen-left stays left
     const nextLane = clamp(this.player.lane + delta, LANES[0], LANES[LANES.length - 1]);
     if (nextLane === this.player.lane) return false;
@@ -474,10 +498,7 @@ export class GameEngine {
   jump() {
     this._rec(3);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
-    if (inHellScene(this)) {
-      hellAttack(this, true);
-      return false;
-    }
+    if (inHellScene(this)) return false;
     if (this.gravityFlipped) return this._slide(false); // swipe up = slide on the ceiling
     return this._jumpNow();
   }
@@ -507,10 +528,7 @@ export class GameEngine {
   duck(held = false) {
     this._rec(held ? 4 : 5);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
-    if (inHellScene(this)) {
-      hellBlock(this, held);
-      return false;
-    }
+    if (inHellScene(this)) return false;
     if (this.gravityFlipped) return this._jumpNow(); // swipe down = jump on the ceiling
     return this._slide(held);
   }
@@ -540,16 +558,12 @@ export class GameEngine {
   releaseDuck() {
     this._rec(6);
     this.player.duckHeld = false;
-    hellRelease(this);
   }
 
   togglePhase() {
     this._rec(7);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
-    if (inHellScene(this)) {
-      hellAttack(this, false);
-      return false;
-    }
+    if (inHellScene(this)) return false;
     this.player.phase = this.player.phase === PHASE.CYAN ? PHASE.MAGENTA : PHASE.CYAN;
     const color = this.getPalette()[this.player.phase].primary;
     this.player.scaleX = 1.24;
@@ -1798,9 +1812,18 @@ export class GameEngine {
     }
 
     // 7. A fall is a trip to the Underdrift (M9), twice a run; after that it is the end.
-    if (isChasm && canEnterUnderworld(this)) {
-      enterUnderworld(this);
-      return;
+    if (isChasm) {
+      const outcome = fallOutcome(this);
+      if (outcome === 'hell') {
+        enterUnderworld(this);
+        return;
+      }
+      if (outcome === 'bounce') {
+        this._bouncePlayer();
+        p.invulnTimer = Math.max(p.invulnTimer, 0.6);
+        this._spawnPopup('SAFE!', p.x, p.y + 1.8, '#9ff7ff');
+        return;
+      }
     }
     if (isChasm) {
       p.health = 0;
@@ -1967,9 +1990,9 @@ export class GameEngine {
     pt.color = color;
   }
 
-  _spawnPopup(text, x, y, color) {
+  _spawnPopup(text, x, y, color, z = 0) {
     if (this.popups.length >= 8) this.popups.shift();
-    this.popups.push({ text, x, y, life: 0.95, maxLife: 0.95, color });
+    this.popups.push({ text, x, y, z, life: 0.95, maxLife: 0.95, color });
   }
 
   _stepParticlesAndPopups(dt) {
@@ -2066,10 +2089,16 @@ export class GameEngine {
     s.tutorialComplete = this.tutorialComplete;
     const h = this.hell;
     s.hellPhase = h ? h.phase : null;
-    s.hellFuel = h ? h.fuel / UNDERWORLD.fuelMax : 0;
-    s.hellLeft = h ? h.total - h.kills : 0;
-    s.hellTotal = h ? h.total : 0;
-    s.hellEscapeLeft = h && h.phase === 'escape' ? Math.max(0, UNDERWORLD.escapeSeconds - h.t) : 0;
+    const ar = h && h.arena;
+    s.hellFuel = h && h.phase === 'escape' ? Math.max(0, 1 - h.t / HELL.escapeSeconds) : 0;
+    s.hellLeft = ar ? ar.total - ar.kills : 0;
+    s.hellTotal = ar ? ar.total : 0;
+    s.hellEmbers = ar ? ar.embers + (h.escapeEmbers || 0) : 0;
+    s.hellItems = this.hellItems;
+    s.hellPowers = ar ? { freeze: ar.freezeT, rage: ar.rageT, phantom: ar.phantomT } : null;
+    s.hellEscapeLeft = h && h.phase === 'escape' ? Math.max(0, HELL.escapeSeconds - h.t) : 0;
+    const since = sinceHellExit(this);
+    s.fatalFallsLeft = since >= HELL.bounceAfterExit && since < HELL.fatalAfterExit && !h ? HELL.fatalAfterExit - since : 0;
     s.hellTrips = this.hellTrips || 0;
     s.hellT = h ? h.t : 0;
     s.weaponId = this.weapon;
@@ -2079,7 +2108,7 @@ export class GameEngine {
   }
 }
 
-const REPLAY_ACTIONS = {
+export const REPLAY_ACTIONS = {
   1: (e) => e.moveLane(-1),
   2: (e) => e.moveLane(1),
   3: (e) => e.jump(),
@@ -2088,7 +2117,17 @@ const REPLAY_ACTIONS = {
   6: (e) => e.releaseDuck(),
   7: (e) => e.togglePhase(),
   8: (e) => e.useBoard(),
+  99: (e) => e.fightStick(-1),
 };
+// Hell 2.0 fight inputs: the stick as 16 directions x 2 strengths (100..131), then the buttons.
+const FIGHT_CODES = { attackDown: 140, attackUp: 141, jump: 142, slide: 143, power: 144, cycle: 145 };
+for (let d = 0; d < 16; d++) for (let m = 1; m <= 2; m++) REPLAY_ACTIONS[100 + d * 2 + (m - 1)] = (e) => e.fightStick(d, m);
+REPLAY_ACTIONS[140] = (e) => e.fightButton('attack', true);
+REPLAY_ACTIONS[141] = (e) => e.fightButton('attack', false);
+REPLAY_ACTIONS[142] = (e) => e.fightButton('jump');
+REPLAY_ACTIONS[143] = (e) => e.fightButton('slide');
+REPLAY_ACTIONS[144] = (e) => e.fightButton('power');
+REPLAY_ACTIONS[145] = (e) => e.fightButton('cycle');
 
 /**
  * Re-runs a recorded run from its replay and returns what it scored. Used for the leaderboard

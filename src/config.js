@@ -1488,12 +1488,12 @@ export function underworldRoster(distanceMeters, trip = 1) {
 // pierce hits two in a row; ranged hits the first demon in your lane at any distance; splash
 // also hits demons beside the target.
 export const WEAPONS = [
-  { id: 'fists', name: 'FISTS', price: 0, kind: 'melee', damage: 1, heavyDamage: 2, range: 2.7, cooldown: 0.36, color: '#ffd9b0', desc: 'Jab, cross, hook. Always with you.' },
-  { id: 'bat', name: 'NEON BAT', price: 600, kind: 'melee', damage: 2, heavyDamage: 3, range: 3.1, cooldown: 0.55, wide: true, color: '#ff2bd6', desc: 'Wide swing: hits the lanes beside you too.' },
-  { id: 'katana', name: 'MOONCUT KATANA', price: 1500, kind: 'melee', damage: 2, heavyDamage: 4, range: 3.3, cooldown: 0.3, color: '#bfe9ff', desc: 'Fast three-cut combo.' },
-  { id: 'pistol', name: 'SPARK-9', price: 2200, kind: 'ranged', damage: 1, heavyDamage: 2, range: 30, cooldown: 0.3, color: '#00f5ff', desc: 'Hits the first demon in your lane at any range.' },
-  { id: 'spear', name: 'ARC SPEAR', price: 3200, kind: 'melee', damage: 3, heavyDamage: 5, range: 5.2, cooldown: 0.6, pierce: true, color: '#7cf7ff', desc: 'Long reach; pierces two demons in a row.' },
-  { id: 'cannon', name: 'PHOTON CANNON', price: 5000, kind: 'ranged', damage: 4, heavyDamage: 6, range: 30, cooldown: 0.9, splash: true, color: '#ffe066', desc: 'Heavy shot that splashes the lanes beside the target.' },
+  { id: 'fists', name: 'FISTS', price: 0, kind: 'melee', damage: 1, heavyDamage: 2, range: 2.1, arc: 70, precision: 0.05, cooldown: 0.3, color: '#ffd9b0', desc: 'Jab, cross, hook. Always with you.' },
+  { id: 'bat', name: 'NEON BAT', price: 60, kind: 'melee', damage: 2, heavyDamage: 3, range: 2.5, arc: 120, precision: 0.05, cooldown: 0.5, wide: true, color: '#ff2bd6', desc: 'Wide swing: hits the lanes beside you too.' },
+  { id: 'katana', name: 'MOONCUT KATANA', price: 150, kind: 'melee', damage: 2, heavyDamage: 4, range: 2.6, arc: 90, precision: 0.12, cooldown: 0.28, color: '#bfe9ff', desc: 'Fast three-cut combo.' },
+  { id: 'pistol', name: 'SPARK-9', price: 220, kind: 'ranged', damage: 1, heavyDamage: 2, range: 26, arc: 60, precision: 0.25, cooldown: 0.28, color: '#00f5ff', desc: 'Hits the first demon in your lane at any range.' },
+  { id: 'spear', name: 'ARC SPEAR', price: 320, kind: 'melee', damage: 3, heavyDamage: 5, range: 3.8, arc: 40, precision: 0.15, cooldown: 0.55, pierce: true, color: '#7cf7ff', desc: 'Long reach; pierces two demons in a row.' },
+  { id: 'cannon', name: 'PHOTON CANNON', price: 500, kind: 'ranged', damage: 4, heavyDamage: 6, range: 26, arc: 60, precision: 0.1, cooldown: 0.85, splash: true, color: '#ffe066', desc: 'Heavy shot that splashes the lanes beside the target.' },
 ];
 export const WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
 
@@ -1655,3 +1655,55 @@ export function inRealWorld(lo, hi, seed = 0) {
   const w = getWorldWindow(lo, seed);
   return w.k >= 0 && hi >= w.startM - 60 && lo <= w.endM + 60;
 }
+
+// ---------------------------------------------------------------- M10: Hell 2.0 (GAME-DESIGN §16)
+// A fall never costs health: you drop into an open arena and fight. One more enemy per 500 m you
+// ran before the fall (at least 2, at most 40; past that they turn elite). Only a few hunt you at
+// once (attack tokens), every strike is telegraphed, and you leave once every enemy is dead.
+export const HELL = {
+  enemiesPerMeters: 500,
+  minEnemies: 2,
+  maxEnemies: 40,
+  onField: 9, // spawned at once (the rest rise as others fall)
+  attackTokens: 3, // at most this many wind up or strike at the same moment
+  arenaRadius: 24,
+  bounceAfterExit: 4, // seconds after leaving: a fall bounces you back up
+  fatalAfterExit: 180, // until then, a fall is fatal; after it, falls send you down again
+  player: { speed: 7.2, jumpV: 8.2, gravity: 22, slideSpeed: 13.5, slideTime: 0.42, slideIframes: 0.32, hurtIframes: 0.9, radius: 0.45 },
+  heavyHold: 0.32, // seconds holding ATTACK for a heavy
+  comboWindow: 0.62,
+  escapeSeconds: 12, // the burning sprint back (no fuel death any more)
+};
+
+// The demons (CC0 monster packs by Quaternius). fromMin: run minutes before they appear.
+export const ENEMY_TYPES = {
+  imp: { id: 'imp', name: 'IMP', model: 'Demon', hp: 3, speed: 5.4, aggro: 12, reach: 1.5, windup: 0.55, recover: 0.65, radius: 0.5, scale: 1.0, embers: 2, points: 300, fromMin: 0 },
+  skeleton: { id: 'skeleton', name: 'SKELETON', model: 'Skeleton', hp: 4, speed: 4.3, aggro: 11, reach: 1.6, windup: 0.65, recover: 0.75, radius: 0.5, scale: 1.0, embers: 2, points: 350, fromMin: 0, rise: true },
+  slime: { id: 'slime', name: 'LAVA SLIME', model: 'Slime', hp: 2, speed: 4.8, aggro: 10, reach: 1.1, windup: 0.45, recover: 0.6, radius: 0.42, scale: 0.75, embers: 1, points: 150, fromMin: 0, small: true },
+  caster: { id: 'caster', name: 'SKULL CASTER', model: 'Skull', hp: 3, speed: 3.6, aggro: 15, reach: 14, windup: 0.85, recover: 1.1, radius: 0.5, scale: 1.0, embers: 3, points: 450, fromMin: 3, ranged: { speed: 13, keep: 8 } },
+  ghost: { id: 'ghost', name: 'WRAITH', model: 'Ghost', hp: 4, speed: 4.6, aggro: 13, reach: 1.6, windup: 0.6, recover: 0.8, radius: 0.5, scale: 1.1, embers: 3, points: 500, fromMin: 6, blink: true },
+  charger: { id: 'charger', name: 'CHARGER', model: 'GreenDemon', hp: 5, speed: 4.4, aggro: 14, reach: 1.7, windup: 0.85, recover: 1.2, radius: 0.55, scale: 1.25, embers: 4, points: 600, fromMin: 9, charge: { range: 11, speed: 15 } },
+  brute: { id: 'brute', name: 'CYCLOPS BRUTE', model: 'Cyclops', hp: 10, speed: 3.4, aggro: 12, reach: 2.3, windup: 0.95, recover: 1.25, radius: 0.85, scale: 1.75, embers: 6, points: 900, fromMin: 12, heavy: true },
+  shield: { id: 'shield', name: 'BONE GUARD', model: 'Skeleton', hp: 6, speed: 3.8, aggro: 11, reach: 1.6, windup: 0.7, recover: 0.8, radius: 0.55, scale: 1.1, embers: 4, points: 650, fromMin: 16, shield: true, rise: true },
+  bat: { id: 'bat', name: 'HELLBAT', model: 'Bat', hp: 2, speed: 6.8, aggro: 16, reach: 1.4, windup: 0.5, recover: 0.7, radius: 0.45, scale: 0.8, embers: 2, points: 300, fromMin: 20, flying: true },
+};
+
+/** How many enemies a fall at this distance brings, and how elite they are past the cap. */
+export function hellEnemyCount(distanceMeters) {
+  const raw = Math.floor(Math.max(0, distanceMeters) / HELL.enemiesPerMeters);
+  const count = Math.max(HELL.minEnemies, Math.min(HELL.maxEnemies, raw));
+  const eliteShare = Math.min(0.8, Math.max(0, raw - HELL.maxEnemies) / HELL.maxEnemies);
+  return { count, eliteShare };
+}
+
+// Hell power-ups: found in runs (rare red crystals) and dropped by demons; they only work in hell.
+export const HELL_POWERS = {
+  freeze: { id: 'freeze', name: 'FREEZE TIME', seconds: 5, color: '#9ff7ff', desc: 'Everyone but you freezes' },
+  rage: { id: 'rage', name: 'RAGE', seconds: 8, color: '#ff3b30', desc: 'Double damage' },
+  phantom: { id: 'phantom', name: 'PHANTOM', seconds: 5, color: '#c77dff', desc: 'Demons lose track of you' },
+  nova: { id: 'nova', name: 'NOVA', seconds: 0, color: '#ffd166', desc: 'A blast all around you' },
+  medkit: { id: 'medkit', name: 'MEDKIT', seconds: 0, color: '#39ff14', desc: '+1 hull cell' },
+  magnet: { id: 'magnet', name: 'SOUL MAGNET', seconds: 0, color: '#ff9e00', desc: 'Double Embers for this fight' },
+};
+export const HELL_POWER_IDS = Object.keys(HELL_POWERS);
+export const HELL_SLOTS = 3;

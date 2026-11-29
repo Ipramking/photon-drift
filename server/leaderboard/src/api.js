@@ -67,14 +67,19 @@ export function plausibility(body, nowMs = Date.now()) {
   if (ticks <= 0 || ticks > TICK_HZ * 60 * 120) return 'length';
   const seconds = ticks / TICK_HZ;
   if (distance > seconds * MAX_MPS + 50) return 'too far for the time';
-  if (seconds > 20 && distance < seconds * MIN_MPS) return 'too slow';
+  // Hell 2.0 fights stop the distance while the clock runs, so runs with fight inputs skip this check
+  // (the exact re-simulation below still decides).
+  const fought = replay && Array.isArray(replay.actions) && replay.actions.some((v, i) => i % 2 === 1 && v >= 99);
+  if (!fought && seconds > 20 && distance < seconds * MIN_MPS) return 'too slow';
   if (score < distance * 0.5 || score > distance * 80 + 200000) return 'score out of range';
   if (!replay || replay.v !== 1 || replay.mode !== mode || !Array.isArray(replay.actions)) return 'replay';
   const a = replay.actions;
   if (a.length % 2 !== 0 || a.length / 2 > seconds * 30 + 20) return 'inputs';
   for (let i = 0; i < a.length; i += 2) {
     if (!Number.isInteger(a[i]) || a[i] < 0 || a[i] > ticks || (i > 0 && a[i] < a[i - 2])) return 'input order';
-    if (!Number.isInteger(a[i + 1]) || a[i + 1] < 1 || a[i + 1] > 8) return 'input code';
+    const c = a[i + 1];
+    // 1-8 runner gestures, 99-131 the fight stick, 140-145 the fight buttons (Hell 2.0)
+    if (!Number.isInteger(c) || !((c >= 1 && c <= 8) || (c >= 99 && c <= 131) || (c >= 140 && c <= 145))) return 'input code';
   }
   if (mode === 'daily') {
     const today = utcDay(nowMs);

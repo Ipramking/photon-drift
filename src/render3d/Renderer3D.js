@@ -2183,7 +2183,7 @@ export class Renderer3D {
         }
         continue;
       }
-      v.set(pop.x, pop.y, 0).project(cam);
+      v.set(pop.x, pop.y, -(pop.z || 0)).project(cam);
       const x = (v.x * 0.5 + 0.5) * this.width;
       const y = (-v.y * 0.5 + 0.5) * this.height;
       if (slot.text !== pop.text) {

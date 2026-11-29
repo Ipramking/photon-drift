@@ -130,7 +130,7 @@ test('every hit costs one hull cell; three hits end an Endless run', () => {
   assert.equal(e.state, 'gameover');
 });
 
-test('chasms: a fall goes to the Underdrift (twice a run), then it is the end; Hardcore has one cell; Zen never ends', () => {
+test('chasms: a fall goes to the Underdrift (fatal for 3 minutes after leaving it); Hardcore has one cell; Zen never ends', () => {
   const chasm = { kind: 'gap', width: 2.25, depth: 5.6, height: 0.2, bottomY: -0.2, lethal: true };
 
   const e = new GameEngine(3);
@@ -146,7 +146,7 @@ test('chasms: a fall goes to the Underdrift (twice a run), then it is the end; H
   g.startRun({ seed: 3, mode: 'endless' });
   isolate(g);
   g.player.shield = false;
-  g.hellTrips = 2;
+  g.lastHellExitAt = g.stats.runSeconds - 60; // inside the 3-minute fatal window
   g.obstacles = [pillar(5, chasm)];
   stepFrames(g, 0.4);
   assert.equal(g.state, 'gameover');
@@ -926,127 +926,150 @@ test('weekly events: chips appear only in the featured sector, and runs with chi
   assert.equal(sim.score, Math.round(e.score));
 });
 
-// ---------------------------------------------------------------- M9: the Underdrift
+// ---------------------------------------------------------------- M10: Hell 2.0 (arena fights)
 async function fallIntoHell(weapon, seed = 4242, meters = 0) {
   const { GameEngine: E } = await import('../src/engine.js');
   const e = new E(seed);
   e.startRun({ seed, mode: 'endless', weapon });
   if (meters) e.debugJumpTo(meters);
   e.debugRun = false;
-  // a chasm under the runner
   e._handleObstacleContact({ kind: 'gap', lane: e.player.lane, x: e.player.x, z: 0, width: 2.25, depth: 5, height: 0.2 });
   return e;
 }
 
-/** A simple fighter: sidestep a demon that winds up in your lane, otherwise attack. */
-function fightBot(e) {
-  const h = e.hell;
-  const p = e.player;
-  const threat = h.demons.find((d) => d.state === 'windup' && d.lane === p.lane && d.t > d.dur - 0.35);
-  if (threat) {
-    const free = [-1, 0, 1].filter((l) => l !== p.lane && !h.demons.some((d) => d.state !== 'dead' && d.lane === l && d.state === 'windup'));
-    if (free.length) e.moveLane(free[0] < p.lane ? -1 : 1);
+/** A fighter bot: dodge a wind-up aimed at you, close in, attack, pick things up. */
+function arenaBot(e, tick) {
+  const a = e.hell.arena;
+  const p = a.p;
+  const live = a.enemies.filter((en) => en.state !== 'dead' && en.state !== 'rise');
+  const threat = live.find((en) => (en.state === 'windup' && en.t > en.dur - 0.3 && Math.hypot(en.x - p.x, en.z - p.z) < en.type.reach + 1.5) || en.state === 'charge');
+  if (threat && p.state !== 'slide') {
+    const away = Math.atan2(p.x - threat.x, p.z - threat.z) + 1.2;
+    e.fightStick(Math.round(((away / (Math.PI * 2)) * 16 + 16) % 16), 2);
+    e.fightButton('slide');
     return;
   }
-  const near = h.demons.filter((d) => d.state !== 'dead' && d.state !== 'emerge').sort((a, b) => a.z - b.z)[0];
-  if (near && near.lane !== p.lane && near.state !== 'windup') e.moveLane(near.lane < p.lane ? -1 : 1);
-  else if (near && near.z <= h.weapon.range) e.togglePhase();
+  const target = (a.exitOpen ? [{ x: a.exit.x, z: a.exit.z, type: { reach: 0 } }] : live).sort((u, v) => Math.hypot(u.x - p.x, u.z - p.z) - Math.hypot(v.x - p.x, v.z - p.z))[0];
+  if (!target) {
+    e.fightStick(-1);
+    return;
+  }
+  const dist = Math.hypot(target.x - p.x, target.z - p.z);
+  const ranged = a.weapon.kind === 'ranged';
+  const want = a.exitOpen ? 0.5 : ranged ? 9 : a.weapon.range * 0.75;
+  if (dist > want) {
+    const ang = Math.atan2(target.x - p.x, target.z - p.z);
+    e.fightStick(Math.round(((ang / (Math.PI * 2)) * 16 + 16) % 16), 2);
+  } else e.fightStick(-1);
+  if (!a.exitOpen && dist < (ranged ? 20 : a.weapon.range + 0.8) && tick % 9 === 0) {
+    e.fightButton('attack', true);
+    e.fightButton('attack', false);
+  }
 }
 
-test('underdrift: a fall becomes a fight, a tunnel, an escape run, and back to a random sector', async () => {
+function runHell(e, maxSec = 240, bot = arenaBot) {
+  let tick = 0;
+  const seen = new Set();
+  while (e.state === 'playing' && e.hell && e.hell.phase !== 'escape' && tick < 120 * maxSec) {
+    seen.add(e.hell.phase);
+    if (e.hell.phase === 'fight' || e.hell.phase === 'won') bot(e, tick);
+    e._tick(PHYSICS.fixedDt);
+    tick++;
+  }
+  return { seen, tick };
+}
+
+test('hell 2.0: a fall costs no health, brings one enemy per 500 m, and the bot wins with every weapon', async () => {
+  const { hellEnemyCount } = await import('../src/config.js');
+  assert.equal(hellEnemyCount(300).count, 2);
+  assert.equal(hellEnemyCount(6600).count, 13);
+  assert.equal(hellEnemyCount(1e6).count, 40);
+  assert.ok(hellEnemyCount(40000).eliteShare > 0);
   for (const weapon of ['fists', 'bat', 'katana', 'pistol', 'spear', 'cannon']) {
-    const e = await fallIntoHell(weapon);
-    assert.equal(e.state, 'playing');
-    assert.equal(e.hell.phase, 'fall');
-    assert.equal(e.replay.weapon, weapon);
+    const e = await fallIntoHell(weapon, 77, 3000);
+    assert.equal(e.player.health, e.player.maxHealth, 'the fall itself costs nothing');
+    assert.equal(e.hell.arena.total, 6);
     const d0 = e.distance;
-    let ticks = 0;
-    const seen = new Set();
-    while (e.state === 'playing' && e.hell && e.hell.phase !== 'escape' && ticks < 120 * 120) {
-      seen.add(e.hell.phase);
-      if (e.hell.phase === 'fight') fightBot(e);
-      e._tick(PHYSICS.fixedDt);
-      ticks++;
-    }
-    assert.equal(e.state, 'playing', `${weapon}: the bot should survive the fight`);
+    const { seen } = runHell(e);
+    assert.equal(e.state, 'playing', `${weapon}: the bot should win`);
     assert.deepEqual([...seen], ['fall', 'intro', 'fight', 'won', 'cut']);
     assert.equal(e.distance, d0, 'no distance passes in the fight');
-    assert.ok(e.stats.demonsDefeated >= 2);
-    e._tick(PHYSICS.fixedDt);
-    assert.equal(e.sector.id, 'underdrift');
-    // escape: ghost through hazards, chase the light cells
-    let cells = 0;
-    e.on = null;
-    while (e.state === 'playing' && e.hell && ticks < 120 * 200) {
+    assert.ok(e.stats.demonsDefeated >= 6);
+    assert.ok(e.stats.embers > 0, 'kills pay Embers');
+    // the 12 s sprint back has no fuel death
+    let t = 0;
+    while (e.hell && t < 120 * 20) {
       e.player.ghostTimer = 1;
-      const fuel = e.collectibles.filter((c) => c.kind === 'fuel' && !c.collected && c.z > 0).sort((a, b) => a.z - b.z)[0];
-      if (fuel && fuel.lane !== e.player.lane) e.moveLane(fuel.lane < e.player.lane ? -1 : 1);
-      const before = e.hell.fuel;
       e._tick(PHYSICS.fixedDt);
-      if (e.hell && e.hell.fuel > before) cells++;
-      ticks++;
+      t++;
     }
-    assert.equal(e.state, 'playing', `${weapon}: escape should succeed with light cells`);
+    assert.equal(e.state, 'playing');
     assert.equal(e.hell, null);
-    assert.ok(cells >= 3, `light cells collected: ${cells}`);
-    assert.ok(e.distance > d0 + 500);
-    e._tick(PHYSICS.fixedDt);
-    assert.notEqual(e.sector.id, 'underdrift');
-    assert.equal(e.hellTrips, 1);
   }
 });
 
-test('underdrift: two trips per run, the third fall ends it; no trips in Memory Runs, Zen or tutorial', async () => {
-  const e = await fallIntoHell('fists');
-  e.hell = null;
-  e._handleObstacleContact({ kind: 'gap', lane: 0, x: 0, z: 0 });
-  assert.equal(e.hellTrips, 2);
-  e.hell = null;
-  e._handleObstacleContact({ kind: 'gap', lane: 0, x: 0, z: 0 });
+test('hell 2.0: standing still gets you killed; you only leave when every demon is down', async () => {
+  const e = await fallIntoHell('fists', 9, 8000);
+  const { seen } = runHell(e, 120, () => {});
   assert.equal(e.state, 'gameover');
+  assert.ok(!seen.has('won'));
+});
+
+test('hell 2.0: after leaving, a fall bounces for a moment, is fatal for 3 minutes, then sends you down again', async () => {
+  const { HELL } = await import('../src/config.js');
+  const gap = { kind: 'gap', lane: 0, x: 0, z: 0 };
+  const mk = async (since) => {
+    const e = await fallIntoHell('fists');
+    e.hell = null;
+    e.lastHellExitAt = e.stats.runSeconds - since;
+    e.player.invulnTimer = 0;
+    e._handleObstacleContact(gap);
+    return e;
+  };
+  const b = await mk(1);
+  assert.equal(b.state, 'playing');
+  assert.equal(b.hell, null, 'bounced');
+  const f = await mk(60);
+  assert.equal(f.state, 'gameover', 'fatal inside 3 minutes');
+  const h = await mk(HELL.fatalAfterExit + 1);
+  assert.ok(h.hell && h.hell.phase === 'fall', 'down again after 3 minutes');
   const { GameEngine: E } = await import('../src/engine.js');
   const m = new E(7);
   m.startRun({ seed: 7, course: 'firstLight' });
   m.debugRun = false;
-  m._handleObstacleContact({ kind: 'gap', lane: 0, x: 0, z: 0 });
-  assert.equal(m.state, 'gameover');
+  m._handleObstacleContact(gap);
+  assert.equal(m.state, 'gameover', 'Memory Runs keep the old rule');
 });
 
-test('underdrift: standing still loses the fight; running dry ends the escape', async () => {
-  const e = await fallIntoHell('fists');
-  let t = 0;
-  while (e.state === 'playing' && t < 120 * 90) {
-    e._tick(PHYSICS.fixedDt);
-    t++;
-  }
-  assert.equal(e.state, 'gameover');
-  const f = await fallIntoHell('cannon');
-  while (f.state === 'playing' && f.hell.phase !== 'escape') {
-    if (f.hell.phase === 'fight') fightBot(f);
-    f._tick(PHYSICS.fixedDt);
-  }
-  let s = 0;
-  while (f.state === 'playing' && f.hell && s < 120 * 30) {
-    f.player.ghostTimer = 1;
-    for (const c of f.collectibles) if (c.kind === 'fuel') c.collected = true; // never reach a cell
-    f._tick(PHYSICS.fixedDt);
-    s++;
-  }
-  assert.equal(f.state, 'gameover');
-  assert.ok(s < 120 * 17, 'a full tank lasts about 15 s');
-});
-
-test('underdrift: the same inputs give the same fight (deterministic)', async () => {
-  const run = async () => {
-    const { minutesToMeters } = await import('../src/config.js');
-    const e = await fallIntoHell('katana', 99, minutesToMeters(28));
-    for (let i = 0; i < 120 * 40 && e.state === 'playing' && e.hell && e.hell.phase !== 'escape'; i++) {
-      if (e.hell.phase === 'fight' && i % 7 === 0) fightBot(e);
-      e._tick(PHYSICS.fixedDt);
+test('hell 2.0: the same recorded fight inputs give the same fight (replay decoding, determinism)', async () => {
+  const { GameEngine: E, REPLAY_ACTIONS: REPLAY_FOR_TEST } = await import('../src/engine.js');
+  const a = await fallIntoHell('katana', 99, 9000);
+  const startTick = a.runTicks;
+  runHell(a, 90);
+  const actions = a.replay.actions.filter((v, i) => i % 2 === 1 || true);
+  // a second engine: same start, same forced fall, then the recorded actions by tick
+  const b = new E(99);
+  b.startRun({ seed: 99, mode: 'endless', weapon: 'katana' });
+  b.debugJumpTo(9000);
+  b.debugRun = false;
+  b._handleObstacleContact({ kind: 'gap', lane: b.player.lane, x: b.player.x, z: 0, width: 2.25, depth: 5, height: 0.2 });
+  assert.equal(b.runTicks, startTick);
+  const list = a.replay.actions;
+  let i = 0;
+  while (i < list.length && list[i] < startTick) i += 2;
+  while (b.state === 'playing' && b.runTicks < a.runTicks) {
+    while (i < list.length && list[i] <= b.runTicks) {
+      const fn = REPLAY_FOR_TEST[list[i + 1]];
+      if (fn) fn(b);
+      i += 2;
     }
-    return JSON.stringify({ s: e.score, h: e.player.health, k: e.stats.demonsDefeated, p: e.hell && e.hell.phase, r: e.hell && e.hell.demons.map((d) => [d.type, d.hp, d.lane]) });
-  };
-  assert.equal(await run(), await run());
+    b._tick(PHYSICS.fixedDt);
+  }
+  assert.equal(b.score, a.score);
+  assert.equal(b.player.health, a.player.health);
+  assert.equal(b.stats.demonsDefeated, a.stats.demonsDefeated);
+  assert.equal(b.stats.embers, a.stats.embers);
+  assert.ok(actions.length > 10);
 });
 
 test('collapsing road: slabs crack, then drop before you arrive, and only dropped slabs swallow you', async () => {

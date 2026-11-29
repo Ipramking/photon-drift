@@ -356,6 +356,7 @@ export class GameEngine {
       upgrades: { ...this.upgrades },
       knownTraps: [...(this.knownTraps || [])],
       eventWeek: this.eventWeek || null,
+      course: this.course ? this.course.id : null,
       actions: [],
     };
     this.eventSectorId = this.eventWeek && !this.course && this.mode !== 'tutorial' ? getWeeklyEvent(this.eventWeek).sectorId : null;
@@ -1950,6 +1951,7 @@ export function simulateReplay(replay, { endTick = Infinity, maxTicks = 120 * 60
     upgrades: replay.upgrades,
     knownTraps: replay.knownTraps,
     eventWeek: replay.eventWeek || undefined,
+    course: replay.course || undefined,
   });
   e.ghost = null;
   const a = replay.actions || [];
@@ -1964,4 +1966,61 @@ export function simulateReplay(replay, { endTick = Infinity, maxTicks = 120 * 60
     e._tick(PHYSICS.fixedDt);
   }
   return { distance: e.distance, score: Math.round(e.score), ticks: e.runTicks, state: e.state, shards: e.stats.shards };
+}
+
+/**
+ * Plays a recorded run back in real time (M8 run clips): seek() fast-forwards without drawing,
+ * advance(dt) steps like the live game, applying each recorded input on its tick.
+ */
+export function createReplayPlayer(replay) {
+  const e = new GameEngine(replay.seed);
+  e.startRun({
+    seed: replay.seed,
+    mode: replay.mode,
+    craft: replay.craft,
+    runner: replay.runner,
+    boardCharges: replay.boardCharges,
+    theme: replay.theme,
+    upgrades: replay.upgrades,
+    knownTraps: replay.knownTraps,
+    eventWeek: replay.eventWeek || undefined,
+    course: replay.course || undefined,
+  });
+  e.ghost = null;
+  e.replay = null;
+  const a = replay.actions || [];
+  let i = 0;
+  let acc = 0;
+  const FIXED = PHYSICS.fixedDt;
+  const due = () => {
+    while (i < a.length && a[i] <= e.runTicks) {
+      const fn = REPLAY_ACTIONS[a[i + 1]];
+      if (fn) fn(e);
+      i += 2;
+    }
+  };
+  return {
+    engine: e,
+    seek(tick) {
+      while (e.state === 'playing' && e.runTicks < tick) {
+        due();
+        e._tick(FIXED);
+      }
+      e.events.length = 0;
+    },
+    advance(dt) {
+      acc += Math.min(0.1, Math.max(0, dt));
+      let steps = 0;
+      while (acc >= FIXED - 1e-9 && steps < PHYSICS.maxStepsPerFrame) {
+        if (e.state === 'playing') due();
+        e._tick(FIXED);
+        acc -= FIXED;
+        steps++;
+      }
+      e.renderAlpha = Math.min(1, acc / FIXED);
+      e.renderZShift = (1 - e.renderAlpha) * e.lastTickDz;
+      e.events.length = 0;
+      return steps;
+    },
+  };
 }

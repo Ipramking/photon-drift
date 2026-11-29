@@ -29,7 +29,7 @@ import {
 } from './config.js';
 import { ACHIEVEMENTS, levelFromXp } from './progression.js';
 import { TUTORIAL_STEPS } from './patterns.js';
-import { GameEngine } from './engine.js';
+import { GameEngine, createReplayPlayer } from './engine.js';
 import { NeonRenderer } from './renderer.js';
 import { Renderer3D } from './render3d/Renderer3D.js';
 import { setAllOutfits, setOutfit } from './render3d/runner.js';
@@ -1238,6 +1238,106 @@ function renderSettingsPanel() {
   el.drawerBody.appendChild(replay);
 }
 
+// ---------------------------------------------------------------- run clips (M8)
+// Nothing is recorded during play (no heat): after a run, its exact replay re-plays the last
+// 8 seconds into a canvas recorder, ending on a result card, then it is saved or shared.
+let lastRunClip = null;
+let clipState = { active: false };
+const CLIP_SECONDS = 8;
+
+function clipSupported() {
+  return Boolean(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && renderer.kind === '3d');
+}
+
+function startClip(share) {
+  if (clipState.active || !lastRunClip || !clipSupported()) return;
+  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+  if (!mime) {
+    showToast('This device cannot record video.');
+    return;
+  }
+  const player = createReplayPlayer(lastRunClip.replay);
+  player.seek(Math.max(0, lastRunClip.endTick - 120 * CLIP_SECONDS));
+  const glc = renderer.gl.domElement;
+  const canvas = document.createElement('canvas');
+  canvas.width = glc.width & ~1;
+  canvas.height = glc.height & ~1;
+  const g = canvas.getContext('2d');
+  const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: mime, videoBitsPerSecond: 4000000 });
+  const chunks = [];
+  rec.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size) chunks.push(ev.data);
+  };
+  rec.onstop = () => finishClip();
+  clipState = { active: true, stopping: false, player, endTick: lastRunClip.endTick, hold: 0, rec, chunks, canvas, g, share, mime, info: lastRunClip };
+  document.body.classList.add('clip-recording');
+  rec.start(250);
+  audio.playUiTap();
+}
+
+function clipFrame(dt) {
+  const s = clipState;
+  const e = s.player.engine;
+  if (e.state === 'playing' && e.runTicks < s.endTick) s.player.advance(dt);
+  else {
+    s.hold += dt;
+    if (e.state === 'gameover') s.player.advance(dt); // let the crash burst play out
+  }
+  renderer.render(e, dt);
+  const { g, canvas } = s;
+  const w = canvas.width;
+  const h = canvas.height;
+  g.drawImage(renderer.gl.domElement, 0, 0, w, h);
+  g.save();
+  g.textBaseline = 'top';
+  g.font = `900 ${Math.round(w * 0.04)}px Orbitron, sans-serif`;
+  g.fillStyle = 'rgba(255,255,255,0.85)';
+  g.shadowColor = '#ff2bd6';
+  g.shadowBlur = 10;
+  g.fillText('PHOTON DRIFT', Math.round(w * 0.04), Math.round(h * 0.03));
+  if (s.hold > 1.0) {
+    // result card
+    const k = Math.min(1, (s.hold - 1.0) / 0.4);
+    g.shadowBlur = 0;
+    g.fillStyle = `rgba(4,2,16,${0.72 * k})`;
+    g.fillRect(0, 0, w, h);
+    g.globalAlpha = k;
+    g.textAlign = 'center';
+    g.fillStyle = '#7ffcff';
+    g.shadowColor = '#00f5ff';
+    g.shadowBlur = 18;
+    g.font = `900 ${Math.round(w * 0.11)}px Orbitron, sans-serif`;
+    g.fillText(formatInt(s.info.score), w / 2, h * 0.38);
+    g.font = `700 ${Math.round(w * 0.045)}px Orbitron, sans-serif`;
+    g.fillStyle = '#ffffff';
+    g.shadowBlur = 0;
+    g.fillText(`${formatDistance(s.info.distance)} · ${(GAME_MODES[s.info.mode] || GAME_MODES.endless).name}`, w / 2, h * 0.38 + w * 0.15);
+    g.fillStyle = '#ffd166';
+    g.fillText(`${save.nickname || 'DRIFTER'} · CAN YOU GO DEEPER?`, w / 2, h * 0.38 + w * 0.23);
+  }
+  g.restore();
+  if (s.hold > 3.0 && !s.stopping) {
+    s.stopping = true;
+    s.rec.stop();
+  }
+}
+
+function finishClip() {
+  const s = clipState;
+  const type = s.mime.split(';')[0];
+  const ext = type === 'video/mp4' ? 'mp4' : 'webm';
+  const blob = new Blob(s.chunks, { type });
+  endClip(true);
+  const reader = new FileReader();
+  reader.onload = () => deliverMedia(String(reader.result), type, mediaName(ext), s.share);
+  reader.readAsDataURL(blob);
+}
+
+function endClip() {
+  clipState = { active: false };
+  document.body.classList.remove('clip-recording');
+}
+
 // ---------------------------------------------------------------- photo mode (M8)
 const photoState = { open: false, pose: 0, sky: 0 };
 const PHOTO_POSES = [
@@ -1920,6 +2020,12 @@ function handleCrashOverlay(snap) {
   if (eventNote) notes.unshift(eventNote);
   el.goXpNotes.innerHTML = notes.map((n) => `<span>${n}</span>`).join('');
   el.goXpBlock.classList.toggle('hidden', Boolean(engine.debugRun));
+  // run clip: keep this run's replay so its last seconds can be re-played into a video
+  lastRunClip =
+    engine.replay && !engine.debugRun && engine.mode !== 'tutorial'
+      ? { replay: JSON.parse(JSON.stringify(engine.replay)), endTick: engine.runTicks, score: snap.score, distance: snap.runDistance ?? snap.distance, mode: snap.mode }
+      : null;
+  document.getElementById('clip-row').classList.toggle('hidden', !clipSupported() || !lastRunClip);
   syncScreens();
 }
 
@@ -2328,6 +2434,8 @@ el.btnGoHangar.addEventListener('click', () => {
 el.btnPrevCraft.addEventListener('click', () => cycleUnlockedCraft(-1));
 document.getElementById('btn-dressing').addEventListener('click', () => openDressingRoom(save.selectedRunner));
 document.getElementById('btn-photo').addEventListener('click', openPhotoMode);
+document.getElementById('btn-clip-save').addEventListener('click', () => startClip(false));
+document.getElementById('btn-clip-share').addEventListener('click', () => startClip(true));
 document.getElementById('photo-exit').addEventListener('click', closePhotoMode);
 document.getElementById('photo-pose').addEventListener('click', () => {
   photoState.pose = (photoState.pose + 1) % PHOTO_POSES.length;
@@ -2689,6 +2797,19 @@ function frameInterval() {
 
 function frame(now) {
   if (loopDead) return;
+  if (clipState.active) {
+    // recording a run clip: the replay drives the renderer instead of the live engine
+    const cdt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
+    lastFrame = now;
+    try {
+      clipFrame(cdt);
+    } catch (err) {
+      console.error('[photon-drift] clip failed', err);
+      endClip(false);
+    }
+    window.requestAnimationFrame(frame);
+    return;
+  }
   const interval = frameInterval();
   if (interval > 0) {
     if (now < nextFrameAt - 1.5) {

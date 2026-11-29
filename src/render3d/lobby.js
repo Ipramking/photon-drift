@@ -530,10 +530,11 @@ export class LobbyScene {
     if (this.board) this.scene.remove(this.board.group);
     this.board = buildBoard(craftId);
     // the board hovers beside the runner, idling at knee height
-    this.board.group.position.set(1.7, 0.42, -1.6);
+    // a real board on show: bigger, turning slowly, tipped so the deck and its graphic read
+    this.board.group.position.set(1.7, 0.55, -1.4);
     this.board.group.rotation.set(0, -0.9, 0);
-    this.board.group.scale.setScalar(0.85);
-    this.board.glowMat.opacity = 0.35;
+    this.board.group.scale.setScalar(1.45);
+    this.board.glowMat.opacity = 0.3;
     this.scene.add(this.board.group);
     this.boardSkin = craftId;
   }
@@ -624,7 +625,9 @@ export class LobbyScene {
     this.pad.material.opacity = 0.32 + 0.16 * Math.sin(t * 3);
     if (this.board) {
       this.board.group.position.x = portrait ? 1.15 : 1.7;
-      this.board.group.position.y = 0.42 + Math.sin(t * 1.8) * 0.06;
+      this.board.group.position.y = 0.55 + Math.sin(t * 1.8) * 0.06;
+      this.board.group.rotation.y = -0.9 + t * 0.45;
+      this.board.group.rotation.x = 0.32 * Math.sin(t * 0.45 + 0.6);
       this.board.group.rotation.z = Math.sin(t * 1.3) * 0.05;
     }
 

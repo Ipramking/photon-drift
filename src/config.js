@@ -161,8 +161,8 @@ export function getPhasePalette(paletteId = 'cyber') {
 export const CRAFTS = {
   core: {
     id: 'core',
-    name: 'PHOTON CORE',
-    tag: 'BALANCED ORB',
+    name: 'PHOTON DECK',
+    tag: 'STREET SKATEBOARD',
     perk: 'Balanced handling & gyro stabilization',
     cost: 0,
     fluxMult: 1.0,
@@ -172,8 +172,8 @@ export const CRAFTS = {
   },
   blade: {
     id: 'blade',
-    name: 'NOVA BLADE',
-    tag: 'CYBER HOVER-JET',
+    name: 'NOVA CRUISER',
+    tag: 'BAMBOO LONGBOARD',
     perk: '+15% Flux Charge from Lumens & shatters',
     cost: 0,
     fluxMult: 1.15,
@@ -183,8 +183,8 @@ export const CRAFTS = {
   },
   prism: {
     id: 'prism',
-    name: 'PRISM MATRIX',
-    tag: 'CRYSTAL OCTAHEDRON',
+    name: 'PRISM HOVER',
+    tag: 'MAG-LEV HOVERBOARD',
     perk: 'Passive Lumen pull field around craft',
     cost: 120,
     fluxMult: 1.05,
@@ -194,8 +194,8 @@ export const CRAFTS = {
   },
   wheel: {
     id: 'wheel',
-    name: 'VOLT WHEEL',
-    tag: 'LIGHT-CYCLE DISC',
+    name: 'VOLT CARVER',
+    tag: 'ELECTRIC SKATEBOARD',
     perk: '+28% snappier lane snaps & +20% Close Calls',
     cost: 220,
     fluxMult: 1.0,

@@ -544,32 +544,5 @@ export function createRunner(runnerId, opts = {}) {
   return inst;
 }
 
-/** Procedural Drift Board (the old crafts become board skins). */
-export function buildBoard(craftId) {
-  const colors = { core: '#00f5ff', blade: '#9ff7ff', prism: '#ff2bd6', wheel: '#39ff14' };
-  const color = new THREE.Color(colors[craftId] || '#00f5ff');
-  const group = new THREE.Group();
-  const shape = new THREE.Shape();
-  const w = 0.32;
-  const l = 0.85;
-  shape.moveTo(-w, -l + w);
-  shape.quadraticCurveTo(-w, -l, 0, -l);
-  shape.quadraticCurveTo(w, -l, w, -l + w);
-  shape.lineTo(w, l - w);
-  shape.quadraticCurveTo(w, l, 0, l + 0.12);
-  shape.quadraticCurveTo(-w, l, -w, l - w);
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
-  geo.rotateX(-Math.PI / 2);
-  const deck = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x12152a, metalness: 0.6, roughness: 0.3, emissive: color.clone().multiplyScalar(0.08) }));
-  const rimPts = shape.getPoints(24).map((p2) => new THREE.Vector3(p2.x, 0.09, -p2.y));
-  const rimPath = new THREE.CurvePath();
-  for (let i = 0; i < rimPts.length; i++) rimPath.add(new THREE.LineCurve3(rimPts[i], rimPts[(i + 1) % rimPts.length]));
-  const rimMesh = new THREE.Mesh(new THREE.TubeGeometry(rimPath, rimPts.length * 4, 0.018, 5, true), new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(2.4) }));
-  const glowMat = new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.1), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1.9), glowMat);
-  glow.rotation.x = -Math.PI / 2;
-  glow.position.y = -0.04;
-  group.add(deck, rimMesh, glow);
-  return { group, glowMat };
-}
+/** Real boards live in boards.js (owner 2026-11-29). */
+export { buildBoard } from './boards.js';

@@ -423,7 +423,7 @@ function syncScreens() {
 function openDrawer(kind, subTab) {
   activeDrawer = kind;
   const heads = {
-    hangar: ['LIVE 3D PREVIEW', 'BOARDS'],
+    hangar: ['BOARDS · LOOKS · WEAPONS', 'STORE'],
     missions: ['MISSIONS · TECH · ACHIEVEMENTS', 'MISSIONS'],
     runners: ['THE DRIFTERS', 'RUNNERS'],
     story: ['MEMORY ARCHIVE', 'STORY'],
@@ -467,6 +467,7 @@ function renderDrawer() {
       { id: 'trail', label: 'TRAIL' },
       { id: 'palette', label: 'COLORS' },
       { id: 'theme', label: 'WORLD' },
+      { id: 'weapon', label: 'WEAPONS' },
     ];
     for (const t of tabs) {
       const btn = document.createElement('button');
@@ -833,7 +834,14 @@ function renderHangarGrid(category) {
     trail: { items: Object.values(TRAILS), unlocked: save.unlockedTrails, selected: save.selectedTrail },
     palette: { items: Object.values(PHASE_PALETTES), unlocked: save.unlockedPalettes, selected: save.selectedPalette },
     theme: { items: Object.values(WORLD_THEMES), unlocked: save.unlockedThemes, selected: save.selectedTheme },
+    weapon: { items: WEAPONS.map((w) => ({ ...w, cost: w.price })), unlocked: save.unlockedWeapons || ['fists'], selected: save.selectedWeapon || 'fists' },
   };
+  if (category === 'weapon') {
+    const note = document.createElement('div');
+    note.className = 'controls-help';
+    note.innerHTML = '<strong>THE UNDERDRIFT:</strong> weapons are for the fights after a fall. Tap to attack, swipe up for a heavy hit, left/right to dodge, hold down to block.';
+    el.drawerBody.appendChild(note);
+  }
   const cfg = configMap[category];
   if (!cfg) return;
 
@@ -864,6 +872,14 @@ function renderHangarGrid(category) {
         </div>`;
     } else if (category === 'trail') {
       extraHtml = `<div class="select-card-desc">3D plasma wake effect</div>`;
+    } else if (category === 'weapon') {
+      const bar = (label, v, text) => `<div class="wstat"><span>${label}</span><i><b style="width:${Math.round(Math.min(1, v) * 100)}%"></b></i><em>${text}</em></div>`;
+      extraHtml = `<div class="select-card-desc">${item.desc}</div>
+        <div class="wstats" style="--wc:${item.color}">
+          ${bar('DAMAGE', item.damage / 4, `${item.damage} · heavy ${item.heavyDamage}`)}
+          ${bar('REACH', item.kind === 'ranged' ? 1 : item.range / 5.2, item.kind === 'ranged' ? 'ANY' : `${item.range.toFixed(1)} m`)}
+          ${bar('SPEED', 0.3 / item.cooldown, `${(1 / item.cooldown).toFixed(1)}/s`)}
+        </div>`;
     }
 
     card.innerHTML = `
@@ -1788,6 +1804,7 @@ function launchNewRun(courseId = null) {
   engine.startRun({
     mode: save.selectedMode,
     course: courseId,
+    weapon: save.selectedWeapon || 'fists',
     eventWeek: getWeekKey(),
     craft: save.selectedCraft,
     runner: save.selectedRunner,

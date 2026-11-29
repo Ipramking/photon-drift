@@ -10,8 +10,12 @@ import {
   TRAILS,
   UPGRADES,
   WORLD_THEMES,
+  WEAPONS,
   getTodayKey,
 } from './config.js';
+
+// Weapons (M9) priced in Lumens, in the same shape as the other store catalogues
+const WEAPON_CATALOG = Object.fromEntries(WEAPONS.map((w) => [w.id, { ...w, cost: w.price }]));
 import { createInitialMissions, applyRunToMissions } from './missions.js';
 import { STORY_IDS } from './story.js';
 import { ACHIEVEMENTS, applyProgression } from './progression.js';
@@ -50,6 +54,8 @@ export function createDefaultSave() {
 
     unlockedCrafts: ['core', 'blade'],
     unlockedTrails: ['ribbon', 'twin'],
+    unlockedWeapons: ['fists'],
+    selectedWeapon: 'fists',
     unlockedPalettes: ['cyber', 'solar'],
     unlockedThemes: ['auto', 'neon', 'snow', 'desert'],
     unlockedStoryIds: [],
@@ -150,6 +156,9 @@ export function loadSave() {
         ? Math.max(0, Math.min(BOARD_RIDE.maxCharges, Math.floor(p.boardCharges)))
         : BOARD_RIDE.startCharges,
       unlockedTrails: safeArray(p.unlockedTrails, def.unlockedTrails),
+      unlockedWeapons: safeArray(p.unlockedWeapons, def.unlockedWeapons).filter((id) => WEAPON_CATALOG[id]),
+      selectedWeapon:
+        WEAPON_CATALOG[p.selectedWeapon] && (Array.isArray(p.unlockedWeapons) ? p.unlockedWeapons : []).includes(p.selectedWeapon) ? p.selectedWeapon : 'fists',
       unlockedPalettes: safeArray(p.unlockedPalettes, def.unlockedPalettes),
       unlockedThemes: safeArray(p.unlockedThemes, def.unlockedThemes),
       // Story chapters were rewritten in 2.0; keep only IDs that still exist.
@@ -235,6 +244,7 @@ export function unlockOrEquipItem(save, category, itemId) {
     trail: { catalog: TRAILS, unlockedKey: 'unlockedTrails', selectedKey: 'selectedTrail' },
     palette: { catalog: PHASE_PALETTES, unlockedKey: 'unlockedPalettes', selectedKey: 'selectedPalette' },
     theme: { catalog: WORLD_THEMES, unlockedKey: 'unlockedThemes', selectedKey: 'selectedTheme' },
+    weapon: { catalog: WEAPON_CATALOG, unlockedKey: 'unlockedWeapons', selectedKey: 'selectedWeapon' },
   };
   const cfg = maps[category];
   if (!cfg || !cfg.catalog[itemId]) return { save, ok: false, reason: 'invalid' };

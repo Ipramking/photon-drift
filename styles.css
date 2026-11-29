@@ -3284,3 +3284,55 @@ body {
     display: inline;
   }
 }
+
+/* ---------------- weapons store (M9) ---------------- */
+.wstats {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+.wstat {
+  display: grid;
+  grid-template-columns: 54px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font: 700 9px var(--font-mono);
+  letter-spacing: 0.08em;
+}
+.wstat i {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.wstat b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wc, #00f5ff);
+  box-shadow: 0 0 8px var(--wc, #00f5ff);
+}
+.wstat em {
+  color: #e6f7ff;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* sub-tabs fit on one line, no sideways scrolling */
+.drawer-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
+  overflow-x: visible;
+}
+.drawer-tabs.hidden {
+  display: none;
+}
+.drawer-tabs .subtab-btn {
+  min-width: 0;
+  padding: 8px 4px;
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

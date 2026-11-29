@@ -57,12 +57,40 @@
           <div class="hell-count" id="hell-count">DEMONS 0 / 0</div>
         </div>
         <div class="hell-hint hidden" id="hell-hint">
-          <span><b>TAP</b> attack</span><span><b>SWIPE &uarr;</b> heavy</span><span><b>&larr; &rarr;</b> dodge</span><span><b>HOLD &darr;</b> block</span>
+          <span><b>STICK</b> move</span><span><b>ATTACK</b> combo · hold = heavy</span><span><b>JUMP + ATTACK</b> slam</span><span><b>SLIDE</b> dodge · + ATTACK = kick</span>
         </div>
+        <div class="hell-side hidden" id="hell-side">
+          <div class="hell-embers"><i class="em" aria-hidden="true"></i><b id="hell-embers">0</b></div>
+          <div class="hell-buffs" id="hell-buffs"></div>
+        </div>
+        <div class="fatal-chip hidden" id="fatal-chip">FALLS ARE FATAL <b id="fatal-time">3:00</b></div>
         <div class="escape-hud hidden" id="escape-hud">
-          <div class="escape-head"><span>LIGHT</span><span id="escape-time">25s TO THE SURFACE</span></div>
+          <div class="escape-head"><span>BACK TO THE DRIFT</span><span id="escape-time">12s</span></div>
           <div class="escape-track"><div class="escape-fill" id="escape-fill"></div></div>
         </div>
+
+        <!-- Hell 2.0 fight controls (layout editable in Settings) -->
+        <div class="fight-pad hidden" id="fight-pad">
+          <div class="fp-el fp-stick" id="fp-stick" data-el="stick"><div class="fp-knob" id="fp-knob"></div></div>
+          <div class="fp-el fp-dpad hidden" id="fp-dpad" data-el="dpad">
+            <button class="fp-d up" data-d="up" type="button" aria-label="Up">&#9650;</button>
+            <button class="fp-d left" data-d="left" type="button" aria-label="Left">&#9664;</button>
+            <button class="fp-d right" data-d="right" type="button" aria-label="Right">&#9654;</button>
+            <button class="fp-d down" data-d="down" type="button" aria-label="Down">&#9660;</button>
+          </div>
+          <button class="fp-el fp-btn fp-attack" id="fp-attack" data-el="attack" type="button">ATTACK</button>
+          <button class="fp-el fp-btn" id="fp-jump" data-el="jump" type="button">JUMP</button>
+          <button class="fp-el fp-btn" id="fp-slide" data-el="slide" type="button">SLIDE</button>
+          <button class="fp-el fp-btn fp-power" id="fp-power" data-el="power" type="button"><span id="fp-power-name">POWER</span><b id="fp-power-count">0</b></button>
+        </div>
+        <div class="fp-editbar hidden" id="fp-editbar">
+          <span>DRAG THE BUTTONS · TAP ONE TO RESIZE</span>
+          <button class="seg-btn" id="fp-size" type="button">SIZE M</button>
+          <button class="seg-btn" id="fp-mirror" type="button">MIRROR</button>
+          <button class="seg-btn" id="fp-reset" type="button">RESET</button>
+          <button class="seg-btn active" id="fp-done" type="button">DONE</button>
+        </div>
+        <div class="rotate-hint hidden" id="rotate-hint">TURN YOUR PHONE SIDEWAYS FOR THE FIGHT</div>
 
         <!-- Story transmissions: a small comms card that never covers the road -->
         <div class="comms-card hidden" id="story-banner" role="status" aria-live="polite">

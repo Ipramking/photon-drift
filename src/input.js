@@ -48,7 +48,7 @@ export function attachInputController({ canvas, onAction }) {
   }
 
   function onTouchStart(e) {
-    if (e.target && e.target.closest('button, .drawer-sheet')) return;
+    if (e.target && e.target.closest('button, .drawer-sheet, .fight-pad, .fp-editbar')) return;
     const now = performance.now();
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];

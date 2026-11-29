@@ -28,6 +28,7 @@ import {
   minutesToMeters,
   WEAPON_BY_ID,
   WEAPONS,
+  HELL_POWERS,
 } from './config.js';
 import { ACHIEVEMENTS, levelFromXp } from './progression.js';
 import { TUTORIAL_STEPS } from './patterns.js';
@@ -169,6 +170,13 @@ const el = {
   goShards: document.getElementById('go-shards'),
   hudLumens: document.getElementById('hud-lumens'),
   hellHud: document.getElementById('hell-hud'),
+  hellSide: document.getElementById('hell-side'),
+  hellEmbers: document.getElementById('hell-embers'),
+  hellBuffs: document.getElementById('hell-buffs'),
+  fatalChip: document.getElementById('fatal-chip'),
+  fatalTime: document.getElementById('fatal-time'),
+  fightPad: document.getElementById('fight-pad'),
+  rotateHint: document.getElementById('rotate-hint'),
   gravityChip: document.getElementById('gravity-chip'),
   hellCount: document.getElementById('hell-count'),
   hellHint: document.getElementById('hell-hint'),
@@ -1121,6 +1129,25 @@ function renderSettingsPanel() {
       },
     },
     {
+      title: 'FIGHT MOVEMENT',
+      desc: 'In the Underdrift: a joystick or direction buttons. ARRANGE moves and resizes every fight button.',
+      options: [
+        { id: 'stick', label: 'JOYSTICK' },
+        { id: 'buttons', label: 'BUTTONS' },
+        { id: 'arrange', label: 'ARRANGE…' },
+      ],
+      value: save.fightMove === 'buttons' ? 'buttons' : 'stick',
+      onChange: (val) => {
+        if (val === 'arrange') {
+          setTimeout(openFightEditor, 0);
+          return;
+        }
+        save = { ...save, fightMove: val };
+        persistSave(save);
+        applyFightLayout();
+      },
+    },
+    {
       title: 'HAPTIC VIBRATION',
       desc: 'Tactile mobile feedback on turns, shatters & boosts',
       options: [
@@ -1234,6 +1261,7 @@ function renderSettingsPanel() {
     'MOBILE CONTROLS': 'CONTROLS',
     'CONTROL LAYOUT': 'CONTROLS',
     'HAPTIC VIBRATION': 'CONTROLS',
+    'FIGHT MOVEMENT': 'CONTROLS',
     'SOUNDTRACK MIX': 'SOUND',
     'SYNTHWAVE MUSIC': 'SOUND',
     'SOUND EFFECTS': 'SOUND',
@@ -1305,6 +1333,288 @@ function renderSettingsPanel() {
   replay.append(intro, tut);
   el.drawerBody.appendChild(replay);
 }
+
+// ---------------------------------------------------------------- Hell 2.0 fight controls (M10)
+// A joystick (or direction buttons) and ATTACK / JUMP / SLIDE / POWER, placed where the player
+// wants them (Settings → ARRANGE FIGHT BUTTONS). Keyboard: WASD/arrows, J attack, K jump,
+// L slide, Q power, E next power. Everything goes through engine.fightStick / fightButton.
+const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const FIGHT_LAYOUT_DEFAULT = {
+  stick: { x: 15, y: 72, s: 1 },
+  dpad: { x: 15, y: 72, s: 1 },
+  attack: { x: 87, y: 74, s: 1 },
+  jump: { x: 75, y: 85, s: 1 },
+  slide: { x: 89, y: 50, s: 1 },
+  power: { x: 75, y: 58, s: 1 },
+};
+const fightEdit = { open: false, selected: null };
+
+function hasAndroidBridge() {
+  return Boolean(window.AndroidBridge && window.AndroidBridge.setOrientation);
+}
+
+function setOrientation(kind) {
+  if (hasAndroidBridge()) {
+    try {
+      window.AndroidBridge.setOrientation(kind);
+    } catch {}
+    return;
+  }
+  if (!IS_TOUCH || !screen.orientation) return;
+  try {
+    if (kind === 'landscape') {
+      const go = () => screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {});
+      if (document.fullscreenElement || !document.documentElement.requestFullscreen) go();
+      else document.documentElement.requestFullscreen().then(go).catch(() => {});
+    } else if (screen.orientation.unlock) screen.orientation.unlock();
+  } catch {}
+}
+
+function fightLayout() {
+  const saved = save.fightLayout || {};
+  const out = {};
+  for (const [k, d] of Object.entries(FIGHT_LAYOUT_DEFAULT)) {
+    const v = saved[k] || {};
+    out[k] = { x: Number.isFinite(v.x) ? v.x : d.x, y: Number.isFinite(v.y) ? v.y : d.y, s: Number.isFinite(v.s) ? v.s : d.s };
+  }
+  return out;
+}
+
+function applyFightLayout() {
+  const lay = fightLayout();
+  for (const node of el.fightPad.querySelectorAll('.fp-el')) {
+    const p = lay[node.dataset.el];
+    if (!p) continue;
+    node.style.setProperty('--x', p.x);
+    node.style.setProperty('--y', p.y);
+    node.style.setProperty('--s', p.s);
+  }
+  const buttons = save.fightMove === 'buttons';
+  document.getElementById('fp-stick').classList.toggle('hidden', buttons);
+  document.getElementById('fp-dpad').classList.toggle('hidden', !buttons);
+}
+
+const stickState = { id: null, keys: new Set(), dpad: new Set() };
+
+function sendStickVector(dx, dy, strong) {
+  // dx right, dy up (screen); dir 0 = up, clockwise
+  const len = Math.hypot(dx, dy);
+  if (len < 0.2) {
+    engine.fightStick(-1);
+    return;
+  }
+  const ang = Math.atan2(dx, dy);
+  const dir = (Math.round(ang / (Math.PI / 8)) + 16) % 16;
+  engine.fightStick(dir, strong ? 2 : 1);
+}
+
+function releaseFightInputs() {
+  stickState.id = null;
+  stickState.keys.clear();
+  stickState.dpad.clear();
+  const knob = document.getElementById('fp-knob');
+  if (knob) knob.style.transform = '';
+  if (engine.hell) {
+    engine.fightStick(-1);
+    engine.fightButton('attack', false);
+  }
+}
+
+function bindFightPad() {
+  const stick = document.getElementById('fp-stick');
+  const knob = document.getElementById('fp-knob');
+  const moveStick = (ev) => {
+    const r = stick.getBoundingClientRect();
+    const rad = r.width / 2;
+    let dx = (ev.clientX - (r.left + rad)) / rad;
+    let dy = (ev.clientY - (r.top + rad)) / rad;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) {
+      dx /= len;
+      dy /= len;
+    }
+    knob.style.transform = `translate(${dx * rad * 0.55}px, ${dy * rad * 0.55}px)`;
+    sendStickVector(dx, -dy, Math.min(1, len) > 0.6);
+  };
+  stick.addEventListener('pointerdown', (ev) => {
+    if (fightEdit.open) return;
+    ev.preventDefault();
+    stickState.id = ev.pointerId;
+    stick.setPointerCapture(ev.pointerId);
+    moveStick(ev);
+  });
+  stick.addEventListener('pointermove', (ev) => {
+    if (ev.pointerId === stickState.id) moveStick(ev);
+  });
+  const endStick = (ev) => {
+    if (ev.pointerId !== stickState.id) return;
+    stickState.id = null;
+    knob.style.transform = '';
+    engine.fightStick(-1);
+  };
+  stick.addEventListener('pointerup', endStick);
+  stick.addEventListener('pointercancel', endStick);
+  // direction buttons
+  const dpadVec = () => {
+    const d = stickState.dpad;
+    sendStickVector((d.has('right') ? 1 : 0) - (d.has('left') ? 1 : 0), (d.has('up') ? 1 : 0) - (d.has('down') ? 1 : 0), true);
+  };
+  for (const b of document.querySelectorAll('#fp-dpad .fp-d')) {
+    b.addEventListener('pointerdown', (ev) => {
+      if (fightEdit.open) return;
+      ev.preventDefault();
+      stickState.dpad.add(b.dataset.d);
+      dpadVec();
+    });
+    const up = () => {
+      stickState.dpad.delete(b.dataset.d);
+      dpadVec();
+    };
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+    b.addEventListener('pointerleave', up);
+  }
+  // action buttons
+  const bindBtn = (id, name, hold = false) => {
+    const b = document.getElementById(id);
+    b.addEventListener('pointerdown', (ev) => {
+      if (fightEdit.open) return;
+      ev.preventDefault();
+      b.classList.add('down');
+      engine.fightButton(name, true);
+      haptics.trigger('uiTap');
+    });
+    const up = () => {
+      if (!b.classList.contains('down')) return;
+      b.classList.remove('down');
+      if (hold) engine.fightButton(name, false);
+    };
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+    b.addEventListener('pointerleave', up);
+  };
+  bindBtn('fp-attack', 'attack', true);
+  bindBtn('fp-jump', 'jump');
+  bindBtn('fp-slide', 'slide');
+  bindBtn('fp-power', 'power');
+
+  // keyboard (PC)
+  const keyDir = () => {
+    const k = stickState.keys;
+    sendStickVector((k.has('r') ? 1 : 0) - (k.has('l') ? 1 : 0), (k.has('u') ? 1 : 0) - (k.has('d') ? 1 : 0), true);
+  };
+  const KEYS = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+  const inFightNow = () => engine.hell && ['intro', 'fight', 'won'].includes(engine.hell.phase) && engine.state === 'playing';
+  window.addEventListener(
+    'keydown',
+    (ev) => {
+      if (!inFightNow()) return;
+      if (KEYS[ev.code]) {
+        ev.preventDefault();
+        if (!ev.repeat) {
+          stickState.keys.add(KEYS[ev.code]);
+          keyDir();
+        }
+        return;
+      }
+      if (ev.repeat) return;
+      if (ev.code === 'KeyJ' || ev.code === 'Space') engine.fightButton('attack', true);
+      else if (ev.code === 'KeyK') engine.fightButton('jump');
+      else if (ev.code === 'KeyL' || ev.code === 'ShiftLeft') engine.fightButton('slide');
+      else if (ev.code === 'KeyQ') engine.fightButton('power');
+      else if (ev.code === 'KeyE') engine.fightButton('cycle');
+      else return;
+      ev.preventDefault();
+    },
+    true,
+  );
+  window.addEventListener(
+    'keyup',
+    (ev) => {
+      if (!inFightNow()) return;
+      if (KEYS[ev.code]) {
+        stickState.keys.delete(KEYS[ev.code]);
+        keyDir();
+      } else if (ev.code === 'KeyJ' || ev.code === 'Space') engine.fightButton('attack', false);
+    },
+    true,
+  );
+
+  // the layout editor
+  let drag = null;
+  for (const node of el.fightPad.querySelectorAll('.fp-el')) {
+    node.addEventListener('pointerdown', (ev) => {
+      if (!fightEdit.open) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      fightEdit.selected = node.dataset.el;
+      for (const n of el.fightPad.querySelectorAll('.fp-el')) n.classList.toggle('selected', n === node);
+      const lay = fightLayout();
+      document.getElementById('fp-size').textContent = `SIZE ${lay[fightEdit.selected].s < 0.9 ? 'S' : lay[fightEdit.selected].s > 1.1 ? 'L' : 'M'}`;
+      drag = { id: ev.pointerId, key: node.dataset.el };
+      node.setPointerCapture(ev.pointerId);
+    });
+    node.addEventListener('pointermove', (ev) => {
+      if (!drag || ev.pointerId !== drag.id) return;
+      const lay = fightLayout();
+      lay[drag.key].x = Math.max(4, Math.min(96, (ev.clientX / window.innerWidth) * 100));
+      lay[drag.key].y = Math.max(8, Math.min(94, (ev.clientY / window.innerHeight) * 100));
+      save = { ...save, fightLayout: lay };
+      applyFightLayout();
+    });
+    node.addEventListener('pointerup', () => {
+      if (drag) persistSave(save);
+      drag = null;
+    });
+  }
+  document.getElementById('fp-size').addEventListener('click', () => {
+    if (!fightEdit.selected) return;
+    const lay = fightLayout();
+    const p = lay[fightEdit.selected];
+    p.s = p.s < 0.9 ? 1 : p.s < 1.1 ? 1.25 : 0.8;
+    document.getElementById('fp-size').textContent = `SIZE ${p.s < 0.9 ? 'S' : p.s > 1.1 ? 'L' : 'M'}`;
+    save = { ...save, fightLayout: lay };
+    persistSave(save);
+    applyFightLayout();
+  });
+  document.getElementById('fp-mirror').addEventListener('click', () => {
+    const lay = fightLayout();
+    for (const p of Object.values(lay)) p.x = 100 - p.x;
+    save = { ...save, fightLayout: lay };
+    persistSave(save);
+    applyFightLayout();
+  });
+  document.getElementById('fp-reset').addEventListener('click', () => {
+    save = { ...save, fightLayout: null };
+    persistSave(save);
+    applyFightLayout();
+  });
+  document.getElementById('fp-done').addEventListener('click', () => closeFightEditor());
+}
+
+function openFightEditor() {
+  closeDrawer();
+  fightEdit.open = true;
+  fightEdit.selected = null;
+  document.body.classList.add('fp-editing');
+  el.hud.classList.remove('hidden');
+  el.fightPad.classList.remove('hidden');
+  document.getElementById('fp-editbar').classList.remove('hidden');
+  applyFightLayout();
+}
+
+function closeFightEditor() {
+  fightEdit.open = false;
+  document.body.classList.remove('fp-editing');
+  document.getElementById('fp-editbar').classList.add('hidden');
+  el.fightPad.classList.add('hidden');
+  for (const n of el.fightPad.querySelectorAll('.fp-el')) n.classList.remove('selected');
+  syncScreens();
+}
+
+bindFightPad();
+applyFightLayout();
+setOrientation('portrait');
 
 // ---------------------------------------------------------------- run clips (M8)
 // Nothing is recorded during play (no heat): after a run, its exact replay re-plays the last
@@ -2152,6 +2462,11 @@ function resetHudCache() {
   hudCache.coach = -2;
   hudCache.board = '';
   hudCache.hell = null;
+  hudCache.fighting = null;
+  hudCache.hellEmbers = -1;
+  hudCache.hellBuffs = null;
+  hudCache.fatal = -1;
+  hudCache.rotate = null;
   hudCache.gravity = null;
   hudCache.lightWorld = null;
   hudCache.hellHint = null;
@@ -2169,6 +2484,17 @@ function syncHellHud(snap) {
     document.body.classList.toggle('in-hell', scene);
     document.body.classList.toggle('in-escape', phase === 'escape');
     el.hellHud.classList.toggle('hidden', !scene || phase === 'fall' || phase === 'cut');
+    const fighting = phase === 'intro' || phase === 'fight' || phase === 'won';
+    el.fightPad.classList.toggle('hidden', !fighting || fightEdit.open);
+    el.hellSide.classList.toggle('hidden', !fighting);
+    if (fighting !== hudCache.fighting) {
+      hudCache.fighting = fighting;
+      if (!fighting) releaseFightInputs();
+    }
+    if (scene !== hudCache.landscape) {
+      hudCache.landscape = scene;
+      setOrientation(scene ? 'landscape' : 'portrait');
+    }
     el.escapeHud.classList.toggle('hidden', phase !== 'escape');
     el.hellCount.textContent = phase === 'won' ? 'THE WAY OUT IS OPEN' : `DEMONS LEFT ${snap.hellLeft} / ${snap.hellTotal}`;
     const w = WEAPON_BY_ID[snap.weaponId] || WEAPON_BY_ID.fists;
@@ -2183,6 +2509,36 @@ function syncHellHud(snap) {
       el.btnPhase.querySelector('small').textContent = 'PHASE';
       hudCache.phaseKey = ''; // repaint the phase colours
     }
+  }
+  if (phase && phase !== 'escape') {
+    const em = snap.hellEmbers || 0;
+    if (em !== hudCache.hellEmbers) {
+      hudCache.hellEmbers = em;
+      el.hellEmbers.textContent = formatInt(em);
+    }
+    const items = snap.hellItems || [];
+    const pw = snap.hellPowers || {};
+    const buffKey = `${items.join(',')}|${pw.freeze > 0}|${pw.rage > 0}|${pw.phantom > 0}`;
+    if (buffKey !== hudCache.hellBuffs) {
+      hudCache.hellBuffs = buffKey;
+      el.hellBuffs.innerHTML = ['freeze', 'rage', 'phantom'].filter((k) => pw[k] > 0).map((k) => `<span style="color:${HELL_POWERS[k].color}">${HELL_POWERS[k].name}</span>`).join('');
+      document.getElementById('fp-power-count').textContent = String(items.length);
+      document.getElementById('fp-power-name').textContent = items.length ? HELL_POWERS[items[0]].name : 'POWER';
+      document.getElementById('fp-power').classList.toggle('empty', !items.length);
+      document.getElementById('fp-power').style.setProperty('--pc', items.length ? HELL_POWERS[items[0]].color : '#666');
+    }
+  }
+  const fatal = snap.state === 'playing' && snap.fatalFallsLeft > 0 ? Math.ceil(snap.fatalFallsLeft) : 0;
+  if (fatal !== hudCache.fatal) {
+    hudCache.fatal = fatal;
+    el.fatalChip.classList.toggle('hidden', !fatal);
+    if (fatal) el.fatalTime.textContent = `${Math.floor(fatal / 60)}:${String(fatal % 60).padStart(2, '0')}`;
+  }
+  // rotate prompt for phones the game cannot turn itself
+  const needRotate = Boolean(phase) && phase !== 'escape' && IS_TOUCH && !hasAndroidBridge() && window.innerHeight > window.innerWidth;
+  if (needRotate !== hudCache.rotate) {
+    hudCache.rotate = needRotate;
+    el.rotateHint.classList.toggle('hidden', !needRotate);
   }
   // the controls, shown at the start of each fight
   const hint = (phase === 'intro' || (phase === 'fight' && snap.hellT < 6)) && (save.hellFights || 0) < 4;
@@ -2200,7 +2556,7 @@ function syncHellHud(snap) {
     const secs = Math.ceil(snap.hellEscapeLeft);
     if (secs !== hudCache.escapeSecs) {
       hudCache.escapeSecs = secs;
-      el.escapeTime.textContent = `${secs}s TO THE SURFACE`;
+      el.escapeTime.textContent = `${secs}s`;
     }
   }
 }
@@ -2436,6 +2792,7 @@ function cycleUnlockedCraft(dir) {
 
 function handleAction(action) {
   audio.unlock();
+  if (engine.hell && engine.hell.phase !== 'escape' && engine.state === 'playing' && action !== 'pause' && action !== 'mute') return;
   if (dressingState.open) {
     if (action === 'pause') closeDressingRoom();
     return;

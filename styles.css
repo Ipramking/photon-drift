@@ -3386,3 +3386,229 @@ body {
   color: #eaf6ff;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
+
+/* ---------------- Hell 2.0 fight controls + HUD (M10) ---------------- */
+.in-hell #btn-phase,
+.in-hell .touch-pad,
+.in-hell .gravity-chip {
+  display: none !important;
+}
+.fight-pad {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+.fight-pad.hidden {
+  display: none;
+}
+.fp-el {
+  position: absolute;
+  left: calc(var(--x, 50) * 1%);
+  top: calc(var(--y, 50) * 1%);
+  transform: translate(-50%, -50%) scale(var(--s, 1));
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fp-stick {
+  width: 150px;
+  height: 150px;
+  border: 2px solid rgba(255, 140, 80, 0.45);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(40, 8, 4, 0.55), rgba(20, 4, 2, 0.35));
+}
+.fp-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 62px;
+  height: 62px;
+  margin: -31px 0 0 -31px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #ffd0a8, #ff6a2a 60%, #8a2008);
+  box-shadow: 0 0 18px rgba(255, 106, 42, 0.6);
+}
+.fp-dpad {
+  width: 160px;
+  height: 160px;
+}
+.fp-d {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  border: 1px solid rgba(255, 140, 80, 0.5);
+  border-radius: 14px;
+  background: rgba(30, 6, 3, 0.65);
+  color: #ffd0a8;
+  font-size: 20px;
+  touch-action: none;
+}
+.fp-d.up { top: 0; left: 52px; }
+.fp-d.down { bottom: 0; left: 52px; }
+.fp-d.left { top: 52px; left: 0; }
+.fp-d.right { top: 52px; right: 0; }
+.fp-btn {
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 74px;
+  border: 2px solid rgba(255, 200, 150, 0.55);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, rgba(90, 30, 12, 0.85), rgba(30, 6, 3, 0.8));
+  color: #ffe2c8;
+  font: 900 11px var(--font-mono);
+  letter-spacing: 0.06em;
+  box-shadow: 0 0 14px rgba(255, 90, 30, 0.35);
+  touch-action: none;
+}
+.fp-btn.down {
+  filter: brightness(1.5);
+  transform: translate(-50%, -50%) scale(calc(var(--s, 1) * 0.92));
+}
+.fp-attack {
+  width: 100px;
+  height: 100px;
+  border-color: #ff8a4a;
+  font-size: 14px;
+  background: radial-gradient(circle at 40% 35%, #ff7a3a, #a8230a 70%);
+}
+.fp-power {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-color: var(--pc, #666);
+  font-size: 8.5px;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--pc, #666) 55%, transparent);
+}
+.fp-power b {
+  font-size: 14px;
+}
+.fp-power.empty {
+  opacity: 0.5;
+}
+.fp-editing .fp-el {
+  outline: 2px dashed rgba(255, 255, 255, 0.35);
+  outline-offset: 4px;
+}
+.fp-editing .fp-el.selected {
+  outline-color: #ffd166;
+}
+.fp-editbar {
+  position: fixed;
+  top: calc(var(--pad-t, 0px) + 14px);
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(94vw, 640px);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(8, 6, 24, 0.92);
+  color: #e6f7ff;
+  font: 700 11px var(--font-mono);
+  transform: translateX(-50%);
+}
+.fp-editbar.hidden {
+  display: none;
+}
+.fp-editing #overlay-title,
+.fp-editing .hud-tl,
+.fp-editing .hud-tc,
+.fp-editing .hud-tr,
+.fp-editing .hud-bottom {
+  visibility: hidden;
+}
+.hell-side {
+  position: absolute;
+  top: calc(var(--pad-t, 0px) + 12px);
+  right: calc(var(--pad-r, 0px) + 14px);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+.hell-embers {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 140, 60, 0.55);
+  border-radius: 999px;
+  background: rgba(30, 6, 2, 0.75);
+  color: #ffd0a0;
+  font: 900 14px var(--font-mono);
+}
+.hell-buffs {
+  display: flex;
+  gap: 6px;
+  font: 800 10px var(--font-mono);
+  letter-spacing: 0.1em;
+}
+.hell-buffs span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+}
+.in-hell .hud-tr {
+  display: none;
+}
+.em {
+  display: inline-block;
+  width: 1em;
+  height: 1.15em;
+  vertical-align: -0.2em;
+  background: radial-gradient(ellipse at 50% 70%, #fff2c4 0 18%, #ffb020 36%, #ff4a10 62%, transparent 70%);
+  clip-path: polygon(50% 0, 78% 38%, 92% 70%, 74% 100%, 26% 100%, 8% 70%, 22% 38%);
+  filter: drop-shadow(0 0 4px rgba(255, 120, 40, 0.8));
+}
+.fatal-chip {
+  position: absolute;
+  top: calc(var(--pad-t, 0px) + 96px);
+  left: 50%;
+  z-index: 6;
+  padding: 5px 12px;
+  border: 1px solid rgba(255, 60, 60, 0.6);
+  border-radius: 999px;
+  background: rgba(40, 4, 6, 0.8);
+  color: #ffb3b3;
+  font: 800 11px var(--font-mono);
+  letter-spacing: 0.12em;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.fatal-chip b {
+  color: #ffffff;
+}
+.rotate-hint {
+  position: fixed;
+  top: 40%;
+  left: 50%;
+  z-index: 35;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(10, 2, 2, 0.85);
+  color: #ffd9c4;
+  font: 800 13px var(--font-mono);
+  letter-spacing: 0.1em;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  animation: rotate-pulse 1.4s ease-in-out infinite alternate;
+}
+@keyframes rotate-pulse {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
+}
+@media (orientation: landscape) {
+  .hell-hint {
+    bottom: calc(var(--pad-b, 0px) + 12px);
+  }
+}

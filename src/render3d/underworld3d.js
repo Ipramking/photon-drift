@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { DEMON_TYPES, LANE_WIDTH, UNDERWORLD, laneToX } from '../config.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { DEMON_TYPES, ENEMY_TYPES, HELL, HELL_POWERS, UNDERWORLD } from '../config.js';
 
 /**
  * The Underdrift scene (M9, GAME-DESIGN §15.2), everything built in code:
@@ -39,27 +41,26 @@ void main() {
 }`;
 
 const FLOOR_FRAG = /* glsl */ `
-uniform float uTime; uniform vec3 uFog; uniform float uFogFar; uniform vec3 uCam;
+uniform float uTime; uniform vec3 uFog; uniform float uFogFar; uniform vec3 uCam; uniform float uRadius;
 varying vec3 vW; varying vec3 vN; varying vec2 vUv;
 ${NOISE_GLSL}
 void main() {
   vec2 p = vW.xz;
-  float lava = smoothstep(4.9, 5.6, abs(p.x)); // lava pools either side of the arena
-  float c = cracks(p * 0.55);
-  float c2 = cracks(p * 1.6 + 3.1);
+  float r = length(p);
+  float lava = smoothstep(uRadius - 0.1, uRadius + 0.9, r);
+  float c = cracks(p * 0.5);
+  float c2 = cracks(p * 1.5 + 3.1);
   float pulse = 0.75 + 0.25 * sin(uTime * 2.2 + p.x * 0.7 + p.y * 0.4);
-  vec3 rock = vec3(0.05, 0.032, 0.03) * (0.7 + 0.6 * noise3(vec3(p * 2.2, 0.0)));
-  vec3 glow = vec3(1.0, 0.36, 0.06) * ((1.0 - smoothstep(0.0, 0.05, c)) * 0.75 + (1.0 - smoothstep(0.0, 0.025, c2)) * 0.18) * pulse;
-  // three fighting lanes, faintly etched with embers
-  float lx = abs(abs(p.x) - ${(LANE_WIDTH / 2).toFixed(3)});
-  float lane = (1.0 - smoothstep(0.0, 0.05, lx)) * (1.0 - smoothstep(-2.0, 22.0, -p.y)) * step(abs(p.x), 4.0);
-  vec3 col = rock + glow + vec3(1.0, 0.55, 0.25) * lane * 0.9;
-  // flowing lava
-  float flow = noise3(vec3(p.x * 0.6, p.y * 0.35 + uTime * 0.6, uTime * 0.2));
+  vec3 rock = vec3(0.06, 0.04, 0.036) * (0.7 + 0.6 * noise3(vec3(p * 2.0, 0.0)));
+  vec3 glow = vec3(1.0, 0.36, 0.06) * ((1.0 - smoothstep(0.0, 0.05, c)) * 0.6 + (1.0 - smoothstep(0.0, 0.025, c2)) * 0.15) * pulse;
+  // a rune ring near the edge and a sigil in the middle
+  float ring = (1.0 - smoothstep(0.0, 0.07, abs(r - (uRadius - 1.4)))) + (1.0 - smoothstep(0.0, 0.05, abs(r - 4.0))) * 0.7;
+  float spokes = (1.0 - smoothstep(0.0, 0.04, abs(fract(atan(p.x, p.y) * 0.954 + 0.5) - 0.5) * r * 0.2)) * step(r, 4.0) * 0.5;
+  vec3 col = rock + glow + vec3(1.0, 0.45, 0.12) * (ring + spokes) * (0.55 + 0.2 * pulse);
+  float flow = noise3(vec3(p.x * 0.5, p.y * 0.5 + uTime * 0.5, uTime * 0.2));
   vec3 lavaCol = mix(vec3(0.9, 0.18, 0.02), vec3(1.6, 0.9, 0.25), smoothstep(0.35, 0.9, flow));
   col = mix(col, lavaCol, lava);
-  // the arena's edge glows where rock meets lava
-  col += vec3(1.0, 0.4, 0.05) * (1.0 - smoothstep(0.0, 0.3, abs(abs(p.x) - 5.0))) * 1.2;
+  col += vec3(1.0, 0.4, 0.05) * (1.0 - smoothstep(0.0, 0.45, abs(r - uRadius))) * 1.3;
   float fog = smoothstep(uFogFar * 0.35, uFogFar, length(vW - uCam));
   gl_FragColor = vec4(mix(col, uFog, fog), 1.0);
   #include <tonemapping_fragment>
@@ -464,77 +465,301 @@ export function buildWeapon(id) {
   return g;
 }
 
+// ---------------------------------------------------------------- CC0 monsters (Hell 2.0)
+const MONSTER_BASE = './monsters/';
+const monsterCache = new Map();
+// on-screen height (m) per enemy kind
+const MONSTER_HEIGHT = { imp: 1.35, skeleton: 1.85, slime: 0.75, caster: 1.3, ghost: 1.6, charger: 1.55, brute: 2.9, shield: 1.95, bat: 1.0 };
+const ROLE = [
+  ['spawn', /spawn/i],
+  ['death', /death/i],
+  ['hit', /hit/i],
+  ['cast', /bite_inplace|attack2/i],
+  ['attack', /attack|bite_front/i],
+  ['walk', /walk|running|flying/i],
+  ['idle', /idle|flying/i],
+];
+
+/** Loads (once) a monster FBX; textures are redirected to our small WebP. */
+export function loadMonster(model) {
+  if (!monsterCache.has(model)) {
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((url) => (/\.(png|jpe?g|tga|bmp)$/i.test(url) ? `${MONSTER_BASE}${model}.webp` : url));
+    monsterCache.set(
+      model,
+      new Promise((resolve, reject) => {
+        new FBXLoader(manager).load(
+          `${MONSTER_BASE}${model}.fbx`,
+          (obj) => {
+            const box = new THREE.Box3().setFromObject(obj);
+            const clips = {};
+            for (const c of obj.animations) {
+              const name = c.name.replace(/^.*\|/, '');
+              for (const [role, re] of ROLE) {
+                if (!clips[role] && re.test(name) && !(role === 'idle' && /walk|running/i.test(name))) clips[role] = c;
+              }
+            }
+            obj.traverse((o) => {
+              if (o.isMesh) {
+                o.frustumCulled = false;
+                o.castShadow = false;
+              }
+            });
+            resolve({ obj, height: Math.max(0.01, box.max.y - box.min.y), minY: box.min.y, clips });
+          },
+          undefined,
+          reject,
+        );
+      }),
+    );
+  }
+  return monsterCache.get(model);
+}
+
+/** Starts loading every monster in the background (a little apart, so no frame takes the whole hit). */
+export function preloadMonsters() {
+  const models = [...new Set(Object.values(ENEMY_TYPES).map((t) => t.model))];
+  let i = 0;
+  const next = () => {
+    if (i >= models.length) return;
+    loadMonster(models[i++])
+      .catch((err) => console.warn('[photon-drift] monster failed to load', err))
+      .finally(() => setTimeout(next, 120));
+  };
+  next();
+}
+
+/** One monster on the field: the CC0 model repainted for hell, its animations and its overlays. */
+class MonsterView {
+  constructor(type, elite) {
+    this.type = type;
+    this.group = new THREE.Group();
+    this.body = new THREE.Group();
+    this.group.add(this.body);
+    this.mats = [];
+    this.mixer = null;
+    this.actions = {};
+    this.current = null;
+    this.loaded = false;
+    this.elite = elite;
+    this.base = new THREE.Color(elite ? '#ffb020' : '#8a0f00');
+    // health bar (turned to the camera each frame)
+    this.bar = new THREE.Group();
+    const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.09), new THREE.MeshBasicMaterial({ color: 0x1a0505, transparent: true, opacity: 0.85, depthWrite: false }));
+    this.fill = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.09), new THREE.MeshBasicMaterial({ color: new THREE.Color(elite ? '#ffd166' : '#ff3b1f').multiplyScalar(1.6), toneMapped: false, transparent: true, depthWrite: false }));
+    this.fill.position.z = 0.002;
+    this.bar.add(bg, this.fill);
+    this.group.add(this.bar);
+    // the tell: a red ring on the floor that fills up as it winds up
+    this.dangerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1a00'), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    this.danger = new THREE.Mesh(new THREE.RingGeometry(0.2, 1, 40), this.dangerMat);
+    this.danger.rotation.x = -Math.PI / 2;
+    this.danger.position.y = 0.04;
+    this.group.add(this.danger);
+    if (type.shield) {
+      const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 18), new THREE.MeshStandardMaterial({ color: '#4a3a30', metalness: 0.6, roughness: 0.4, emissive: new THREE.Color('#ff3b1f'), emissiveIntensity: 0.15 }));
+      shield.rotation.x = Math.PI / 2;
+      shield.position.set(0.25, 1.05, 0.42);
+      this.shield = shield;
+      this.body.add(shield);
+    }
+    const h = MONSTER_HEIGHT[type.id] || 1.5;
+    this.height = h;
+    loadMonster(type.model).then((src) => {
+      const inst = cloneSkinned(src.obj);
+      const s = h / src.height;
+      inst.scale.setScalar(s);
+      inst.position.y = -src.minY * s;
+      inst.traverse((o) => {
+        if (!o.isMesh) return;
+        const list = Array.isArray(o.material) ? o.material : [o.material];
+        const cloned = list.map((m) => {
+          const c = m.clone();
+          if (c.color) c.color.multiplyScalar(0.8).lerp(new THREE.Color('#5a0d06'), 0.25);
+          if ('emissive' in c) {
+            c.emissive = this.base.clone();
+            c.emissiveIntensity = elite ? 0.45 : 0.18;
+          }
+          c.transparent = true;
+          this.mats.push(c);
+          return c;
+        });
+        o.material = Array.isArray(o.material) ? cloned : cloned[0];
+      });
+      this.body.add(inst);
+      this.mixer = new THREE.AnimationMixer(inst);
+      for (const [role, clip] of Object.entries(src.clips)) {
+        const act = this.mixer.clipAction(clip);
+        if (role === 'death' || role === 'attack' || role === 'cast' || role === 'hit' || role === 'spawn') {
+          act.setLoop(THREE.LoopOnce, 1);
+          act.clampWhenFinished = true;
+        }
+        this.actions[role] = act;
+      }
+      this.loaded = true;
+    });
+  }
+
+  play(role, fade = 0.15, restart = false) {
+    const a = this.actions[role] || (role === 'cast' ? this.actions.attack : role === 'spawn' ? this.actions.idle : role === 'hit' ? null : this.actions.idle);
+    if (!a) return;
+    if (this.current === a && !restart) return;
+    a.reset().setEffectiveWeight(1).play();
+    if (this.current && this.current !== a) this.current.crossFadeTo(a, fade, false);
+    this.current = a;
+  }
+
+  update(en, dt, time, cam, frozen) {
+    const t = en.type;
+    const g = this.group;
+    g.position.set(en.x, en.y || 0, -en.z);
+    this.body.rotation.y = Math.PI - en.face;
+    let glow = 0;
+    let lift = 0;
+    let fade = 1;
+    if (this.loaded) {
+      switch (en.state) {
+        case 'rise':
+          this.play('spawn', 0.05);
+          lift = t.rise ? 0 : -(1 - Math.min(1, en.t / Math.max(0.01, en.dur))) * this.height;
+          break;
+        case 'idle':
+          this.play('walk', 0.3);
+          if (this.current) this.current.timeScale = 0.45;
+          break;
+        case 'chase':
+        case 'blink':
+        case 'recover':
+          this.play('walk', 0.2);
+          if (this.current) this.current.timeScale = 1.1;
+          break;
+        case 'charge':
+          this.play('walk', 0.1);
+          if (this.current) this.current.timeScale = 2.2;
+          break;
+        case 'windup': {
+          // the attack plays slowly so the blow lands as the wind-up ends
+          const role = t.ranged ? 'cast' : 'attack';
+          if (this.current !== (this.actions[role] || this.actions.attack)) {
+            this.play(role, 0.08, true);
+            const clip = this.current && this.current.getClip();
+            if (clip) this.current.timeScale = (clip.duration * 0.55) / Math.max(0.2, en.dur);
+          }
+          glow = 0.35 + 0.65 * Math.min(1, en.t / Math.max(0.01, en.dur));
+          break;
+        }
+        case 'stagger':
+        case 'knock':
+          if (this.actions.hit) this.play('hit', 0.05, en.t < dt * 1.5);
+          if (en.state === 'knock') this.body.rotation.x = -0.9 * Math.min(1, en.t * 6);
+          break;
+        case 'dead':
+          this.play('death', 0.08);
+          fade = 1 - Math.max(0, (en.t - 0.9) / 0.4);
+          lift = -Math.max(0, en.t - 0.9) * 0.8;
+          break;
+        default:
+          break;
+      }
+      if (en.state !== 'knock') this.body.rotation.x = 0;
+      if (en.state === 'windup' || en.struck > 0) {
+        // after the strike the clip finishes at normal speed
+      } else if (this.current && this.current === this.actions.attack && en.state !== 'windup') this.current.timeScale = 1;
+      if (this.mixer && !frozen) this.mixer.update(dt);
+    }
+    if (t.blink && en.state === 'blink') fade = Math.abs(Math.cos((en.t / Math.max(0.01, en.dur)) * Math.PI));
+    this.body.position.y = lift + (t.flying ? Math.sin(time * 3 + en.id) * 0.15 : 0);
+    // colours: wind-up burns red, a hit flashes white, freeze turns them to ice, elites glow gold
+    for (const m of this.mats) {
+      if (!('emissive' in m)) continue;
+      if (frozen) {
+        m.emissive.setRGB(0.3, 0.7, 1.0);
+        m.emissiveIntensity = 0.7;
+      } else if (en.flash > 0) {
+        m.emissive.setRGB(1, 1, 1);
+        m.emissiveIntensity = 1.2 * (en.flash / 0.16);
+      } else if (glow > 0) {
+        m.emissive.setRGB(1, 0.12, 0.02);
+        m.emissiveIntensity = glow * 1.4;
+      } else {
+        m.emissive.copy(this.base);
+        m.emissiveIntensity = this.elite ? 0.45 : 0.18;
+      }
+      m.opacity = fade;
+    }
+    // the floor tell
+    const reach = t.ranged ? 1.2 : t.reach + 0.4;
+    this.danger.scale.setScalar(reach);
+    this.dangerMat.opacity = en.state === 'windup' ? 0.25 + 0.55 * Math.min(1, en.t / Math.max(0.01, en.dur)) : en.state === 'charge' ? 0.6 : 0;
+    // health bar
+    const hp = Math.max(0, en.hp / Math.max(1, en.maxHp));
+    this.bar.visible = en.state !== 'dead' && en.state !== 'rise' && hp < 1;
+    this.fill.scale.x = Math.max(0.001, hp);
+    this.fill.position.x = -0.45 * (1 - hp);
+    this.bar.position.y = this.height + 0.35 + (en.y || 0);
+    this.bar.quaternion.copy(cam.quaternion);
+  }
+
+  dispose() {
+    if (this.mixer) this.mixer.stopAllAction();
+  }
+}
+
 // ---------------------------------------------------------------- the scene
 export class HellScene {
   constructor() {
     const scene = (this.scene = new THREE.Scene());
     this.fogColor = new THREE.Color('#1a0202');
     scene.background = this.fogColor;
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
-    this.hemi = new THREE.HemisphereLight(0xff8a5a, 0x2a0505, 1.25);
-    this.key = new THREE.DirectionalLight(0xffe0c0, 1.9);
-    this.key.position.set(2.5, 6, 6);
-    this.lava = new THREE.PointLight(0xff5a10, 14, 18, 1.6);
-    this.lava.position.set(0, 0.6, -3);
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 220);
+    this.hemi = new THREE.HemisphereLight(0xffa07a, 0x2a0505, 1.35);
+    this.key = new THREE.DirectionalLight(0xffe0c0, 2.0);
+    this.key.position.set(4, 10, 8);
+    this.lava = new THREE.PointLight(0xff5a10, 18, 26, 1.5);
+    this.lava.position.set(0, 1.2, 0);
     scene.add(this.hemi, this.key, this.lava);
-    const common = () => ({ uTime: { value: 0 }, uFog: { value: this.fogColor }, uFogFar: { value: 46 }, uCam: { value: new THREE.Vector3() } });
-    this.floorMat = new THREE.ShaderMaterial({ uniforms: common(), vertexShader: WORLD_VERT, fragmentShader: FLOOR_FRAG });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 70), this.floorMat);
+    const common = () => ({ uTime: { value: 0 }, uFog: { value: this.fogColor }, uFogFar: { value: 70 }, uCam: { value: new THREE.Vector3() } });
+    this.floorMat = new THREE.ShaderMaterial({ uniforms: { ...common(), uRadius: { value: HELL.arenaRadius } }, vertexShader: WORLD_VERT, fragmentShader: FLOOR_FRAG });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), this.floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.z = -22;
     this.arena = new THREE.Group();
     this.arena.add(floor);
-    this.rockMat = new THREE.ShaderMaterial({
-      uniforms: { ...common(), uScroll: { value: 0 }, uTunnel: { value: 0 } },
-      vertexShader: WORLD_VERT,
-      fragmentShader: ROCK_FRAG,
-      side: THREE.BackSide,
-    });
-    const cave = new THREE.Mesh(new THREE.CylinderGeometry(14, 16, 34, 40, 1, true), this.rockMat);
-    cave.position.set(0, 12, -14);
+    this.rockMat = new THREE.ShaderMaterial({ uniforms: { ...common(), uScroll: { value: 0 }, uTunnel: { value: 0 } }, vertexShader: WORLD_VERT, fragmentShader: ROCK_FRAG, side: THREE.BackSide });
+    const cave = new THREE.Mesh(new THREE.CylinderGeometry(40, 44, 44, 48, 1, true), this.rockMat);
+    cave.position.set(0, 16, 0);
     this.arena.add(cave);
-    // rock spires around the edge
-    const spireMat = new THREE.ShaderMaterial({ uniforms: this.rockMat.uniforms, vertexShader: WORLD_VERT, fragmentShader: ROCK_FRAG });
+    this.spireMat = new THREE.ShaderMaterial({ uniforms: this.rockMat.uniforms, vertexShader: WORLD_VERT, fragmentShader: ROCK_FRAG });
     const spireGeo = new THREE.ConeGeometry(1, 1, 7);
-    const spires = [
-      [-8.5, -6, 1.4, 7], [8.8, -9, 1.7, 9], [-10, -18, 2.2, 12], [10.5, -22, 2.4, 11], [-7.2, -30, 1.8, 8], [7.5, -33, 2, 10], [-11, 2, 1.6, 6], [11, 1, 1.5, 7],
-    ];
-    for (const [x, z, r, h] of spires) {
-      const m = new THREE.Mesh(spireGeo, spireMat);
-      m.scale.set(r, h, r);
-      m.position.set(x, h / 2 - 0.4, z);
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2 + (i % 3) * 0.13;
+      const r = 31 + (i % 4) * 2.5;
+      const m = new THREE.Mesh(spireGeo, this.spireMat);
+      const h = 7 + ((i * 37) % 9);
+      m.scale.set(1.6 + (i % 3) * 0.5, h, 1.6 + (i % 2) * 0.6);
+      m.position.set(Math.sin(ang) * r, h / 2 - 0.5, -Math.cos(ang) * r);
       this.arena.add(m);
     }
-    // the way out: a portal behind the demons that opens when they fall
+    // pillars (from the layout of each fight)
+    this.pillarGeo = new THREE.CylinderGeometry(1, 1.15, 5, 10);
+    this.pillars = [];
+    // the exit portal at the far side, lit when the way out opens
     this.portalMat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uOpen: { value: 0 } }, vertexShader: WORLD_VERT, fragmentShader: PORTAL_FRAG, ...ADD });
     this.portal = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), this.portalMat);
-    this.portal.position.set(0, 3, -27);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.22, 8, 40), std('#2a0a06', 0.0, 0.4, 0.6));
-    ring.position.copy(this.portal.position);
-    this.portalRing = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.08, 8, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff5a10').multiplyScalar(2), toneMapped: false }));
-    this.portalRing.position.copy(this.portal.position);
-    this.arena.add(this.portal, ring, this.portalRing);
-    // lane danger strips: a demon winding up lights its lane up to you
-    this.dangerMat = [];
-    this.danger = [];
-    for (let i = 0; i < 3; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1a00'), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(LANE_WIDTH * 0.82, 1), mat);
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(laneToX(i - 1), 0.02, -1);
-      this.arena.add(m);
-      this.dangerMat.push(mat);
-      this.danger.push(m);
-    }
+    this.portalRing = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.14, 8, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff5a10').multiplyScalar(2), toneMapped: false }));
+    this.beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff2c4'), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.4, 30, 20, 1, true), this.beamMat);
+    this.arena.add(this.portal, this.portalRing, this.beam);
     scene.add(this.arena);
 
-    // embers rushing up (in the fall) and drifting up (in the cavern)
-    const N = 260;
+    // embers
+    const N = 300;
     const pos = new Float32Array(N * 3);
     const seed = new Float32Array(N * 4);
     for (let i = 0; i < N; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 22;
-      pos[i * 3 + 2] = -Math.random() * 34 + 4;
+      const ang = Math.random() * Math.PI * 2;
+      const r = Math.random() * 36;
+      pos[i * 3] = Math.sin(ang) * r;
+      pos[i * 3 + 2] = Math.cos(ang) * r;
       seed.set([Math.random(), Math.random(), Math.random(), Math.random()], i * 4);
     }
     const eg = new THREE.BufferGeometry();
@@ -545,13 +770,8 @@ export class HellScene {
     this.embers.frustumCulled = false;
     scene.add(this.embers);
 
-    // the escape tunnel (the cut scene)
-    this.tunnelMat = new THREE.ShaderMaterial({
-      uniforms: { ...common(), uScroll: { value: 0 }, uTunnel: { value: 1 } },
-      vertexShader: WORLD_VERT,
-      fragmentShader: ROCK_FRAG,
-      side: THREE.BackSide,
-    });
+    // the escape tunnel (cut scene)
+    this.tunnelMat = new THREE.ShaderMaterial({ uniforms: { ...common(), uScroll: { value: 0 }, uTunnel: { value: 1 } }, vertexShader: WORLD_VERT, fragmentShader: ROCK_FRAG, side: THREE.BackSide });
     const tg = new THREE.CylinderGeometry(3.2, 3.2, 140, 20, 1, true);
     tg.rotateX(Math.PI / 2);
     this.tunnel = new THREE.Mesh(tg, this.tunnelMat);
@@ -564,49 +784,66 @@ export class HellScene {
     this.tunnelGroup.visible = false;
     scene.add(this.tunnelGroup);
 
-    // attack effects: a slash arc and a tracer
+    // attack effects: a slash arc (turned to your facing) and a tracer
     this.slashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, ...ADD });
-    this.slash = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.25, 24, 1, Math.PI * 0.15, Math.PI * 0.7), this.slashMat);
+    this.slashPivot = new THREE.Group();
+    this.slash = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.3, 28, 1, Math.PI / 2 - 0.9, 1.8), this.slashMat);
     this.slash.rotation.x = -Math.PI / 2;
+    this.slashPivot.add(this.slash);
     this.tracerMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, ...ADD });
-    this.tracer = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1), this.tracerMat);
-    scene.add(this.slash, this.tracer);
+    this.tracer = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1), this.tracerMat);
+    this.ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb35a'), transparent: true, opacity: 0, side: THREE.DoubleSide, ...ADD });
+    this.slamRing = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), this.ringMat);
+    this.slamRing.rotation.x = -Math.PI / 2;
+    scene.add(this.slashPivot, this.tracer, this.slamRing);
     this.fxT = 1;
     this.lastSwing = 0;
 
-    this.demons = new Map(); // engine demon id -> model
-    this.pool = { imp: [], brute: [], wraith: [] };
+    // fire bolts and pick-ups
+    this.boltMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff7a1a').multiplyScalar(2.2), toneMapped: false });
+    this.bolts = Array.from({ length: 24 }, () => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), this.boltMat);
+      m.visible = false;
+      scene.add(m);
+      return m;
+    });
+    this.dropGeo = new THREE.OctahedronGeometry(0.32, 0);
+    this.dropMeshes = [];
+
+    this.views = new Map(); // enemy id -> MonsterView
+    this._camPos = new THREE.Vector3(0, 8, 24);
+    this._look = new THREE.Vector3();
     this._v = new THREE.Vector3();
+    preloadMonsters();
   }
 
-  _demonModel(d) {
-    let m = this.demons.get(d.id);
-    if (!m) {
-      m = this.pool[d.type].pop() || buildDemon(d.type);
-      this.demons.set(d.id, m);
-      this.arena.add(m.group);
-    }
-    return m;
-  }
-
-  /** Forget the last fight's demons (a new trip starts clean). */
   reset() {
-    for (const [, m] of this.demons) {
-      this.arena.remove(m.group);
-      m.mat.uniforms.uDissolve.value = 0;
-      this.pool[m.type].push(m);
+    for (const [, v] of this.views) {
+      this.arena.remove(v.group);
+      v.dispose();
     }
-    this.demons.clear();
+    this.views.clear();
     this.lastSwing = 0;
   }
 
-  /**
-   * Places the camera and animates the scene. Returns the runner's height in this scene.
-   * phase: fall | intro | fight | won | cut
-   */
+  _syncPillars(a) {
+    if (this._pillarKey === a.layoutIndex) return;
+    this._pillarKey = a.layoutIndex;
+    for (const m of this.pillars) this.arena.remove(m);
+    this.pillars = a.pillars.map((pl) => {
+      const m = new THREE.Mesh(this.pillarGeo, this.spireMat);
+      m.scale.set(pl.r, 1, pl.r);
+      m.position.set(pl.x, 2.4, -pl.z);
+      this.arena.add(m);
+      return m;
+    });
+  }
+
+  /** Places the camera and animates the scene. Returns where the runner stands in it. */
   update(engine, dt, width, height) {
     const h = engine.hell;
-    const p = engine.player;
+    const a = h.arena;
+    const ap = a.p;
     const time = engine.time;
     const t = h.t;
     if (this._trip !== h.trip) {
@@ -616,7 +853,6 @@ export class HellScene {
     const cam = this.camera;
     const aspect = width / Math.max(1, height);
     cam.aspect = aspect;
-    let runnerY = 0;
     const tunnel = h.phase === 'cut';
     this.arena.visible = !tunnel;
     this.tunnelGroup.visible = tunnel;
@@ -626,7 +862,6 @@ export class HellScene {
     for (const m of [this.floorMat, this.rockMat, this.tunnelMat, this.portalMat]) m.uniforms.uTime.value = time;
 
     if (tunnel) {
-      // the runner sprints down a black tunnel towards the light
       const k = Math.min(1, t / UNDERWORLD.cutSeconds);
       this.tunnelMat.uniforms.uScroll.value = -t * 22;
       this.exit.position.z = -128 + k * 70;
@@ -640,108 +875,127 @@ export class HellScene {
       this.lava.position.set(0, 1.6, -4);
       this.lava.intensity = 6;
       this.embers.visible = false;
+      for (const b of this.bolts) b.visible = false;
       cam.updateProjectionMatrix();
-      return { runnerX: 0, runnerY: 0, flash: k > 0.82 ? (k - 0.82) / 0.18 : 0 };
+      return { x: 0, y: 0, z: 0, face: 0, flash: k > 0.82 ? (k - 0.82) / 0.18 : 0 };
     }
     this.embers.visible = true;
-    this.lava.intensity = 14;
-    this.lava.position.set(p.x * 0.5, 0.6, -3);
+    this.lava.intensity = 18;
+    this.lava.position.set(ap.x, 1.2, -ap.z);
+    this._syncPillars(a);
+    const frozen = a.freezeT > 0;
 
-    // demons
+    // monsters
     const seen = new Set();
-    for (const d of h.demons) {
-      seen.add(d.id);
-      this._demonModel(d).update(d, dt, time);
-    }
-    for (const [id, m] of this.demons) if (!seen.has(id)) {
-      this.arena.remove(m.group);
-      this.pool[m.type].push(m);
-      this.demons.delete(id);
-    }
-    // lane danger strips
-    for (let i = 0; i < 3; i++) {
-      let k = 0;
-      let len = 1;
-      for (const d of h.demons) {
-        if (d.lane !== i - 1) continue;
-        if (d.state === 'windup') {
-          k = Math.max(k, 0.25 + 0.75 * Math.min(1, d.t / Math.max(0.01, d.dur)));
-          len = Math.max(len, d.z);
-        } else if (d.struck > 0) {
-          k = Math.max(k, d.struck / 0.3);
-          len = Math.max(len, d.z);
-        }
+    for (const en of a.enemies) {
+      seen.add(en.id);
+      let v = this.views.get(en.id);
+      if (!v) {
+        v = new MonsterView(en.type, en.elite);
+        this.views.set(en.id, v);
+        this.arena.add(v.group);
       }
-      this.danger[i].scale.y = len;
-      this.danger[i].position.z = -len / 2;
-      this.dangerMat[i].opacity = k * (0.55 + 0.2 * Math.sin(time * 30));
+      v.update(en, dt, time, cam, frozen && en.state !== 'dead');
     }
-    // portal opens when the way out is earned
-    const open = h.phase === 'won' ? Math.min(1, t / 1.0) : 0;
-    this.portalMat.uniforms.uOpen.value += (open - this.portalMat.uniforms.uOpen.value) * Math.min(1, dt * 6);
+    for (const [id, v] of this.views) {
+      if (seen.has(id)) continue;
+      this.arena.remove(v.group);
+      v.dispose();
+      this.views.delete(id);
+    }
+
+    // fire bolts
+    for (let i = 0; i < this.bolts.length; i++) {
+      const b = a.projectiles[i];
+      const m = this.bolts[i];
+      m.visible = Boolean(b);
+      if (b) m.position.set(b.x, b.y, -b.z);
+    }
+    // pick-ups
+    while (this.dropMeshes.length < a.drops.length) {
+      const m = new THREE.Mesh(this.dropGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+      this.arena.add(m);
+      this.dropMeshes.push(m);
+    }
+    for (let i = 0; i < this.dropMeshes.length; i++) {
+      const d = a.drops[i];
+      const m = this.dropMeshes[i];
+      m.visible = Boolean(d);
+      if (!d) continue;
+      m.material.color.set(d.kind === 'cell' ? '#39ff14' : HELL_POWERS[d.power].color).multiplyScalar(2);
+      m.position.set(d.x, 0.7 + Math.sin(time * 4 + d.id) * 0.12, -d.z);
+      m.rotation.y = time * 2.5;
+    }
+
+    // the exit
+    const open = a.exitOpen ? 1 : 0;
+    this.portal.position.set(a.exit.x, 3, -a.exit.z - 1.2);
+    this.portalRing.position.copy(this.portal.position);
+    this.beam.position.set(a.exit.x, 14, -a.exit.z);
+    this.portalMat.uniforms.uOpen.value += (open - this.portalMat.uniforms.uOpen.value) * Math.min(1, dt * 4);
     this.portalRing.material.color.setRGB(1, 0.35 + open * 0.6, 0.06 + open * 0.6).multiplyScalar(2 + open * 2);
+    this.beamMat.opacity = open * (0.25 + 0.08 * Math.sin(time * 5));
 
     // attack effects
-    const sw = h.swing;
+    const sw = ap.swing;
     if (sw && sw.seq !== this.lastSwing) {
       this.lastSwing = sw.seq;
       this.fxT = 0;
-      this.fxRanged = h.weapon.kind === 'ranged';
-      this.fxColor = new THREE.Color(h.weapon.color);
-      this.fxHeavy = sw.heavy;
-      this.fxX = p.x;
-      // tracer reaches the first demon in the lane (or the dark)
-      let reach = 30;
-      for (const d of h.demons) if (d.state !== 'dead' && d.lane === p.lane && d.z < reach) reach = d.z;
-      this.fxReach = reach;
+      this.fxKind = sw.kind;
+      this.fxRanged = a.weapon.kind === 'ranged' && (sw.kind === 'light' || sw.kind === 'heavy');
+      this.fxColor = new THREE.Color(a.weapon.color);
+      this.fxFace = ap.face;
+      const target = a.enemies.find((en) => en.id === sw.target);
+      this.fxFrom = new THREE.Vector3(ap.x, 1.25, -ap.z);
+      this.fxTo = target ? new THREE.Vector3(target.x, 1.0 * (target.type.scale || 1), -target.z) : new THREE.Vector3(ap.x + Math.sin(ap.face) * 20, 1.2, -(ap.z + Math.cos(ap.face) * 20));
     }
     this.fxT += dt;
     const fk = Math.max(0, 1 - this.fxT / 0.16);
     if (this.fxRanged) {
       this.slashMat.opacity = 0;
       this.tracerMat.opacity = fk * 0.95;
-      this.tracerMat.color.copy(this.fxColor || this.tracerMat.color).multiplyScalar(2.5);
-      this.tracer.scale.set(this.fxHeavy ? 3 : 1.4, this.fxHeavy ? 3 : 1.4, Math.max(0.1, this.fxReach - 0.6));
-      this.tracer.position.set(this.fxX + 0.18, 1.25, -(0.6 + this.fxReach) / 2);
+      this.tracerMat.color.copy(this.fxColor).multiplyScalar(2.5);
+      const len = this.fxFrom.distanceTo(this.fxTo);
+      this.tracer.position.copy(this.fxFrom).lerp(this.fxTo, 0.5);
+      this.tracer.lookAt(this.fxTo);
+      this.tracer.scale.set(this.fxKind === 'heavy' ? 3 : 1.4, this.fxKind === 'heavy' ? 3 : 1.4, Math.max(0.1, len));
     } else {
       this.tracerMat.opacity = 0;
-      this.slashMat.opacity = fk * (this.fxHeavy ? 0.6 : 0.42);
+      this.slashMat.opacity = this.fxKind === 'slam' ? 0 : fk * (this.fxKind === 'heavy' ? 0.6 : 0.42);
       if (this.fxColor) this.slashMat.color.copy(this.fxColor).multiplyScalar(1.6);
-      const big = h.weapon.wide ? 2.4 : h.weapon.id === 'spear' ? 1.0 : 1.2;
-      this.slash.scale.set(big * 0.8 * (this.fxHeavy ? 1.3 : 1), (h.weapon.id === 'spear' ? 2.6 : 1.1) * (this.fxHeavy ? 1.25 : 1), 1);
-      this.slash.position.set(this.fxX, 1.15, -0.9);
-      this.slash.rotation.z = (sw ? sw.step - 1 : 0) * 0.5;
+      const reach = a.weapon.range * (this.fxKind === 'heavy' ? 1.25 : 1);
+      this.slashPivot.position.set(ap.x, 1.1, -ap.z);
+      this.slashPivot.rotation.y = -this.fxFace;
+      this.slash.scale.setScalar(Math.max(0.8, reach * 0.75));
+      this.slash.rotation.z = ((sw ? sw.step : 0) - 1) * 0.35;
     }
+    // slam ring
+    const slamK = this.fxKind === 'slam' && ap.y < 0.05 ? Math.max(0, 1 - this.fxT / 0.4) : 0;
+    this.ringMat.opacity = slamK * 0.8;
+    this.slamRing.position.set(ap.x, 0.06, -ap.z);
+    this.slamRing.scale.setScalar(0.5 + (1 - slamK) * 2.4);
 
-    // camera
-    const fightCam = this._fightCam || (this._fightCam = { pos: new THREE.Vector3(), look: new THREE.Vector3() });
-    const vfovFor = (hfovDeg) => THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(hfovDeg) / 2) / aspect));
-    const fightFov = THREE.MathUtils.clamp(vfovFor(aspect < 1 ? 64 : 70), 42, 92);
-    const fx = p.x * 0.35;
-    fightCam.pos.set(fx, aspect < 1 ? 2.7 : 2.4, aspect < 1 ? 4.6 : 4.0);
-    fightCam.look.set(fx, 1.0, -3.5);
+    // camera: fixed heading, behind and above the runner (the stick is screen-relative)
+    const landscape = aspect >= 1;
+    let runnerY = ap.y;
     if (h.phase === 'fall') {
-      // plunging down a dark shaft; the glowing arena floor rushes up
       const k = Math.min(1, t / UNDERWORLD.fallSeconds);
       runnerY = 26 * Math.pow(1 - k, 1.6);
-      cam.position.set(fx + Math.sin(time * 9) * 0.08 * (1 - k), runnerY + 3.8, 4.2);
-      cam.lookAt(fx, runnerY - 3, -1.5);
+      cam.position.set(ap.x + Math.sin(time * 9) * 0.08 * (1 - k), runnerY + 5.5, -ap.z + 6);
+      cam.lookAt(ap.x, runnerY - 3, -ap.z - 2);
       cam.fov = 70;
-    } else if (h.phase === 'intro') {
-      const k = Math.min(1, t / 0.9);
-      const e = k * k * (3 - 2 * k);
-      cam.position.set(fx, THREE.MathUtils.lerp(3.8, fightCam.pos.y, e), THREE.MathUtils.lerp(4.2, fightCam.pos.z, e));
-      this._v.set(fx, THREE.MathUtils.lerp(-3, 0.9, e), THREE.MathUtils.lerp(-1.5, -4, e));
-      cam.lookAt(this._v);
-      cam.fov = THREE.MathUtils.lerp(70, fightFov, e);
     } else {
-      // fight / won: steady, the whole three-lane arena in view
-      const push = h.phase === 'won' ? Math.min(1, t / 1.1) : 0;
-      cam.position.copy(fightCam.pos);
-      cam.position.z -= push * 1.5;
-      cam.position.y -= push * 0.6;
-      cam.lookAt(fightCam.look.x, fightCam.look.y + push * 1.2, fightCam.look.z - push * 8);
-      cam.fov = fightFov;
+      const back = landscape ? 8.6 : 12;
+      const up = landscape ? 7.4 : 11;
+      this._v.set(ap.x * 0.92, up, -ap.z + back);
+      const intro = h.phase === 'intro' ? Math.min(1, t / 0.9) : 1;
+      const e = intro * intro * (3 - 2 * intro);
+      if (h.phase === 'intro') this._camPos.set(ap.x, 5.5 + (up - 5.5) * e, -ap.z + 6 + (back - 6) * e);
+      else this._camPos.lerp(this._v, Math.min(1, dt * 5));
+      cam.position.copy(this._camPos);
+      this._look.set(ap.x * 0.92, 0.8, -ap.z - (landscape ? 3.5 : 4.5));
+      cam.lookAt(this._look);
+      cam.fov = landscape ? 52 : 62;
     }
     const shake = engine.shakeIntensity * 0.12;
     if (shake > 0.002) {
@@ -750,6 +1004,6 @@ export class HellScene {
     }
     cam.updateProjectionMatrix();
     for (const m of [this.floorMat, this.rockMat]) m.uniforms.uCam.value.copy(cam.position);
-    return { runnerX: p.x, runnerY, flash: 0 };
+    return { x: ap.x, y: runnerY, z: ap.z, face: ap.face, flash: 0 };
   }
 }

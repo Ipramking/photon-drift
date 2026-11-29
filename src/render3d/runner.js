@@ -366,6 +366,7 @@ export function createRunner(runnerId, opts = {}) {
 
   function updateHell(hell, p, dt) {
     state.inHell = true;
+    const ap = hell.arena && hell.arena.p;
     if (hell.phase === 'fall') {
       state.oneShot = null;
       play('jumpLoop', 0.2);
@@ -382,23 +383,29 @@ export function createRunner(runnerId, opts = {}) {
       if (state.oneShot !== 'yes') oneShot('yes', 99, 0.2);
       return;
     }
+    if (!ap) return;
     if (state.wasHealth !== null && p.health < state.wasHealth) oneShot('hit', 0.4, 0.06);
     state.wasHealth = p.health;
-    const sw = hell.swing;
+    const sw = ap.swing;
     if (sw && sw.seq !== state.lastSwing) {
       state.lastSwing = sw.seq;
-      const name = fightClip(hell.weapon, sw.step, sw.heavy);
+      const heavy = sw.kind === 'heavy' || sw.kind === 'slam';
+      const name = sw.kind === 'kick' ? 'slideExit' : fightClip(hell.weapon, sw.step, heavy);
       const a = state.actions[name];
       if (a) {
         if (state.current === a) a.reset();
-        a.timeScale = sw.heavy ? 1.35 : 1.75;
+        a.timeScale = heavy ? 1.35 : 1.75;
         oneShot(name, Math.min(0.5, a.getClip().duration / a.timeScale), 0.05);
       }
     }
-    if (state.oneShotTimer <= 0) {
-      if (hell.block || hell.blockT > 0) play('block', 0.08);
-      else play(hell.weapon.kind === 'ranged' ? 'pistolIdle' : 'swordIdle', 0.2);
-    }
+    if (state.oneShotTimer > 0) return;
+    const speed = Math.hypot(ap.vx, ap.vz);
+    if (ap.state === 'slide') play('slideLoop', 0.06);
+    else if (ap.y > 0.05) play('jumpLoop', 0.08);
+    else if (speed > 4.5) play('sprint', 0.15);
+    else if (speed > 0.8) play('jog', 0.15);
+    else play(hell.weapon.kind === 'ranged' ? 'pistolIdle' : 'swordIdle', 0.2);
+    if (state.actions.sprint) state.actions.sprint.timeScale = 1.2;
   }
 
   const inst = {

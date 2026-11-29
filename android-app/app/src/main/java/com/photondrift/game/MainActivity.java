@@ -2,6 +2,7 @@ package com.photondrift.game;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -207,6 +208,19 @@ public class MainActivity extends Activity {
     }
 
     private final class AndroidNativeBridge {
+        /** Hell 2.0: fights turn the screen to landscape, runs and menus stay portrait. */
+        @JavascriptInterface
+        public void setOrientation(final String kind) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    setRequestedOrientation("landscape".equals(kind)
+                            ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                }
+            });
+        }
+
         /** Plays a multi-pulse pattern "on,off,on,..." in ms (AUDIT B9). */
         @JavascriptInterface
         public void vibratePattern(String csv) {

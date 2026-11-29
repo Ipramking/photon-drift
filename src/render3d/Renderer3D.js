@@ -1842,8 +1842,8 @@ export class Renderer3D {
     const out = hs.update(engine, dt, this.width, this.height);
     const usingRunner = this._syncRunner(engine, dt, 0.6, this._tmpColor.set('#ff7a3a'));
     this.runnerHolder.visible = usingRunner;
-    this.runnerHolder.position.set(out.runnerX, out.runnerY, 0);
-    this.runnerHolder.rotation.set(0, 0, 0);
+    this.runnerHolder.position.set(out.x, out.y, -out.z);
+    this.runnerHolder.rotation.set(0, -out.face, 0);
     const armed = h.phase === 'intro' || h.phase === 'fight' || h.phase === 'won' || engine.state === 'gameover';
     this._syncWeapon(engine, armed && engine.weapon !== 'fists' ? engine.weapon : null);
     const cam = hs.camera;
@@ -1855,9 +1855,10 @@ export class Renderer3D {
     fx.aberration = h.phase === 'fall' ? 0.006 : 0;
     fx.kaleido = 0;
     fx.glitch = 0;
-    fx.chrono = 0;
+    const ar = h.arena;
+    fx.chrono = ar && ar.freezeT > 0 ? 0.6 : 0; // FREEZE TIME washes the world out
     fx.aspect = this.width / this.height;
-    fx.bloomStrength = 0.85;
+    fx.bloomStrength = 0.85 + (ar && ar.rageT > 0 ? 0.25 : 0);
     fx.threshold = 1.0;
     fx.vignette = 0.7;
     if (out.flash > 0) {

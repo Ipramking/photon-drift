@@ -412,6 +412,7 @@ function syncScreens() {
   el.overlayReady.classList.toggle('hidden', !readyCardVisible);
   el.hud.classList.toggle('tutorial', engine.mode === 'tutorial');
   el.overlayPause.classList.toggle('hidden', s !== 'paused');
+  if (s === 'paused') document.getElementById('pause-mode').textContent = `${(GAME_MODES[engine.mode] || GAME_MODES.endless).name} · RUN SUSPENDED`;
   el.overlayGameOver.classList.toggle('hidden', s !== 'gameover');
   el.hud.classList.toggle('hidden', s === 'title');
   el.btnFinishZen.classList.toggle('hidden', !(s === 'paused' && engine.mode === 'zen'));

@@ -700,7 +700,7 @@ export const GAME_MODES = {
     id: 'endless',
     name: 'ENDLESS',
     badge: '3 HULL',
-    desc: '3 hull cells · every hit costs 1 · chasms are fatal',
+    desc: '3 hull cells · every hit costs 1 · a fall drops you into the Underdrift',
     startSpeedBonus: 0,
     scoreMult: 1.0,
     shardMult: 1.0,

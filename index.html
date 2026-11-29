@@ -161,23 +161,26 @@
           </div>
 
           <div class="run-cluster">
-            <div class="daily-card" id="daily-card">
-              <span class="daily-tag">DAILY DRIFT</span>
-              <span id="daily-date">—</span>
-              <span class="daily-stats">BEST <strong id="title-daily-best">0</strong> · RANK <strong id="daily-rank">—</strong></span>
+            <div class="mode-seg" id="mode-selector" role="radiogroup" aria-label="Game mode">
+              <button class="mode-pill active" data-mode="endless" type="button" role="radio">ENDLESS</button>
+              <button class="mode-pill" data-mode="daily" type="button" role="radio">DAILY</button>
+              <button class="mode-pill" data-mode="zen" type="button" role="radio">ZEN</button>
+              <button class="mode-pill hidden" data-mode="overdrive" type="button" role="radio">OVERDRIVE</button>
             </div>
-            <button class="event-chip" id="event-chip" type="button" aria-label="Weekly event"></button>
-            <button class="mode-chip" id="btn-mode" type="button" aria-expanded="false" aria-controls="mode-selector"><span id="mode-chip-name">ENDLESS</span> &#9662;</button>
-            <div class="mode-selector hidden" id="mode-selector" role="radiogroup" aria-label="Game mode">
-              <button class="mode-pill active" data-mode="endless" type="button"><strong>ENDLESS</strong><span>3 Hull</span></button>
-              <button class="mode-pill" data-mode="hardcore" type="button"><strong>HARDCORE</strong><span>1 Hull · 2x</span></button>
-              <button class="mode-pill" data-mode="turbo" type="button"><strong>TURBO</strong><span>1.5x Loot</span></button>
-              <button class="mode-pill" data-mode="zen" type="button"><strong>ZEN</strong><span>No Damage</span></button>
-              <button class="mode-pill" data-mode="daily" type="button"><strong>DAILY</strong><span>Seeded</span></button>
-              <button class="mode-pill locked" data-mode="overdrive" type="button"><strong>OVERDRIVE</strong><span>Endgame</span></button>
+            <div class="mode-line">
+              <span class="mode-desc" id="mode-chip-name">3 hull cells</span>
+              <button class="hc-toggle" id="btn-mode" type="button" aria-pressed="false"><i aria-hidden="true"></i>HARDCORE</button>
             </div>
             <button class="tap-to-run" id="btn-start" type="button">TAP TO RUN</button>
             <div class="best-line">BEST <strong id="title-best-score">0</strong> · <strong id="title-best-dist">0 m</strong></div>
+            <div class="today-row">
+              <div class="daily-card" id="daily-card">
+                <span class="daily-tag">DAILY</span>
+                <span class="daily-date" id="daily-date">—</span>
+                <span class="daily-stats">BEST <strong id="title-daily-best">0</strong> · #<strong id="daily-rank">—</strong></span>
+              </div>
+              <button class="event-chip" id="event-chip" type="button" aria-label="Weekly event"></button>
+            </div>
           </div>
 
           <nav class="lobby-tabs" aria-label="Menus">
@@ -239,9 +242,15 @@
       <!-- Run summary -->
       <section class="overlay hidden" id="overlay-gameover" aria-label="Run summary">
         <div class="glass-card modal-card gameover-card">
-          <div class="eyebrow" id="gameover-eyebrow">SIGNAL LOST</div>
-          <h2 class="modal-title" id="gameover-title">RUN COMPLETE</h2>
-          <div class="record-pill hidden" id="gameover-record">NEW PERSONAL BEST</div>
+          <div class="go-head">
+            <div class="eyebrow" id="gameover-eyebrow">SIGNAL LOST</div>
+            <h2 class="modal-title" id="gameover-title">RUN COMPLETE</h2>
+            <div class="record-pill hidden" id="gameover-record">NEW PERSONAL BEST</div>
+          </div>
+          <div class="go-hero">
+            <div class="go-hero-cell"><span>SCORE</span><strong id="go-score">0</strong></div>
+            <div class="go-hero-cell"><span>DISTANCE</span><strong id="go-distance">0 m</strong></div>
+          </div>
           <div class="payout-pill" id="gameover-payout">+0 LUMENS BANKED</div>
 
           <div class="xp-block" id="go-xp-block">
@@ -251,10 +260,8 @@
           </div>
           <div class="mission-toast-list hidden" id="gameover-missions"></div>
 
-          <div class="stats-grid">
-            <div class="stat-box highlight"><span>SCORE</span><strong id="go-score">0</strong></div>
+          <div class="stats-grid go-mini">
             <div class="stat-box"><span>BEST</span><strong id="go-best">0</strong></div>
-            <div class="stat-box"><span>DISTANCE</span><strong id="go-distance">0 m</strong></div>
             <div class="stat-box"><span>MAX COMBO</span><strong id="go-combo">0</strong></div>
             <div class="stat-box"><span>LUMENS</span><strong id="go-shards">0</strong></div>
             <div class="stat-box"><span>PHASE BREAKS</span><strong id="go-breaks">0</strong></div>
@@ -262,15 +269,15 @@
             <div class="stat-box"><span>BOOST PADS</span><strong id="go-boosts">0</strong></div>
           </div>
 
-          <div class="modal-actions">
+          <div class="modal-actions go-actions-wrap">
             <button class="btn-primary" id="btn-retry" type="button">RUN AGAIN</button>
-            <div class="toggle-row clip-row" id="clip-row">
-              <button class="btn-ghost" id="btn-clip-save" type="button">SAVE CLIP</button>
-              <button class="btn-ghost" id="btn-clip-share" type="button">SHARE CLIP</button>
-            </div>
-            <div class="toggle-row">
-              <button class="btn-ghost" id="btn-go-hangar" type="button">BOARDS</button>
+            <div class="go-actions">
               <button class="btn-ghost" id="btn-title-go" type="button">LOBBY</button>
+              <button class="btn-ghost" id="btn-go-hangar" type="button">BOARDS</button>
+              <span class="clip-row" id="clip-row">
+                <button class="btn-ghost" id="btn-clip-save" type="button">SAVE CLIP</button>
+                <button class="btn-ghost" id="btn-clip-share" type="button">SHARE</button>
+              </span>
             </div>
           </div>
         </div>

@@ -374,13 +374,31 @@ function syncHomeUI() {
   el.dailyDate.textContent = getTodayKey();
   el.dailyRank.textContent = '—';
   syncEventChip();
-  el.modeChipName.textContent = GAME_MODES[save.selectedMode]?.name || 'ENDLESS';
+  // Compact picker (owner 2026-11-29): ENDLESS / DAILY / ZEN, HARDCORE is a switch on ENDLESS,
+  // OVERDRIVE shows once unlocked; TURBO is retired from the picker.
+  if (save.selectedMode === 'turbo' || !GAME_MODES[save.selectedMode]) save = { ...save, selectedMode: 'endless' };
+  const selMode = save.selectedMode;
+  const TAGLINES = {
+    endless: '3 hull cells · a fall drops you into the Underdrift',
+    hardcore: 'One hit ends it · no repairs · 2x Lumens',
+    daily: 'The same track for everyone today',
+    zen: 'No damage · explore and read the story',
+    overdrive: 'Starts deep · harder · shifted colours',
+  };
+  el.modeChipName.textContent = TAGLINES[selMode] || GAME_MODES[selMode].desc;
+  const endlessLike = selMode === 'endless' || selMode === 'hardcore';
+  el.btnMode.classList.toggle('hidden', !endlessLike);
+  el.btnMode.classList.toggle('on', selMode === 'hardcore');
+  el.btnMode.setAttribute('aria-pressed', String(selMode === 'hardcore'));
   el.badgeStory.textContent = `${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length}`;
 
   for (const btn of el.modeSelector.querySelectorAll('.mode-pill')) {
-    btn.classList.toggle('active', btn.dataset.mode === save.selectedMode);
-    const need = GAME_MODES[btn.dataset.mode] && GAME_MODES[btn.dataset.mode].requiresStory;
-    btn.classList.toggle('locked', Boolean(need) && !(save.unlockedStoryIds || []).includes(need));
+    const m = btn.dataset.mode;
+    const on = m === selMode || (m === 'endless' && selMode === 'hardcore');
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-checked', String(on));
+    const need = GAME_MODES[m] && GAME_MODES[m].requiresStory;
+    btn.classList.toggle('hidden', Boolean(need) && !(save.unlockedStoryIds || []).includes(need));
   }
 }
 
@@ -630,7 +648,7 @@ function syncEventChip() {
   if (!chip) return;
   const ev = currentEvent();
   const next = EVENT_TIERS[Math.min(ev.claimed, EVENT_TIERS.length - 1)];
-  chip.innerHTML = `<span class="event-tag">WEEKLY EVENT</span> <strong>${ev.sectorName}</strong> <span class="event-count">${ev.tokens}/${ev.claimed >= EVENT_TIERS.length ? 'DONE' : next.need} ⬢</span>`;
+  chip.innerHTML = `<span class="event-tag">EVENT</span> <strong>${ev.sectorName}</strong> <span class="event-count">${ev.tokens}/${ev.claimed >= EVENT_TIERS.length ? 'DONE' : next.need} ⬢</span>`;
 }
 
 function renderEventCard() {
@@ -1190,9 +1208,32 @@ function renderSettingsPanel() {
     },
   ];
 
+  const ORDER = ['GRAPHICS', 'CONTROLS', 'SOUND', 'COMFORT'];
+  const SECTION = {
+    'GRAPHICS QUALITY': 'GRAPHICS',
+    'FRAME RATE': 'GRAPHICS',
+    'PERFORMANCE READOUT': 'GRAPHICS',
+    'MOBILE CONTROLS': 'CONTROLS',
+    'CONTROL LAYOUT': 'CONTROLS',
+    'HAPTIC VIBRATION': 'CONTROLS',
+    'SOUNDTRACK MIX': 'SOUND',
+    'SYNTHWAVE MUSIC': 'SOUND',
+    'SOUND EFFECTS': 'SOUND',
+    'VERTIGO FX': 'COMFORT',
+    'REDUCED MOTION': 'COMFORT',
+  };
+  rows.sort((a, b) => ORDER.indexOf(SECTION[a.title]) - ORDER.indexOf(SECTION[b.title]));
+  let lastSection = null;
   for (const row of rows) {
+    if (SECTION[row.title] !== lastSection) {
+      lastSection = SECTION[row.title];
+      const head = document.createElement('div');
+      head.className = 'settings-section';
+      head.textContent = lastSection;
+      el.drawerBody.appendChild(head);
+    }
     const div = document.createElement('div');
-    div.className = 'setting-row';
+    div.className = `setting-row${row.options.length > 5 ? ' wide' : ''}`;
     const left = document.createElement('div');
     left.innerHTML = `<div class="setting-title">${row.title}</div><div class="setting-desc">${row.desc}</div>`;
     const group = document.createElement('div');
@@ -1222,7 +1263,7 @@ function renderSettingsPanel() {
   const help = document.createElement('div');
   help.className = 'controls-help';
   help.innerHTML =
-    '<strong>HOW TO PLAY:</strong> Swipe left/right (A/D) to dodge · Swipe up (W/Space) to jump yellow ▲ · Swipe down (S) to slide under blue ▼ · Tap (Shift/E) to switch colour and break matching gates. Every hit costs a hull cell; chasms end the run.';
+    '<strong>HOW TO PLAY:</strong> Swipe left/right (A/D) to dodge · Swipe up (W/Space) to jump yellow ▲ · Swipe down (S) to slide under blue ▼ · Tap (Shift/E) to switch colour and break matching gates. Every hit costs a hull cell. A fall drops you into the Underdrift: tap to attack, swipe up for a heavy hit, left/right to dodge, hold down to block.';
   el.drawerBody.appendChild(help);
 
   const replay = document.createElement('div');
@@ -2600,8 +2641,6 @@ el.modeSelector.addEventListener('click', (e) => {
   }
   save = { ...save, selectedMode: mode };
   persistSave(save);
-  el.modeSelector.classList.add('hidden');
-  el.btnMode.setAttribute('aria-expanded', 'false');
   audio.playUiTap();
   haptics.trigger('uiTap');
   applyAllPreferences();
@@ -2638,10 +2677,13 @@ el.lobbyTap.addEventListener('click', () => {
   launchNewRun();
 });
 el.btnMode.addEventListener('click', () => {
-  const open = el.modeSelector.classList.toggle('hidden') === false;
-  el.btnMode.setAttribute('aria-expanded', String(open));
+  // HARDCORE switch on ENDLESS: one hit ends it, 2x Lumens
+  save = { ...save, selectedMode: save.selectedMode === 'hardcore' ? 'endless' : 'hardcore' };
+  persistSave(save);
   audio.playUiTap();
   haptics.trigger('uiTap');
+  applyAllPreferences();
+  syncHomeUI();
 });
 el.btnWarningOk.addEventListener('click', () => {
   save = { ...save, flags: { ...(save.flags || {}), warningSeen: true } };

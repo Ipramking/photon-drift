@@ -486,6 +486,12 @@ A separate board for the Underdrift: total kills, headshots, most kills in one f
 ### 16.11 Multiplayer (later, its own lobby)
 - **Two lobbies:** the game opens in SINGLE, and a switch at the top goes to MULTI, where every multiplayer mode lives.
 - **Discover before you play:** the Tower, Duel and the rest must be discovered in single player before they open, in either lobby.
+- **Earn your way in (owner, 2026-11-29):** MULTI opens only once you have run a set distance in single player. Default: a best run of **20 km** (about 4–5 minutes), shown on the locked MULTI switch as a progress bar.
+- **Getting into a match (owner, 2026-11-29):** every multiplayer mode offers the same three doors:
+  - **CREATE ROOM:** you get a short room code (and a share link) and wait for a friend.
+  - **JOIN ROOM:** type or paste a friend's code.
+  - **QUICK MATCH:** join a random online player in the same mode, matched by level or tower floor.
+  - Rooms show both players' names, levels, runners and loadouts, a READY button for each, and a countdown when both are ready. Leaving or losing the connection is handled (a short reconnect window, then the match is forfeited).
 - **RACE:** two players, the same track, the same start line, both live on screen (no recorded ghosts). The last one standing wins. Whoever loses first spectates the other, then can call a rematch.
 - **TOWER, together or against each other:**
   - Co-op: climb as a pair, with enemy numbers, health and aggression scaled for two (single-player numbers don't work for teams), and you can revive a downed partner.

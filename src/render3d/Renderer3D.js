@@ -29,6 +29,7 @@ import { buildCraft, buildDrone, buildHand, buildPowerup, fresnelMaterial, hdr }
 import { buildBoard, createRunner } from './runner.js';
 import { LobbyScene } from './lobby.js';
 import { DressingRoomScene } from './dressingroom.js';
+import { HellScene, buildWeapon } from './underworld3d.js';
 
 const MAX_BOXES = 320;
 const MAX_GATES = 48;
@@ -1046,6 +1047,13 @@ export class Renderer3D {
       return;
     }
     if (this.lobby && this.lobby.swoopT >= 0) this.lobby.resetSwoop();
+    // The Underdrift (M9): the fall, the fight and the tunnel have their own scene.
+    if (engine.hell && engine.hell.phase !== 'escape') {
+      this._renderHell(engine, dt);
+      return;
+    }
+    if (this._actorsIn && this._actorsIn !== this.scene) this._moveActors(this.scene);
+    if (this._weaponShown) this._syncWeapon(engine, null);
     this._time = engine.time;
     const time = engine.time;
     const w = this.width;
@@ -1326,7 +1334,18 @@ export class Renderer3D {
           break;
         }
         case 'gap':
+          if (o.collapse && !o.dropped) {
+            // M9: an intact slab with seams; cracks spread and glow as it is about to go
+            const k = o.crack || 0;
+            dw.push({ iPos: [o.x, 0.02, z], iSize: [o.width * 0.98, 1, o.depth], iColor: this._tmpColor.setRGB(Math.max(0.04, k), 0.35 * k, 0.08 * k), iKind: 7 });
+            break;
+          }
           dw.push({ iPos: [o.x, 0.015, z], iSize: [o.width, 1, o.depth], iColor: this._color('#ff5a1f'), iKind: 0 });
+          if (o.collapse && o.dropT < 0.6) {
+            // the slab falls away into the dark (shrinks and dims inside the hole)
+            const f = 1 - o.dropT / 0.6;
+            dw.push({ iPos: [o.x, 0.025, z], iSize: [o.width * 0.95 * f, 1, o.depth * f], iColor: this._tmpColor.setRGB(f, 0.35 * f, 0.08 * f), iKind: 7 });
+          }
           break;
         case 'train': {
           const danger = o.oncoming;
@@ -1708,6 +1727,62 @@ export class Renderer3D {
       model.update(shifted, time);
     }
     for (let k = i; k < this.hands.length; k++) this.hands[k].group.visible = false;
+  }
+
+  /** Moves the runner and the particle layer between the run scene and the Underdrift. */
+  _moveActors(scene) {
+    this._actorsIn = scene;
+    scene.add(this.runnerHolder);
+    scene.add(this.points);
+    for (const r of this.rings) scene.add(r);
+  }
+
+  _syncWeapon(engine, weaponId) {
+    const runner = this.runners[engine.runnerId || 'kai'];
+    if (!runner || !runner.loaded) return;
+    if (this._weaponShown === weaponId && this._weaponRunner === runner) return;
+    if (this._weaponRunner && this._weaponRunner !== runner) this._weaponRunner.attachToHand(null);
+    this._weaponShown = weaponId;
+    this._weaponRunner = runner;
+    runner.attachToHand(weaponId ? buildWeapon(weaponId) : null);
+  }
+
+  _renderHell(engine, dt) {
+    BEND.value.set(0, 0, 0, 0);
+    if (!this.hell3d) this.hell3d = new HellScene();
+    const hs = this.hell3d;
+    if (this._actorsIn !== hs.scene) this._moveActors(hs.scene);
+    const h = engine.hell;
+    const out = hs.update(engine, dt, this.width, this.height);
+    const usingRunner = this._syncRunner(engine, dt, 0.6, this._tmpColor.set('#ff7a3a'));
+    this.runnerHolder.visible = usingRunner;
+    this.runnerHolder.position.set(out.runnerX, out.runnerY, 0);
+    this.runnerHolder.rotation.set(0, 0, 0);
+    const armed = h.phase === 'intro' || h.phase === 'fight' || h.phase === 'won' || engine.state === 'gameover';
+    this._syncWeapon(engine, armed && engine.weapon !== 'fists' ? engine.weapon : null);
+    const cam = hs.camera;
+    const focal = this.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
+    this._syncParticles(engine, focal);
+    const fx = this._hellFx || (this._hellFx = { center: new THREE.Vector2(0.5, 0.5), flashColor: new THREE.Color(1, 1, 1) });
+    fx.time = engine.time;
+    fx.speedLines = h.phase === 'fall' || h.phase === 'cut' ? 0.55 : 0;
+    fx.aberration = h.phase === 'fall' ? 0.006 : 0;
+    fx.kaleido = 0;
+    fx.glitch = 0;
+    fx.chrono = 0;
+    fx.aspect = this.width / this.height;
+    fx.bloomStrength = 0.85;
+    fx.threshold = 1.0;
+    fx.vignette = 0.7;
+    if (out.flash > 0) {
+      fx.flashColor.setRGB(1, 0.97, 0.9);
+      fx.flash = Math.min(0.95, out.flash);
+    } else {
+      fx.flashColor.copy(this._color(engine.flashColor || '#ffffff'));
+      fx.flash = clamp(engine.flashAlpha * (this.reducedMotion ? 0.2 : 0.85), 0, 0.85);
+    }
+    this.post.render(hs.scene, cam, fx);
+    this._syncPopups(engine, cam);
   }
 
   _syncRunner(engine, dt, speedT, color) {

@@ -1799,6 +1799,7 @@ export class GameEngine {
 
   _triggerCrash(obs) {
     this.state = 'gameover';
+    this.lastCrashKind = obs && obs.kind;
     this.hitstopTimer = 0;
     this.shakeIntensity = 1.0;
     this.flashColor = '#ff2b55';
@@ -2003,6 +2004,7 @@ export class GameEngine {
     s.hellTotal = h ? h.total : 0;
     s.hellEscapeLeft = h && h.phase === 'escape' ? Math.max(0, UNDERWORLD.escapeSeconds - h.t) : 0;
     s.hellTrips = this.hellTrips || 0;
+    s.hellT = h ? h.t : 0;
     s.weaponId = this.weapon;
     return s;
   }

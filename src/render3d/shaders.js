@@ -380,6 +380,20 @@ void main() {
     float glow = 1.0 - smoothstep(0.0, 0.5, r);
     col = vColor * (glow * 1.4 + crack * glow * 2.2);
     alpha = glow * 0.9;
+  } else if (vKind > 6.5) {
+    // collapsing slab (M9): seams round the slab, cracks spread out from the middle and glow
+    // hotter as it is about to fall (vColor.r carries how far along it is)
+    float k = clamp(vColor.r, 0.0, 1.0);
+    vec2 q = vUv * vSizeXZ * 0.85;
+    vec2 w = q + 0.32 * vec2(sin(q.y * 2.3 + 1.7), sin(q.x * 2.9 + 0.4));
+    vec2 f = abs(fract(w) - 0.5);
+    float r = length(c * 2.0);
+    float grow = 1.0 - smoothstep(k * 1.35 - 0.2, k * 1.35, r);
+    float lines = (1.0 - smoothstep(0.0, 0.05 + 0.05 * k, min(f.x, f.y))) * grow;
+    float seam = 1.0 - smoothstep(0.02, 0.1, edgeD);
+    float pulse = 0.7 + 0.3 * sin(uTime * 18.0);
+    col = vec3(1.0, 0.36, 0.08) * (lines * (1.2 + 2.6 * k) * pulse + seam * (0.5 + 2.2 * k));
+    alpha = clamp(lines + seam, 0.0, 1.0) * (0.3 + 0.7 * k);
   } else if (vKind > 5.5) {
     // glitch tell: jittering blocks of corrupted colour
     vec2 gb = floor(vec2(vUv.x * 8.0, vUv.y * 6.0)) + floor(uTime * 8.0);

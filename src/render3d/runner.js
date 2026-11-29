@@ -9,6 +9,8 @@ import { RUNNERS, SKIN_TONES, defaultOutfit } from '../config.js';
 
 const BASE = './runners/';
 const TARGET_HEIGHT = 1.5; // metres, sized against the 1.2 m hurdles and 0.92 m beam gap
+// Where a held weapon sits in the right hand (hand_r bone space, metres / radians).
+export const HAND_GRIP = { pos: [0, 0.07, 0.03], rot: [0, 0, Math.PI / 2] };
 const ARM_SPAN = { male: 0.93, female: 0.83 };
 const BODY_HEIGHT = { male: 1.81, female: 1.77 };
 
@@ -356,6 +358,49 @@ export function createRunner(runnerId, opts = {}) {
     return true;
   });
 
+  function fightClip(weapon, step, heavy) {
+    if (weapon.kind === 'ranged') return 'pistolShoot';
+    if (weapon.id === 'fists') return heavy ? 'hook' : ['jab', 'cross', 'hook'][step] || 'jab';
+    return heavy ? 'swordAttack' : ['slashA', 'slashB', 'slashC'][step] || 'slashA';
+  }
+
+  function updateHell(hell, p, dt) {
+    state.inHell = true;
+    if (hell.phase === 'fall') {
+      state.oneShot = null;
+      play('jumpLoop', 0.2);
+      return;
+    }
+    if (hell.phase === 'cut') {
+      state.oneShot = null;
+      state.oneShotTimer = 0;
+      if (state.actions.sprint) state.actions.sprint.timeScale = 1.5;
+      play('sprint', 0.25);
+      return;
+    }
+    if (hell.phase === 'won') {
+      if (state.oneShot !== 'yes') oneShot('yes', 99, 0.2);
+      return;
+    }
+    if (state.wasHealth !== null && p.health < state.wasHealth) oneShot('hit', 0.4, 0.06);
+    state.wasHealth = p.health;
+    const sw = hell.swing;
+    if (sw && sw.seq !== state.lastSwing) {
+      state.lastSwing = sw.seq;
+      const name = fightClip(hell.weapon, sw.step, sw.heavy);
+      const a = state.actions[name];
+      if (a) {
+        if (state.current === a) a.reset();
+        a.timeScale = sw.heavy ? 1.35 : 1.75;
+        oneShot(name, Math.min(0.5, a.getClip().duration / a.timeScale), 0.05);
+      }
+    }
+    if (state.oneShotTimer <= 0) {
+      if (hell.block || hell.blockT > 0) play('block', 0.08);
+      else play(hell.weapon.kind === 'ranged' ? 'pistolIdle' : 'swordIdle', 0.2);
+    }
+  }
+
   const inst = {
     runnerId,
     group,
@@ -378,6 +423,30 @@ export function createRunner(runnerId, opts = {}) {
       }
     },
     applyOutfit: (o) => applyOutfit(o),
+    /** Puts an object in the right hand (Underdrift weapons), or clears it with null. */
+    attachToHand(obj) {
+      if (!state.loaded) return false;
+      const bone = state.skeleton && state.skeleton.getBoneByName('hand_r');
+      if (!bone) return false;
+      if (state.handItem) bone.remove(state.handItem);
+      state.handItem = null;
+      if (!obj) return true;
+      group.updateWorldMatrix(true, true);
+      const ws = new THREE.Vector3();
+      const gs = new THREE.Vector3();
+      bone.getWorldScale(ws);
+      group.getWorldScale(gs);
+      const holder = new THREE.Group();
+      holder.scale.setScalar(gs.x / Math.max(1e-6, ws.x)); // metres, whatever the rig's units
+      const grip = new THREE.Group();
+      grip.position.set(...HAND_GRIP.pos);
+      grip.rotation.set(...HAND_GRIP.rot);
+      grip.add(obj);
+      holder.add(grip);
+      bone.add(holder);
+      state.handItem = holder;
+      return true;
+    },
     dispose() {
       instances.delete(inst);
     },
@@ -411,6 +480,24 @@ export function createRunner(runnerId, opts = {}) {
         play('jog', 0.12);
       }
       if (title) state.oneShotTimer = 0;
+
+      // The Underdrift (M9): fall, fight (stance, combos, block, hits, victory), tunnel sprint
+      const hell = engine.hell && engine.hell.phase !== 'escape' ? engine.hell : null;
+      if (hell && !dead) {
+        updateHell(hell, p, dt);
+        state.wasGrounded = true;
+        state.wasDucking = false;
+        state.mixer.update(dt);
+        root.rotation.z = THREE.MathUtils.clamp(-p.vx * 0.022, -0.22, 0.22);
+        root.rotation.y = 0;
+        return;
+      }
+      if (state.inHell) {
+        state.inHell = false;
+        state.oneShot = null;
+        state.oneShotTimer = 0;
+        if (state.actions.sprint) state.actions.sprint.timeScale = 1;
+      }
 
       if (dead && engine.courseCleared) {
         // a Memory Run cleared: a happy "yes!" instead of a fall

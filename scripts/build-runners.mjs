@@ -37,6 +37,13 @@ const CLIPS_UAL1 = {
   Crouch_Idle_Loop: 'crouch',
   Hit_Chest: 'hit',
   Roll: 'roll',
+  // the Underdrift fights (M9)
+  Punch_Jab: 'jab',
+  Punch_Cross: 'cross',
+  Sword_Attack: 'swordAttack',
+  Sword_Idle: 'swordIdle',
+  Pistol_Shoot: 'pistolShoot',
+  Pistol_Idle_Loop: 'pistolIdle',
 };
 const CLIPS_UAL2 = {
   Slide_Start: 'slideStart',
@@ -45,6 +52,11 @@ const CLIPS_UAL2 = {
   Hit_Knockback: 'knockback',
   Yes: 'yes',
   Idle_FoldArms_Loop: 'idleArms',
+  Melee_Hook: 'hook',
+  Sword_Regular_A: 'slashA',
+  Sword_Regular_B: 'slashB',
+  Sword_Regular_C: 'slashC',
+  Sword_Block: 'block',
 };
 
 function toArrayBuffer(buf) {

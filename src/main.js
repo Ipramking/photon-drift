@@ -26,6 +26,8 @@ import {
   beatSecondsAtDistance,
   getTodayKey,
   minutesToMeters,
+  WEAPON_BY_ID,
+  WEAPONS,
 } from './config.js';
 import { ACHIEVEMENTS, levelFromXp } from './progression.js';
 import { TUTORIAL_STEPS } from './patterns.js';
@@ -166,6 +168,12 @@ const el = {
   goCombo: document.getElementById('go-combo'),
   goShards: document.getElementById('go-shards'),
   hudLumens: document.getElementById('hud-lumens'),
+  hellHud: document.getElementById('hell-hud'),
+  hellCount: document.getElementById('hell-count'),
+  hellHint: document.getElementById('hell-hint'),
+  escapeHud: document.getElementById('escape-hud'),
+  escapeFill: document.getElementById('escape-fill'),
+  escapeTime: document.getElementById('escape-time'),
   goBreaks: document.getElementById('go-breaks'),
   goClose: document.getElementById('go-close'),
   goBoosts: document.getElementById('go-boosts'),
@@ -1980,7 +1988,12 @@ function handleCrashOverlay(snap) {
     if (course) memoryTitle = course.name;
   }
   const goTitle = document.getElementById('gameover-title');
-  if (goTitle) goTitle.textContent = memoryTitle || 'RUN COMPLETE';
+  const hellTitle = engine.lastCrashKind === 'demon' ? 'LOST IN THE UNDERDRIFT' : engine.lastCrashKind === 'fuel' ? 'YOUR LIGHT RAN OUT' : null;
+  if (goTitle) goTitle.textContent = memoryTitle || hellTitle || 'RUN COMPLETE';
+  if ((engine.hellTrips || 0) > 0) {
+    save = { ...save, hellFights: (save.hellFights || 0) + engine.hellTrips };
+    persistSave(save);
+  }
   el.gameoverEyebrow.textContent =
     snap.mode === 'memory' ? (snap.courseCleared ? 'MEMORY RECOVERED' : 'MEMORY LOST') : snap.mode === 'zen' ? 'ZEN SESSION BANKED' : 'SIGNAL LOST';
   el.gameoverRecord.classList.toggle('hidden', !result.isNewBest);
@@ -2078,9 +2091,60 @@ function resetHudCache() {
   hudCache.phaseKey = '';
   hudCache.coach = -2;
   hudCache.board = '';
+  hudCache.hell = null;
+  hudCache.hellHint = null;
+  hudCache.fuel = -1;
+  hudCache.escapeSecs = -1;
+}
+
+/** The Underdrift (M9): fight and escape HUD (the run HUD steps back while you fight). */
+function syncHellHud(snap) {
+  const phase = snap.state === 'playing' ? snap.hellPhase : null;
+  const scene = Boolean(phase) && phase !== 'escape';
+  const key = `${phase}|${snap.hellLeft}|${snap.hellTotal}|${snap.weaponId}`;
+  if (key !== hudCache.hell) {
+    hudCache.hell = key;
+    document.body.classList.toggle('in-hell', scene);
+    document.body.classList.toggle('in-escape', phase === 'escape');
+    el.hellHud.classList.toggle('hidden', !scene || phase === 'fall' || phase === 'cut');
+    el.escapeHud.classList.toggle('hidden', phase !== 'escape');
+    el.hellCount.textContent = phase === 'won' ? 'THE WAY OUT IS OPEN' : `DEMONS LEFT ${snap.hellLeft} / ${snap.hellTotal}`;
+    const w = WEAPON_BY_ID[snap.weaponId] || WEAPON_BY_ID.fists;
+    if (scene) {
+      el.phaseLabel.textContent = w.name;
+      el.btnPhase.querySelector('small').textContent = 'ATTACK';
+      el.btnPhase.style.borderColor = w.color;
+      el.btnPhase.style.boxShadow = `0 0 16px ${w.color}66`;
+      el.phaseDot.style.background = w.color;
+      el.phaseDot.style.boxShadow = `0 0 10px ${w.color}`;
+    } else {
+      el.btnPhase.querySelector('small').textContent = 'PHASE';
+      hudCache.phaseKey = ''; // repaint the phase colours
+    }
+  }
+  // the controls, shown at the start of each fight
+  const hint = (phase === 'intro' || (phase === 'fight' && snap.hellT < 6)) && (save.hellFights || 0) < 4;
+  if (hint !== hudCache.hellHint) {
+    hudCache.hellHint = hint;
+    el.hellHint.classList.toggle('hidden', !hint);
+  }
+  if (phase === 'escape') {
+    const pct = Math.round(snap.hellFuel * 100);
+    if (pct !== hudCache.fuel) {
+      hudCache.fuel = pct;
+      el.escapeFill.style.transform = `scaleX(${(pct / 100).toFixed(2)})`;
+      el.escapeHud.classList.toggle('low', pct < 30);
+    }
+    const secs = Math.ceil(snap.hellEscapeLeft);
+    if (secs !== hudCache.escapeSecs) {
+      hudCache.escapeSecs = secs;
+      el.escapeTime.textContent = `${secs}s TO THE SURFACE`;
+    }
+  }
 }
 
 function syncHUD(snap, nowMs = performance.now(), force = false) {
+  syncHellHud(snap);
   const modeLabel = (GAME_MODES[snap.mode]?.name || 'ENDLESS').toUpperCase();
   if (modeLabel !== hudCache.mode) {
     hudCache.mode = modeLabel;
@@ -2870,7 +2934,7 @@ function tickFrame(now, dt) {
       showToast(renderer.thermalNotice);
       renderer.thermalNotice = null;
     }
-    if (audio.setSector && engine.sector) audio.setSector(engine.sector.id);
+    if (audio.setSector && engine.sector) audio.setSector(engine.hell ? 'underdrift' : engine.sector.id);
     syncHUD(snap, now, false);
   } else if (prevState === 'playing' && engine.state === 'gameover') {
     syncHUD(snap, now, true);

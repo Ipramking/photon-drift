@@ -50,6 +50,19 @@
           </div>
         </div>
 
+        <!-- The Underdrift (M9): fight and escape panels -->
+        <div class="hell-hud hidden" id="hell-hud" aria-live="polite">
+          <div class="hell-title">THE UNDERDRIFT</div>
+          <div class="hell-count" id="hell-count">DEMONS 0 / 0</div>
+        </div>
+        <div class="hell-hint hidden" id="hell-hint">
+          <span><b>TAP</b> attack</span><span><b>SWIPE &uarr;</b> heavy</span><span><b>&larr; &rarr;</b> dodge</span><span><b>HOLD &darr;</b> block</span>
+        </div>
+        <div class="escape-hud hidden" id="escape-hud">
+          <div class="escape-head"><span>LIGHT</span><span id="escape-time">25s TO THE SURFACE</span></div>
+          <div class="escape-track"><div class="escape-fill" id="escape-fill"></div></div>
+        </div>
+
         <!-- Story transmissions: a small comms card that never covers the road -->
         <div class="comms-card hidden" id="story-banner" role="status" aria-live="polite">
           <div class="comms-portrait" id="story-portrait">A9</div>

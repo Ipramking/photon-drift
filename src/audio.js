@@ -238,6 +238,7 @@ export const SECTOR_TRACKS = {
   kaleido: 'glitchCore',
   glitch: 'glitchCore',
   void: 'stormBreaker',
+  underdrift: 'stormBreaker',
 };
 
 export class SynthAudio {
@@ -846,6 +847,69 @@ export class SynthAudio {
           count++;
           break;
         }
+        // ---- the Underdrift (M9)
+        case 'hellAttack': {
+          const ranged = ev.kind === 'ranged';
+          if (ranged) {
+            this._tone({ type: 'square', freqStart: ev.heavy ? 260 : 900, freqEnd: ev.heavy ? 60 : 180, duration: ev.heavy ? 0.22 : 0.09, volume: 0.13 });
+            this._playNoise(now, ev.heavy ? 0.18 : 0.06, 0.18, this.sfxGain);
+          } else {
+            this._playNoise(now, ev.heavy ? 0.16 : 0.08, ev.hits ? 0.12 : 0.07, this.sfxGain);
+            this._tone({ type: 'sine', freqStart: ev.heavy ? 420 : 700, freqEnd: ev.heavy ? 120 : 260, duration: 0.09, volume: 0.09 });
+          }
+          count++;
+          break;
+        }
+        case 'demonHit':
+          this._tone({ type: 'triangle', freqStart: ev.heavy ? 150 : 210, freqEnd: 70, duration: 0.12, volume: 0.22 });
+          count++;
+          break;
+        case 'demonDown':
+          this._tone({ type: 'sawtooth', freqStart: 240, freqEnd: 40, duration: 0.45, volume: 0.18 });
+          this._playNoise(now, 0.35, 0.2, this.sfxGain);
+          count++;
+          break;
+        case 'demonWindup':
+          this._tone({ type: 'sawtooth', freqStart: 70, freqEnd: 140, duration: 0.5, volume: 0.12 });
+          count++;
+          break;
+        case 'hellBlock':
+          this._tone({ type: 'square', freqStart: 1200, freqEnd: 900, duration: 0.07, volume: 0.12 });
+          this._tone({ type: 'sine', freqStart: 2400, freqEnd: 2350, duration: 0.18, volume: 0.05, delay: 0.02 });
+          count++;
+          break;
+        case 'hellHurt':
+          this._tone({ type: 'sawtooth', freqStart: 180, freqEnd: 60, duration: 0.25, volume: 0.24 });
+          this._playNoise(now, 0.2, 0.25, this.sfxGain);
+          count++;
+          break;
+        case 'underworldFall':
+          this._tone({ type: 'sawtooth', freqStart: 420, freqEnd: 50, duration: 1.8, volume: 0.16 });
+          this._playNoise(now, 1.6, 0.14, this.sfxGain);
+          count++;
+          break;
+        case 'underworldArena':
+        case 'slabDrop':
+          this._tone({ type: 'sine', freqStart: 90, freqEnd: 32, duration: 0.6, volume: 0.32 });
+          this._playNoise(now, 0.4, 0.26, this.sfxGain);
+          count++;
+          break;
+        case 'roadCrack':
+          this._playNoise(now, 0.5, 0.12, this.sfxGain);
+          this._tone({ type: 'sine', freqStart: 55, freqEnd: 45, duration: 0.6, volume: 0.18 });
+          count++;
+          break;
+        case 'underworldWin':
+        case 'underworldExit':
+          this._tone({ type: 'triangle', freqStart: 392, freqEnd: 392, duration: 0.18, volume: 0.16 });
+          this._tone({ type: 'triangle', freqStart: 523.25, freqEnd: 523.25, duration: 0.18, volume: 0.16, delay: 0.12 });
+          this._tone({ type: 'triangle', freqStart: 783.99, freqEnd: 783.99, duration: 0.4, volume: 0.18, delay: 0.24 });
+          count++;
+          break;
+        case 'fuelCell':
+          this._tone({ type: 'sine', freqStart: 660, freqEnd: 1320, duration: 0.16, volume: 0.16 });
+          count++;
+          break;
         case 'boostPad':
           this._tone({ type: 'sawtooth', freqStart: 300, freqEnd: 980, duration: 0.22, volume: 0.2 });
           count++;

@@ -130,7 +130,7 @@ test('every hit costs one hull cell; three hits end an Endless run', () => {
   assert.equal(e.state, 'gameover');
 });
 
-test('chasms are the only instant end; Hardcore has one cell; Zen never ends', () => {
+test('chasms: a fall goes to the Underdrift (twice a run), then it is the end; Hardcore has one cell; Zen never ends', () => {
   const chasm = { kind: 'gap', width: 2.25, depth: 5.6, height: 0.2, bottomY: -0.2, lethal: true };
 
   const e = new GameEngine(3);
@@ -139,7 +139,17 @@ test('chasms are the only instant end; Hardcore has one cell; Zen never ends', (
   e.player.shield = false;
   e.obstacles = [pillar(5, chasm)];
   stepFrames(e, 0.4);
-  assert.equal(e.state, 'gameover');
+  assert.equal(e.state, 'playing');
+  assert.equal(e.hell && e.hell.phase, 'fall');
+
+  const g = new GameEngine(3);
+  g.startRun({ seed: 3, mode: 'endless' });
+  isolate(g);
+  g.player.shield = false;
+  g.hellTrips = 2;
+  g.obstacles = [pillar(5, chasm)];
+  stepFrames(g, 0.4);
+  assert.equal(g.state, 'gameover');
 
   const h = new GameEngine(4);
   h.startRun({ seed: 4, mode: 'hardcore', upgrades: { aegis: 3 } });
@@ -914,4 +924,152 @@ test('weekly events: chips appear only in the featured sector, and runs with chi
   }
   const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
   assert.equal(sim.score, Math.round(e.score));
+});
+
+// ---------------------------------------------------------------- M9: the Underdrift
+async function fallIntoHell(weapon, seed = 4242, meters = 0) {
+  const { GameEngine: E } = await import('../src/engine.js');
+  const e = new E(seed);
+  e.startRun({ seed, mode: 'endless', weapon });
+  if (meters) e.debugJumpTo(meters);
+  e.debugRun = false;
+  // a chasm under the runner
+  e._handleObstacleContact({ kind: 'gap', lane: e.player.lane, x: e.player.x, z: 0, width: 2.25, depth: 5, height: 0.2 });
+  return e;
+}
+
+/** A simple fighter: sidestep a demon that winds up in your lane, otherwise attack. */
+function fightBot(e) {
+  const h = e.hell;
+  const p = e.player;
+  const threat = h.demons.find((d) => d.state === 'windup' && d.lane === p.lane && d.t > d.dur - 0.35);
+  if (threat) {
+    const free = [-1, 0, 1].filter((l) => l !== p.lane && !h.demons.some((d) => d.state !== 'dead' && d.lane === l && d.state === 'windup'));
+    if (free.length) e.moveLane(free[0] < p.lane ? -1 : 1);
+    return;
+  }
+  const near = h.demons.filter((d) => d.state !== 'dead' && d.state !== 'emerge').sort((a, b) => a.z - b.z)[0];
+  if (near && near.lane !== p.lane && near.state !== 'windup') e.moveLane(near.lane < p.lane ? -1 : 1);
+  else if (near && near.z <= h.weapon.range) e.togglePhase();
+}
+
+test('underdrift: a fall becomes a fight, a tunnel, an escape run, and back to a random sector', async () => {
+  for (const weapon of ['fists', 'bat', 'katana', 'pistol', 'spear', 'cannon']) {
+    const e = await fallIntoHell(weapon);
+    assert.equal(e.state, 'playing');
+    assert.equal(e.hell.phase, 'fall');
+    assert.equal(e.replay.weapon, weapon);
+    const d0 = e.distance;
+    let ticks = 0;
+    const seen = new Set();
+    while (e.state === 'playing' && e.hell && e.hell.phase !== 'escape' && ticks < 120 * 120) {
+      seen.add(e.hell.phase);
+      if (e.hell.phase === 'fight') fightBot(e);
+      e._tick(PHYSICS.fixedDt);
+      ticks++;
+    }
+    assert.equal(e.state, 'playing', `${weapon}: the bot should survive the fight`);
+    assert.deepEqual([...seen], ['fall', 'intro', 'fight', 'won', 'cut']);
+    assert.equal(e.distance, d0, 'no distance passes in the fight');
+    assert.ok(e.stats.demonsDefeated >= 2);
+    e._tick(PHYSICS.fixedDt);
+    assert.equal(e.sector.id, 'underdrift');
+    // escape: ghost through hazards, chase the light cells
+    let cells = 0;
+    e.on = null;
+    while (e.state === 'playing' && e.hell && ticks < 120 * 200) {
+      e.player.ghostTimer = 1;
+      const fuel = e.collectibles.filter((c) => c.kind === 'fuel' && !c.collected && c.z > 0).sort((a, b) => a.z - b.z)[0];
+      if (fuel && fuel.lane !== e.player.lane) e.moveLane(fuel.lane < e.player.lane ? -1 : 1);
+      const before = e.hell.fuel;
+      e._tick(PHYSICS.fixedDt);
+      if (e.hell && e.hell.fuel > before) cells++;
+      ticks++;
+    }
+    assert.equal(e.state, 'playing', `${weapon}: escape should succeed with light cells`);
+    assert.equal(e.hell, null);
+    assert.ok(cells >= 3, `light cells collected: ${cells}`);
+    assert.ok(e.distance > d0 + 500);
+    e._tick(PHYSICS.fixedDt);
+    assert.notEqual(e.sector.id, 'underdrift');
+    assert.equal(e.hellTrips, 1);
+  }
+});
+
+test('underdrift: two trips per run, the third fall ends it; no trips in Memory Runs, Zen or tutorial', async () => {
+  const e = await fallIntoHell('fists');
+  e.hell = null;
+  e._handleObstacleContact({ kind: 'gap', lane: 0, x: 0, z: 0 });
+  assert.equal(e.hellTrips, 2);
+  e.hell = null;
+  e._handleObstacleContact({ kind: 'gap', lane: 0, x: 0, z: 0 });
+  assert.equal(e.state, 'gameover');
+  const { GameEngine: E } = await import('../src/engine.js');
+  const m = new E(7);
+  m.startRun({ seed: 7, course: 'firstLight' });
+  m.debugRun = false;
+  m._handleObstacleContact({ kind: 'gap', lane: 0, x: 0, z: 0 });
+  assert.equal(m.state, 'gameover');
+});
+
+test('underdrift: standing still loses the fight; running dry ends the escape', async () => {
+  const e = await fallIntoHell('fists');
+  let t = 0;
+  while (e.state === 'playing' && t < 120 * 90) {
+    e._tick(PHYSICS.fixedDt);
+    t++;
+  }
+  assert.equal(e.state, 'gameover');
+  const f = await fallIntoHell('cannon');
+  while (f.state === 'playing' && f.hell.phase !== 'escape') {
+    if (f.hell.phase === 'fight') fightBot(f);
+    f._tick(PHYSICS.fixedDt);
+  }
+  let s = 0;
+  while (f.state === 'playing' && f.hell && s < 120 * 30) {
+    f.player.ghostTimer = 1;
+    for (const c of f.collectibles) if (c.kind === 'fuel') c.collected = true; // never reach a cell
+    f._tick(PHYSICS.fixedDt);
+    s++;
+  }
+  assert.equal(f.state, 'gameover');
+  assert.ok(s < 120 * 17, 'a full tank lasts about 15 s');
+});
+
+test('underdrift: the same inputs give the same fight (deterministic)', async () => {
+  const run = async () => {
+    const { minutesToMeters } = await import('../src/config.js');
+    const e = await fallIntoHell('katana', 99, minutesToMeters(28));
+    for (let i = 0; i < 120 * 40 && e.state === 'playing' && e.hell && e.hell.phase !== 'escape'; i++) {
+      if (e.hell.phase === 'fight' && i % 7 === 0) fightBot(e);
+      e._tick(PHYSICS.fixedDt);
+    }
+    return JSON.stringify({ s: e.score, h: e.player.health, k: e.stats.demonsDefeated, p: e.hell && e.hell.phase, r: e.hell && e.hell.demons.map((d) => [d.type, d.hp, d.lane]) });
+  };
+  assert.equal(await run(), await run());
+});
+
+test('collapsing road: slabs crack, then drop before you arrive, and only dropped slabs swallow you', async () => {
+  const { debugBuildPattern } = await import('../src/patterns.js');
+  const { createRng } = await import('../src/rng.js');
+  for (let seed = 1; seed < 40; seed++) {
+    const built = debugBuildPattern('roadCollapse', { rng: createRng(seed), baseZ: 120, speed: 90 });
+    assert.ok(built.obstacles.length >= 3);
+    for (const o of built.obstacles) assert.equal(o.kind, 'gap');
+    for (const row of built.rows) assert.ok(row.solid.length < 3, 'a slab route always stays');
+  }
+  const e = new GameEngine(5);
+  e.startRun({ seed: 5, mode: 'endless' });
+  e.debugRun = false;
+  e.obstacles.length = 0;
+  e.speed = 80;
+  const slab = { id: 9999, kind: 'gap', lane: 1, x: laneToX(1), z: 300, width: 2.25, depth: 6, height: 0.2, bottomY: -0.2, collapse: true, dropped: false, crack: 0, dropT: 0 };
+  e.obstacles.push(slab);
+  e._updateObstacles(0, 300 - 80 * 2.0);
+  assert.ok(slab.crack > 0 && !slab.dropped, 'cracking at 2 s out');
+  const bounds = { minX: slab.x - 0.3, maxX: slab.x + 0.3, minY: 0, maxY: 1.7 };
+  assert.equal(e._checkObstacleOverlap(slab, bounds), false, 'an intact slab holds you');
+  e._updateObstacles(0, 80 * 1.3);
+  assert.ok(slab.dropped, 'dropped by 0.8 s out');
+  assert.equal(e._checkObstacleOverlap(slab, bounds), true);
 });

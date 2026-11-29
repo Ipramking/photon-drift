@@ -240,6 +240,44 @@ const PATTERNS = {
     };
   },
 
+  roadCollapse(ctx) {
+    // M9 (§15.1): the neon road breaks into slabs. In each row one or two lanes crack, glow
+    // and fall away ~0.8 s before you reach them; jump the hole or move to a slab that holds.
+    // Fair from ANY slab you could be on: every free slab of a row has a free slab within one
+    // lane in the next row (rows are >= 0.54 s apart, enough for one lane change).
+    const count = ctx.rng.int(3, 4);
+    const spacing = Math.max(ctx.beat * 0.9, ctx.speed * 0.62);
+    const obstacles = [];
+    const rows = [];
+    const path = [];
+    let prevFree = null;
+    for (let r = 0; r < count; r++) {
+      const options = [...LANES.map((l) => [l]), ...LANES.map((keep) => without(LANES, keep))];
+      const valid = options.filter((drop) => {
+        const free = without(LANES, ...drop);
+        if (r === 0) return drop.length === 1 ? free.some((l) => ctx.allowed.includes(l)) : ctx.allowed.includes(free[0]);
+        return prevFree.every((f) => free.some((l) => Math.abs(l - f) <= 1));
+      });
+      const doubles = valid.filter((d) => d.length === 2);
+      const singles = valid.filter((d) => d.length === 1);
+      const drop = doubles.length && ctx.rng.chance(0.45) ? ctx.rng.pick(doubles) : ctx.rng.pick(singles);
+      const free = without(LANES, ...drop);
+      const from = r === 0 ? null : path[r - 1];
+      const lane = r === 0 ? ctx.rng.pick(free.filter((l) => ctx.allowed.includes(l))) : free.reduce((best, l) => (Math.abs(l - from) < Math.abs(best - from) ? l : best), free[0]);
+      path.push(lane);
+      for (const l of drop) obstacles.push(makeObstacle('gap', l, ctx.baseZ + r * spacing, { collapse: true, dropped: false, crack: 0, dropT: 0, depth: 6 }));
+      rows.push({ offset: r * spacing, solid: drop });
+      prevFree = free;
+    }
+    return {
+      obstacles,
+      shards: (c) => path.forEach((l, r) => addShardLine(c, l, ctx.baseZ + r * spacing - 3, 2, 2.6)),
+      rows,
+      length: (count - 1) * spacing + ctx.beat * 1.6,
+      safe: path[path.length - 1],
+    };
+  },
+
   chasmJumpArc(ctx) {
     // The chasm sits in a lane you can reach; jump it, or take the free third lane.
     const gapLane = ctx.rng.pick(ctx.allowed);
@@ -780,6 +818,7 @@ const POOL = [
   { id: 'handSweep', from: TIMELINE_METERS.handSweep, key: 'handSweep' },
   { id: 'fingerWall', from: TIMELINE_METERS.fingerWall, key: 'fingerWall' },
   { id: 'handPinch', from: TIMELINE_METERS.handPinch, key: 'handPinch' },
+  { id: 'roadCollapse', from: TIMELINE_METERS.collapse, key: 'collapse', weight: 1.1, neonOnly: true },
 ].map((entry) => ({
   ...entry,
   // A freshly unlocked pattern shows up more often for about one minute.
@@ -787,6 +826,7 @@ const POOL = [
 }));
 
 const OPENERS = ['singlePillarLine', 'lowBarrierJump', 'boostCorridor', 'overheadBeamDuck'];
+const UNDERDRIFT_SKIP = new Set(['handSlam', 'handFlick', 'handSweep', 'fingerWall', 'handPinch', 'roadCollapse']);
 // During an Architect Encounter only the hands play (plus grab-and-place on pillar rows).
 const ENCOUNTER_IDS = new Set(['handSlam', 'handSweep', 'fingerWall', 'handPinch', 'singlePillarLine', 'twinPillarsGap']);
 const POWERUP_KINDS = ['shield', 'magnet', 'chrono', 'multiplier', 'ghost', 'repair'];
@@ -991,6 +1031,7 @@ export function generateWave({
   lastTrapAbs = -Infinity,
   habits = null,
   forcePattern = null,
+  realm = null,
 }) {
   const beatSec = beatSecondsAtDistance(absZ);
   const beat = speed * beatSec;
@@ -1001,7 +1042,11 @@ export function generateWave({
 
   // Pick a pattern: scripted openers, then a weighted pool (no back-to-back repeats).
   const encounter = getEncounterWindow(absZ).active;
-  const available = POOL.filter((p) => absZ >= p.from && p.id !== prevPatternId && (!encounter || ENCOUNTER_IDS.has(p.id))).map((p) => ({
+  // The Underdrift escape (M9): no Architect hands, no collapsing road, no traps.
+  const underdrift = realm === 'underdrift';
+  const available = POOL.filter(
+    (p) => absZ >= p.from && p.id !== prevPatternId && (!encounter || ENCOUNTER_IDS.has(p.id)) && (!underdrift || !(UNDERDRIFT_SKIP.has(p.id) || p.neonOnly)),
+  ).map((p) => ({
     id: p.id,
     weight: (p.weight || 1) * (!chaos && p.featuredUntil && absZ < p.featuredUntil ? 3 : 1),
   }));
@@ -1009,7 +1054,7 @@ export function generateWave({
   // Glitch traps from 16:00: at most one every 3 s, never inside an Architect Encounter.
   let trapId = null;
   if (forcePattern && forcePattern.startsWith('trap:')) trapId = forcePattern.slice(5);
-  else if (!forcePattern && !encounter && waveIndex >= OPENERS.length && absZ >= TIMELINE_METERS.glitch && absZ - lastTrapAbs > speed * TRAP_SPACING_SECONDS) {
+  else if (!forcePattern && !encounter && !underdrift && waveIndex >= OPENERS.length && absZ >= TIMELINE_METERS.glitch && absZ - lastTrapAbs > speed * TRAP_SPACING_SECONDS) {
     const unlocked = TRAP_METERS.filter((t) => absZ >= t.from);
     if (unlocked.length && rng.chance(chaos ? 0.3 : 0.2)) trapId = rng.pick(unlocked).id;
   }
@@ -1030,7 +1075,7 @@ export function generateWave({
     built = PATTERNS.singlePillarLine(ctx);
   }
 
-  const phantomHand = built.trap ? null : applyModifier(rng, built, ctx, absZ, speed, chaos || encounter);
+  const phantomHand = built.trap || underdrift ? null : applyModifier(rng, built, ctx, absZ, speed, chaos || encounter);
 
   // Shards are laid after modifiers, on the final safe lane (AUDIT B3).
   const collectibles = [];
@@ -1083,5 +1128,5 @@ export function debugBuildPattern(id, { rng, baseZ, speed }) {
   if (!built) return null;
   const collectibles = [];
   built.shards(collectibles);
-  return { obstacles: built.obstacles, collectibles };
+  return { obstacles: built.obstacles, collectibles, rows: built.rows };
 }

@@ -9,6 +9,8 @@ import {
   POWERUP_SPECS,
   RUNNERS,
   SCORING,
+  UNDERWORLD,
+  WEAPON_BY_ID,
   WORLD_THEMES,
   getEncounterWindow,
   getActForDistance,
@@ -25,6 +27,20 @@ import {
 import { createRng } from './rng.js';
 import { TUTORIAL_STEPS, buildTutorialWave, debugBuildPattern, generateWave, resetPatternIds } from './patterns.js';
 import { STORY_CHAPTERS, getNextTriggeredChapter } from './story.js';
+import {
+  applySectorOverride,
+  canEnterUnderworld,
+  collectFuel,
+  enterUnderworld,
+  hellAttack,
+  hellBlock,
+  hellMove,
+  hellRelease,
+  inHellScene,
+  placeFuelCells,
+  tickEscape,
+  tickUnderworld,
+} from './underworld.js';
 
 const TRAIL_LENGTH = 48;
 const FX_SEED_SALT = 0x9e3779b9;
@@ -72,6 +88,7 @@ export class GameEngine {
 
     this.mode = 'endless';
     this.craftId = 'core'; // board skin since M3
+    this.weapon = 'fists'; // Underdrift weapon (M9)
     this.runnerId = 'kai';
     this.boardCharges = BOARD_RIDE.startCharges;
     this.trailId = 'ribbon';
@@ -115,7 +132,7 @@ export class GameEngine {
   useBoard() {
     this._rec(8);
     const p = this.player;
-    if (this.state !== 'playing' || this.resumeCountdown > 0 || p.boardTimer > 0 || this.boardCharges <= 0) return false;
+    if (this.state !== 'playing' || this.resumeCountdown > 0 || p.boardTimer > 0 || this.boardCharges <= 0 || inHellScene(this)) return false;
     this.boardCharges--;
     this.stats.boardRides += 1;
     p.boardTimer = BOARD_RIDE.seconds;
@@ -267,6 +284,9 @@ export class GameEngine {
     this.lastTickDz = 0;
     this.renderZShift = 0;
     this.debugRun = false;
+    this.hell = null; // the Underdrift (M9)
+    this.hellTrips = 0;
+    this.sectorOverride = null;
     this.cleanSeconds = 0;
     // Tutorial state (mode 'tutorial')
     this.tutorialPrompt = null;
@@ -317,6 +337,7 @@ export class GameEngine {
     } else if (seedOrOpts && typeof seedOrOpts === 'object') {
       if (seedOrOpts.mode && GAME_MODES[seedOrOpts.mode]) this.mode = seedOrOpts.mode;
       if (seedOrOpts.craft && CRAFTS[seedOrOpts.craft]) this.craftId = seedOrOpts.craft;
+      this.weapon = seedOrOpts.weapon && WEAPON_BY_ID[seedOrOpts.weapon] ? seedOrOpts.weapon : 'fists';
       if (seedOrOpts.runner && RUNNERS[seedOrOpts.runner]) this.runnerId = seedOrOpts.runner;
       if (Number.isFinite(seedOrOpts.boardCharges)) this.boardCharges = Math.max(0, Math.floor(seedOrOpts.boardCharges));
       if (seedOrOpts.trail) this.trailId = seedOrOpts.trail;
@@ -357,6 +378,7 @@ export class GameEngine {
       knownTraps: [...(this.knownTraps || [])],
       eventWeek: this.eventWeek || null,
       course: this.course ? this.course.id : null,
+      weapon: this.weapon,
       actions: [],
     };
     this.eventSectorId = this.eventWeek && !this.course && this.mode !== 'tutorial' ? getWeeklyEvent(this.eventWeek).sectorId : null;
@@ -432,6 +454,7 @@ export class GameEngine {
   moveLane(delta) {
     this._rec(delta < 0 ? 1 : 2);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
+    if (inHellScene(this)) return hellMove(this, delta);
     const nextLane = clamp(this.player.lane + delta, LANES[0], LANES[LANES.length - 1]);
     if (nextLane === this.player.lane) return false;
     this.player.lane = nextLane;
@@ -442,6 +465,10 @@ export class GameEngine {
   jump() {
     this._rec(3);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
+    if (inHellScene(this)) {
+      hellAttack(this, true);
+      return false;
+    }
     this.player.jumpBufferTimer = PHYSICS.jumpBufferTime;
     return this._tryConsumeJump();
   }
@@ -466,6 +493,10 @@ export class GameEngine {
   duck(held = false) {
     this._rec(held ? 4 : 5);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
+    if (inHellScene(this)) {
+      hellBlock(this, held);
+      return false;
+    }
     const p = this.player;
     p.duckHeld = held;
     if (!p.grounded && p.y > p.groundY + 0.15) {
@@ -490,11 +521,16 @@ export class GameEngine {
   releaseDuck() {
     this._rec(6);
     this.player.duckHeld = false;
+    hellRelease(this);
   }
 
   togglePhase() {
     this._rec(7);
     if (this.state !== 'playing' || this.resumeCountdown > 0) return false;
+    if (inHellScene(this)) {
+      hellAttack(this, false);
+      return false;
+    }
     this.player.phase = this.player.phase === PHASE.CYAN ? PHASE.MAGENTA : PHASE.CYAN;
     const color = this.getPalette()[this.player.phase].primary;
     this.player.scaleX = 1.24;
@@ -645,6 +681,14 @@ export class GameEngine {
       if (this.transmissionTimer === 0) this.activeTransmission = null;
     }
 
+    // The Underdrift (M9): the fall, the fight and the tunnel run on their own rules.
+    if (inHellScene(this)) {
+      this.stats.runSeconds += dt;
+      tickUnderworld(this, dt);
+      this._stepParticlesAndPopups(dt);
+      return;
+    }
+
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       this._stepParticlesAndPopups(dt * 0.35);
@@ -684,6 +728,7 @@ export class GameEngine {
     // Sectors (biomes) and acts.
     const prevBiomeId = this.sector.id;
     getBiomeStateForDistance(this.distance, this._themeFixedIndex(), this.biomeState);
+    if (this.sectorOverride) applySectorOverride(this);
     this.sector = this.biomeState.current;
     this.sectorIndex = this.biomeState.index;
     if (this.sector.id !== prevBiomeId) {
@@ -701,7 +746,11 @@ export class GameEngine {
       this._emit('actChange', { act });
     }
 
-    if (!modeSpec.noEncounters) this._updateEncounter();
+    if (!modeSpec.noEncounters && !this.hell) this._updateEncounter();
+    if (this.hell) {
+      tickEscape(this, dt);
+      if (this.state !== 'playing') return;
+    }
     if (this.course && !this.courseCleared && this.distance >= this.courseEndAbs) {
       this.courseCleared = true;
       this.state = 'gameover';
@@ -711,7 +760,7 @@ export class GameEngine {
       return;
     }
 
-    const nextChapter = modeSpec.noStory ? null : getNextTriggeredChapter(this.distance, this.triggeredStoryIds);
+    const nextChapter = modeSpec.noStory || this.hell ? null : getNextTriggeredChapter(this.distance, this.triggeredStoryIds);
     if (nextChapter) {
       this.triggeredStoryIds.add(nextChapter.id);
       this.triggeredStoryList.push(nextChapter.id);
@@ -943,6 +992,7 @@ export class GameEngine {
         lastTrapAbs: this.lastTrapAbs,
         habits: modeSpec.id === 'daily' || this.course ? null : this.habits,
         forcePattern: this.course ? this.course.patterns[this.coursePatternIdx] : null,
+        realm: this.hell ? 'underdrift' : null,
       });
       if (this.course) {
         (this.coursePatternLog || (this.coursePatternLog = [])).push(wave.patternId);
@@ -960,6 +1010,7 @@ export class GameEngine {
           pick.y = Math.max(pick.y, 1.0);
         }
       }
+      if (this.hell && this.hell.phase === 'escape') placeFuelCells(this, wave);
       for (const c of wave.collectibles) this.collectibles.push(c);
       if (wave.phantomHand) this.phantomHands.push(wave.phantomHand);
 
@@ -1049,6 +1100,10 @@ export class GameEngine {
 
   _collectItem(item) {
     const p = this.player;
+    if (item.kind === 'fuel') {
+      collectFuel(this, item);
+      return;
+    }
     if (item.kind === 'token') {
       this.stats.tokens = (this.stats.tokens || 0) + 1;
       const pts = Math.round(150 * this._scoreMultiplier());
@@ -1135,6 +1190,24 @@ export class GameEngine {
         obs.x = obs.baseX + Math.sin(obs.motionPhase + obs.swingPhase) * obs.swingAmp;
       }
       if (obs.trap) this._updateTrap(obs);
+      if (obs.collapse) {
+        // Collapsing road (M9, §15.1): cracks glow ~2.4 s out, the slab falls ~0.8 s out.
+        if (!obs.dropped) {
+          const tellZ = this.speed * UNDERWORLD.collapseTellSeconds;
+          const dropZ = this.speed * UNDERWORLD.collapseDropSeconds;
+          obs.crack = clamp((tellZ - obs.z) / Math.max(1, tellZ - dropZ), 0, 1);
+          if (!obs.rumbled && obs.crack > 0) {
+            obs.rumbled = true;
+            this._emit('roadCrack', { lane: obs.lane });
+          }
+          if (obs.z <= dropZ) {
+            obs.dropped = true;
+            obs.dropT = 0;
+            this.shakeIntensity = Math.max(this.shakeIntensity, 0.22);
+            this._emit('slabDrop', { lane: obs.lane });
+          }
+        } else obs.dropT += dt;
+      }
       if (obs.kind === 'popup') {
         // Rises from ~1.0 s out to fully up ~0.6 s out (scaled by speed); a fake-safe-lane
         // pillar waits for its glitch tell (slower the first time you meet it).
@@ -1493,7 +1566,7 @@ export class GameEngine {
     if (!(bounds.maxX > obs.x - halfW && bounds.minX < obs.x + halfW)) return false;
 
     const lift = obs.yOffset || 0;
-    if (obs.kind === 'gap') return bounds.minY < 0.28;
+    if (obs.kind === 'gap') return (!obs.collapse || obs.dropped) && bounds.minY < 0.28;
     if (obs.kind === 'ramp' || obs.kind === 'flick' || obs.hitOnce || obs.hologram) return false;
     if (obs.kind === 'crater' || obs.kind === 'crumble') return Boolean(obs.slammed) && bounds.minY < 0.28;
     if (obs.kind === 'sweep') {
@@ -1657,7 +1730,11 @@ export class GameEngine {
       return;
     }
 
-    // 7. Chasms are the only instant end.
+    // 7. A fall is a trip to the Underdrift (M9), twice a run; after that it is the end.
+    if (isChasm && canEnterUnderworld(this)) {
+      enterUnderworld(this);
+      return;
+    }
     if (isChasm) {
       p.health = 0;
       this._triggerCrash(obs);
@@ -1919,6 +1996,14 @@ export class GameEngine {
     s.boardCharges = this.boardCharges;
     s.boardRatio = p.boardTimer / BOARD_RIDE.seconds;
     s.tutorialComplete = this.tutorialComplete;
+    const h = this.hell;
+    s.hellPhase = h ? h.phase : null;
+    s.hellFuel = h ? h.fuel / UNDERWORLD.fuelMax : 0;
+    s.hellLeft = h ? h.total - h.kills : 0;
+    s.hellTotal = h ? h.total : 0;
+    s.hellEscapeLeft = h && h.phase === 'escape' ? Math.max(0, UNDERWORLD.escapeSeconds - h.t) : 0;
+    s.hellTrips = this.hellTrips || 0;
+    s.weaponId = this.weapon;
     return s;
   }
 }
@@ -1952,6 +2037,7 @@ export function simulateReplay(replay, { endTick = Infinity, maxTicks = 120 * 60
     knownTraps: replay.knownTraps,
     eventWeek: replay.eventWeek || undefined,
     course: replay.course || undefined,
+    weapon: replay.weapon || undefined,
   });
   e.ghost = null;
   const a = replay.actions || [];
@@ -1985,6 +2071,7 @@ export function createReplayPlayer(replay) {
     knownTraps: replay.knownTraps,
     eventWeek: replay.eventWeek || undefined,
     course: replay.course || undefined,
+    weapon: replay.weapon || undefined,
   });
   e.ghost = null;
   e.replay = null;

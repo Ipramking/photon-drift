@@ -34,6 +34,7 @@ export const RUN_TIMELINE = {
   handSweep: 22, // a hand sweeps across all lanes
   fingerWall: 24, // both hands form a wall with one gap
   handPinch: 26, // squeezes the road to two lanes
+  collapse: 25, // the neon road breaks into falling slabs (M9)
   deep: 30, // deepest effects (milestone M5)
   encounters: 30.5, // Architect Encounters: 20 s set pieces, one every 90 s
   chaos: 35, // everything mixed at random
@@ -1445,3 +1446,77 @@ export function getDailySeed(dateKey = getTodayKey()) {
 export function laneToX(lane) {
   return lane * LANE_WIDTH;
 }
+
+// ---------------------------------------------------------------- M9: the Underdrift (GAME-DESIGN §15.2)
+// A fall (chasm or collapsed slab) is a second chance: fall → fight demons → escape tunnel →
+// a burning escape run with a light/fuel meter → back to a random sector. Two trips per run.
+export const UNDERWORLD = {
+  tripsPerRun: 2,
+  fallSeconds: 2.0,
+  introSeconds: 1.6,
+  cutSeconds: 3.6,
+  escapeSeconds: 25,
+  fuelMax: 100,
+  fuelDrainPerSecond: 6.5, // a full tank lasts ~15 s without light cells
+  fuelCell: 34,
+  fuelEverySeconds: 2.6, // a light cell on the safe line about this often
+  collapseTellSeconds: 2.4, // cracks start glowing (and the road rumbles)
+  collapseDropSeconds: 0.8, // the slab falls this long before you reach it
+};
+
+// Demons: they walk up in a lane, glow and wind up before every strike (fair, like traps).
+// heavy: only a heavy hit (swipe up) interrupts them, and their strike breaks a block.
+// blink: shimmers, then teleports into your lane instead of walking across.
+export const DEMON_TYPES = {
+  imp: { id: 'imp', name: 'IMP', hp: 2, speed: 5.5, windup: 0.66, recover: 0.75, points: 400, lumens: 5, color: '#ff5a1f' },
+  wraith: { id: 'wraith', name: 'WRAITH', hp: 3, speed: 4.4, windup: 0.74, recover: 0.85, points: 650, lumens: 8, color: '#b03cff', blink: true },
+  brute: { id: 'brute', name: 'BRUTE', hp: 5, speed: 3.1, windup: 0.95, recover: 1.15, points: 900, lumens: 12, color: '#ff2b2b', heavy: true },
+};
+
+/** Who you fight: two imps early, a brute from 12:00, a wraith from 25:00; the second trip adds one. */
+export function underworldRoster(distanceMeters, trip = 1) {
+  let roster;
+  if (distanceMeters < minutesToMeters(12)) roster = ['imp', 'imp'];
+  else if (distanceMeters < minutesToMeters(25)) roster = ['imp', 'brute', 'imp'];
+  else roster = ['imp', 'wraith', 'brute', 'imp'];
+  if (trip > 1 && roster.length < 4) roster.push(roster.length === 2 ? 'brute' : 'wraith');
+  return roster;
+}
+
+// Weapons (store, Lumens). Only used in the Underdrift. All models are built in code.
+// melee hits the nearest demon in your lane within range; wide also hits the lanes beside you;
+// pierce hits two in a row; ranged hits the first demon in your lane at any distance; splash
+// also hits demons beside the target.
+export const WEAPONS = [
+  { id: 'fists', name: 'FISTS', price: 0, kind: 'melee', damage: 1, heavyDamage: 2, range: 2.7, cooldown: 0.36, color: '#ffd9b0', desc: 'Jab, cross, hook. Always with you.' },
+  { id: 'bat', name: 'NEON BAT', price: 600, kind: 'melee', damage: 2, heavyDamage: 3, range: 3.1, cooldown: 0.55, wide: true, color: '#ff2bd6', desc: 'Wide swing: hits the lanes beside you too.' },
+  { id: 'katana', name: 'MOONCUT KATANA', price: 1500, kind: 'melee', damage: 2, heavyDamage: 4, range: 3.3, cooldown: 0.3, color: '#bfe9ff', desc: 'Fast three-cut combo.' },
+  { id: 'pistol', name: 'SPARK-9', price: 2200, kind: 'ranged', damage: 1, heavyDamage: 2, range: 30, cooldown: 0.3, color: '#00f5ff', desc: 'Hits the first demon in your lane at any range.' },
+  { id: 'spear', name: 'ARC SPEAR', price: 3200, kind: 'melee', damage: 3, heavyDamage: 5, range: 5.2, cooldown: 0.6, pierce: true, color: '#7cf7ff', desc: 'Long reach; pierces two demons in a row.' },
+  { id: 'cannon', name: 'PHOTON CANNON', price: 5000, kind: 'ranged', damage: 4, heavyDamage: 6, range: 30, cooldown: 0.9, splash: true, color: '#ffe066', desc: 'Heavy shot that splashes the lanes beside the target.' },
+];
+export const WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
+
+// The escape run's sector (not in the normal rotation): the caldera, but darker and burning.
+export const UNDERDRIFT_BIOME = {
+  ...BIOMES.find((b) => b.id === 'lava'),
+  id: 'underdrift',
+  name: 'THE UNDERDRIFT',
+  subtitle: 'ESCAPE BEFORE YOUR LIGHT RUNS OUT',
+  skyTop: '#060001',
+  skyMid: '#230204',
+  skyHorizon: '#760a05',
+  sunTop: '#ff8a00',
+  sunBottom: '#6e0000',
+  deckNear: '#0e0203',
+  deckFar: '#2a0506',
+  gridColor: '#ff3a00',
+  railColor: '#ff4a10',
+  cityGlow: '#ff6a00',
+  terrainFill: '#160203',
+  terrainStroke: '#ff3a00',
+  archColor: '#ff2a10',
+  fogColor: '#260203',
+  musicRootHz: 61.74,
+  tempoBpm: 150,
+};

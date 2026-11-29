@@ -116,9 +116,9 @@ async function verify() {
     await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-profile.png') });
     await page.click('#btn-close-drawer');
 
-    // HARDCORE: one hull cell.
+    // HARDCORE (a switch on ENDLESS since the 2026-11-29 layout pass): one hull cell.
+    await page.click('[data-mode="endless"]');
     await page.click('#btn-mode');
-    await page.click('[data-mode="hardcore"]');
     await page.click('#btn-start');
     await page.waitForTimeout(350);
     snap = await page.evaluate(() => window.__PHOTON_STATE__());
@@ -138,9 +138,8 @@ async function verify() {
     assert.equal(snap.renderer, '3d', 'desktop should use the WebGL renderer');
     assert.ok(snap.bestDistance > 0, 'quitting from pause should bank the run');
 
-    // ENDLESS: three hull cells.
+    // ENDLESS: three hull cells (switch HARDCORE off again).
     await page.click('#btn-mode');
-    await page.click('[data-mode="endless"]');
     await page.click('#btn-start');
     await page.waitForTimeout(350);
     snap = await page.evaluate(() => window.__PHOTON_STATE__());
@@ -253,7 +252,6 @@ async function verify() {
     for (const [minute, actId] of [[4.2, 'phase'], [20.5, 'hands'], [36, 'chaos']]) {
       await mPage.goto(`${baseUrl}/?debug=1&start=${minute}`, { waitUntil: 'networkidle' });
       await mPage.waitForTimeout(250);
-      await mPage.tap('#btn-mode');
       await mPage.tap('[data-mode="zen"]'); // no damage, so the run survives long enough to look at
       await mPage.tap('#btn-start');
       await mPage.waitForTimeout(2600);

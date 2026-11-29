@@ -367,7 +367,15 @@ The owner asked for these to be planned now and built later (milestone M9 in the
 - Ground breaking (15.1) stays in neon sectors.
 - **Main risk: phones.** Realistic materials cost more GPU, so realms must hold 60 fps at about 0.7 MP (see PERF.md). Plan: CC0 PBR textures and kits (Poly Haven, Kenney, Quaternius), baked lighting, no real-time shadows on phones.
 
-### 15.7 Open questions for the owner (before M9)
+### 15.7 Owner answers (2026-11-29)
+1. **Hardcore:** a fall goes to the Underworld too.
+2. **Chances:** two Underworld trips per run; the third fall ends it.
+3. **Currency:** "anything" → **LUMENS** (a minted gold coin with a glowing core).
+4. **Weapons:** Claude's pick, all built in code: Fists (free), Neon Bat 600, Mooncut Katana 1,500, Spark-9 pistol 2,200, Arc Spear 3,200, Photon Cannon 5,000 Lumens.
+5. **Real-world places:** Claude's pick: Third Mainland Bridge (Lagos, night, over the lagoon), Desert Highway (dusk), Old Town (brick streets, warm lamps).
+6. "Start": M9 is go.
+
+### 15.7a The original questions
 1. The Underworld in Hardcore mode? (Suggest: no, Hardcore keeps the instant end.)
 2. How many Underworld chances per run? (Suggest: two; the third fall ends the run.)
 3. Currency name and look: **LUMENS** coin (suggested) or keep the "prism" name with a new look?

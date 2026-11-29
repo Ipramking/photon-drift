@@ -130,6 +130,46 @@ The milestone column shows when each part is due (see README → Milestones).
 | R3 SNOW WORLD + snowboard (pines, cabins, ski lift, ice arches; ice blocks, log fences, icicle bars, snowcats, crevasses; powder spray) | M9 | [x] | [x] | [ ] | 60 fps at ~0.7 MP; screenshots approved | *(bench in the world: 59 fps, worst frame 33 ms after prewarm)*
 | R4 Volcano, Autumn, City, Desert, Space, Ocean worlds, each with its own board/gear | M9 | [ ] | [ ] | [ ] | one world at a time, owner review |
 
+## Lane V · Hell 2.0 (M10, GAME-DESIGN §16)
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| V1 Falls never cost health; every fall → the Underdrift; leave only when all enemies are dead (Q1 settles repeat falls) | M10 | [ ] | [ ] | [ ] | engine tests |
+| V2 Auto landscape on landing, portrait after (Android bridge, browser fallback) | M10 | [ ] | [ ] | [ ] | works on the owner's phone |
+| V3 Fight controls: joystick or buttons, attack / jump / slide / power, layout editor in Settings | M10 | [ ] | [ ] | [ ] | every button movable; saved |
+| V4 Open arenas (6 layouts) + third-person fight camera | M10 | [ ] | [ ] | [ ] | 60 fps at ~0.7 MP in landscape |
+| V5 Enemies: one more per 500 m, scattered, hunt in range, attack tokens, 7 types + elites (Q2 cap, Q3 models) | M10 | [ ] | [ ] | [ ] | a fair fight with every weapon (bot tests) |
+| V6 Combat: combos, heavy, jump slam, slide kick, headshots, finishers, health bars, damage numbers | M10 | [ ] | [ ] | [ ] | deterministic replay of a fight |
+| V7 Hell power-ups (freeze time, rage, phantom, nova, medkit, soul magnet) from runs and drops | M10 | [ ] | [ ] | [ ] | only usable in the Underdrift |
+| V8 Embers token per kill; weapons priced in Embers (owned ones kept) | M10 | [ ] | [ ] | [ ] | balances migrate cleanly |
+| V9 The hell board (kills, headshots, best fight, bosses) | M10 | [ ] | [ ] | [ ] | local; online with M13 |
+
+## Lane W · Armory & Hub (M11)
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| W1 Weapon upgrades: damage / speed / reach / precision / special; caps per weapon; steep costs | M11 | [ ] | [ ] | [ ] | maxing takes weeks of play |
+| W2 Weapon on show in the lobby + photo mode holding it | M11 | [ ] | [ ] | [ ] | screenshots approved |
+| W3 Hub stations: wardrobe, armory, garage, worlds, modes | M11 | [ ] | [ ] | [ ] | PC + phone, no overflow |
+| W4 Preview first, then BUY or EQUIP for every item and world | M11 | [ ] | [ ] | [ ] | nothing is bought by a single tap |
+| W5 More customisation: hair, tops, trousers, shoes, gloves, headwear, glasses/masks, backpacks/capes, face paint, emotes, poses, skins | M11 | [ ] | [ ] | [ ] | owner review |
+
+## Lane T · Hell Ground: the Tower (M12)
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| T1 Discovery: first-fall cutscene, INTO THE UNDERDRIFT achievement, HELL GROUND unlocked in the lobby | M12 | [ ] | [ ] | [ ] | shown once |
+| T2 100 floors, waves, lift between floors, 3 cells refill per floor, endurance growth | M12 | [ ] | [ ] | [ ] | deterministic per tower seed |
+| T3 Enemy bands, boss every 10 floors, steep curve after 50 | M12 | [ ] | [ ] | [ ] | bot reaches 20; humans tested |
+| T4 Rewards: floor 50 weapon + equipment, floor 100 legendary set + title + achievement | M12 | [ ] | [ ] | [ ] | cannot be upgraded |
+| T5 Drops, cutscenes, the deepest-floor board | M12 | [ ] | [ ] | [ ] | owner review |
+
+## Lane N · Multiplayer (M13–M14, needs the deploy OK)
+| Part | M | Start | Done | Audited | Gate |
+|---|---|---|---|---|---|
+| N1 SINGLE / MULTI lobbies with a switch; discovery gates apply in both | M13 | [ ] | [ ] | [ ] | nothing playable before it is discovered |
+| N2 Accounts (nickname + device), quick match, invite codes; Cloudflare Durable Objects rooms | M13 | [ ] | [ ] | [ ] | deployed only after OK |
+| N3 RACE: same seed and start, live opponent, spectate on loss, rematch | M13 | [ ] | [ ] | [ ] | two phones on mobile data |
+| N4 TOWER co-op (team-scaled difficulty, revive) and versus | M14 | [ ] | [ ] | [ ] | balance tested |
+| N5 DUEL (PvP arena, rounds, weapon tiers) | M14 | [ ] | [ ] | [ ] | input-delay netcode tested |
+
 ## Lane F · Verification
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|

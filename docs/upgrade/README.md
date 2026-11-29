@@ -121,7 +121,12 @@ Every lane keeps both the desktop and phone layouts working, and every lane ends
 | M6 | **Story & Ranks** | S, I, D | 13 chapters, leaderboard + cloud save (deployed only after your OK), ghost racing, beat-synced world, pre-rendered music |
 | M7 | **Polish** | C2, F | Real-phone tuning, signed sideload APK, PWA |
 | M8 | **Live & Extras** | X | Memory Runs, weekly sector events, shareable run clip, lobby photo mode |
-| M9 | **Underworld & Realms** (planned 2026-11-28, not started) | U, R | Collapsing roads, falling into the Underworld (fight demons with fists or store weapons, escape on a burning track, back to the Drift), gravity chambers (up = slide, down = jump), the new coin currency, real-world realms that morph in from neon. See GAME-DESIGN §15. |
+| M9 | **Underworld & Realms** (in progress) | U, R | Done: LUMENS, collapsing road, the first Underdrift (lane fight), weapons store, gravity chambers, real boards, the Snow World with its snowboard. Left: more real worlds (R4), each with its own board. See GAME-DESIGN §15. |
+| M10 | **Hell 2.0** (planned 2026-11-29) | V | A real fight: landscape on landing, joystick/buttons + layout editor, open arenas, scattered enemies that hunt you (one more per 500 m), clear them all to leave, headshots, finishers, hell power-ups, Embers, falls never cost health. GAME-DESIGN §16.2–16.6, 16.8 |
+| M11 | **Armory & Hub** (planned) | W | Weapon upgrades with Embers (caps per weapon), weapon on show + photo with it, the hub: preview everything, then BUY or EQUIP; much more character customisation. §16.7, 16.10 |
+| M12 | **Hell Ground** (planned) | T | The Tower: 100 floors, bosses every 10, rewards at 50 and 100, endurance growth, drops, cutscenes, the hell board. §16.9 |
+| M13 | **Multiplayer I** (planned, needs deploy OK) | N | The MULTI lobby, accounts and matchmaking, live RACE with spectating. §16.11 |
+| M14 | **Multiplayer II** (planned, needs deploy OK) | N | Tower co-op and versus (team-scaled difficulty), DUEL. §16.11 |
 
 M1 goes first, so the game feels right before it looks new.
 

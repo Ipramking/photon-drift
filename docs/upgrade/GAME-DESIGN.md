@@ -410,6 +410,101 @@ Today the only way into a fight is a fall into the Underdrift. Options for blend
 4. Which weapons, and their prices?
 5. Which real-world places first?
 
+## 16. Hell 2.0, Hell Ground (the Tower), the Hub and multiplayer (owner brief, 2026-11-29): PLANNED, not built
+
+The owner's words are in BRIEF.md (2026-11-29). In short: the Underdrift becomes a real little fighting game, a Tower mode grows out of it, the lobby becomes a hub where everything is previewed before you buy or equip it, and multiplayer gets its own lobby later. Everything has to blend into one game.
+
+### 16.1 What is wrong today
+The current Underdrift is a lane fight: few demons (two early on), you stand in three lanes and a hit lands on whatever is in your lane, so it can feel like one swing clears it. It is replaced, not tuned.
+
+### 16.2 The new rules for falling
+- A fall into any gap **no longer costs health**. You always drop into the Underdrift and fight. **You only die there, if the demons kill you.**
+- You can **only leave once every enemy is dead.** The exit gate shows DEMONS LEFT and opens on the last kill.
+- After the fight: the escape tunnel, then back to the run. Proposal: keep the burning escape track as a short bonus sprint (about 12 s, light cells pay Embers) with **no fuel death**, because the owner wants the Underdrift to be the only place a fall can kill you.
+- Owner's line "falling into another gap after leaving hell doesn't count" needs confirming (16.13, Q1).
+
+### 16.3 Landscape fights and on-screen controls
+- On landing, the screen **turns to landscape automatically** and goes back to portrait after the fight. Android app: the activity orientation is switched through the bridge. Browsers: fullscreen + orientation lock where allowed, otherwise a "turn your phone" card. PC: no change.
+- **Left thumb: movement.** A virtual joystick (default) or direction buttons, chosen in Settings → FIGHT CONTROLS.
+- **Right thumb:** ATTACK (tap = combo, hold = heavy), JUMP, SLIDE (a dodge slide with a moment of invulnerability) and POWER (uses a hell power-up).
+- **Layout editor** in Settings: drag every button where you want it, three sizes, opacity, left-handed mirror, reset to default. Saved on the device.
+- PC: WASD/arrows move, J attack, K jump, L slide, Q power. Mouse aims ranged weapons.
+- Inputs are recorded per tick (the stick as 16 directions × 3 strengths), so fights stay deterministic: replays, ghosts and leaderboard checks keep working.
+
+### 16.4 The arena
+- **Big open arenas** (about 60 × 60 m) instead of three lanes: room to run, circle and dodge. Cover, lava rivers, bridges, ledges and pillars.
+- Six arena layouts unlocked by depth: Ash Plains, Bone Bridges, Lava Lake, Chain Halls, Obsidian Maze, the Throne Pit.
+- A third-person camera behind the runner that follows and widens to keep nearby threats in view.
+
+### 16.5 Enemies
+- **How many: one more per 500 m of the run** (owner rule), at least 2. At 10 km that is 20, at 30 km 60. Only about 6 are awake at once (phones and fairness); the rest wait in pits and portals and join as others fall. A cap is proposed in 16.13 (Q2).
+- **Scattered** around the arena. They idle and patrol until you enter their range, then **hunt you down and attack.** At most two or three attack at the same moment (attack tokens), and every attack is telegraphed.
+- **Roster** (unlocked by depth): Imp (fast claws), Brute (heavy, breaks guard), Wraith (teleports), Caster (fire bolts from range), Charger (rushes in lines), Shieldbearer (blocks from the front: hit the sides or back), Swarmers (small, in packs). Glowing **elites** later; **bosses** in the Tower.
+- **Readable:** health bars over every enemy, damage numbers, hit flashes, stagger and knockback, death animations, and **finishers** on enemies at low health.
+
+### 16.6 Combat
+- **Moves:** run, jump, slide (dodge), light combo (3 hits), heavy (hold), jump attack (a slam that hits around you), slide kick (knocks down).
+- **Headshots:** every enemy has head and body hit zones. Ranged weapons auto-aim at the nearest threat. A PRECISION stat raises the headshot chance, and a shot at a staggered enemy's head always lands. Melee jump attacks hit the head. Headshots do ×2 damage with their own effect and sound.
+- **Hell power-ups (only work in the Underdrift):** rare red crystals in normal runs go into a hell inventory (3 slots), and kills can drop them too.
+  - FREEZE TIME: everyone but you freezes for 5 s.
+  - RAGE: double damage for 8 s.
+  - PHANTOM: enemies lose track of you for 5 s.
+  - NOVA: a blast around you.
+  - MEDKIT: +1 hull cell.
+  - SOUL MAGNET: double Embers for the fight.
+- **Random drops** from kills: Embers, power-ups, a hull cell, and now and then a demon's weapon to use for the rest of that fight.
+
+### 16.7 Embers and the Armory (weapon upgrades)
+- **EMBERS** are a separate hell token, earned for each kill (more for elites, headshots and bosses). They are **the only way to buy and upgrade weapons** (owner rule). Weapon prices move from Lumens to Embers; weapons already bought stay yours.
+- **Upgrade tracks** per weapon: DAMAGE, SPEED, REACH/RANGE, PRECISION, and a SPECIAL perk at the top (for example, the katana's third cut bleeds, the cannon pierces).
+- **Maxing takes time:** costs rise steeply level by level. Not every weapon can be maxed: Fists cap at 5, Neon Bat 8, Arc Spear 10, Katana and Spark-9 12, Photon Cannon 15. The Tower's special weapons come forged and cannot be upgraded.
+- **On show in the lobby:** the equipped weapon sits on a rack next to the runner, and **photo mode can pose the runner holding it.**
+
+### 16.8 The hell board
+A separate board for the Underdrift: total kills, headshots, most kills in one fight, deepest Tower floor, fastest floor clears, bosses beaten. Local first. It goes online with the multiplayer release (needs the deploy OK).
+
+### 16.9 Discovering hell and HELL GROUND (the Tower)
+- **First fall:** a short cutscene, the achievement **INTO THE UNDERDRIFT**, and the message **HELL GROUND UNLOCKED**. The lobby then offers HELL GROUND as its own mode.
+- **The Tower:** 100 floors, climbed from the pit up towards the light. Every attempt starts at floor 1, and what counts is the **highest floor reached** (kills and time break ties).
+- **Each floor** is waves of enemies; clear them and you ride up to the next floor (short lift cutscene). **Health refills to 3 cells on every floor**, but **endurance grows** floor by floor (less damage taken, longer dodges), and you get stronger the more you defeat.
+- **The enemies change** in bands: quantity and quality vary, with a boss every 10 floors. **The difficulty climbs much more steeply after floor 50** (an elite tier, faster enemies, more ranged pressure).
+- **Floor 50:** a guardian boss, then a special weapon and an equipment piece (for example, the INFERNAL EDGE blade and the ASHEN CROWN helmet). **Floor 100:** the final boss, then a legendary weapon, a full outfit, a title and the achievement **TOP OF THE TOWER.**
+- **Random drops** between waves (power-ups, weapons, Embers).
+- **Cutscenes:** entering the Tower, boss intros, floor 50, and the floor-100 ending.
+
+### 16.10 The hub: see it first, then buy or equip
+- The lobby becomes a **hub** with stations: WARDROBE (character), ARMORY (weapons and upgrades), GARAGE (boards), WORLDS (each world as a live backdrop) and MODES (Endless, Daily, Zen, Hell Ground, then Multiplayer).
+- **Tapping anything previews it first** on your runner in the 3D lobby: they wear it, hold it, ride it, or stand in that world. Then a clear **BUY (price) or EQUIP** button.
+- **More character customisation:**
+  - more hairstyles;
+  - jackets, tops, trousers and shoes;
+  - gloves, hats and helmets, glasses and masks, backpacks and capes, face paint;
+  - emotes and victory poses;
+  - weapon skins, board skins and trail colours.
+
+### 16.11 Multiplayer (later, its own lobby)
+- **Two lobbies:** the game opens in SINGLE, and a switch at the top goes to MULTI, where every multiplayer mode lives.
+- **Discover before you play:** the Tower, Duel and the rest must be discovered in single player before they open, in either lobby.
+- **RACE:** two players, the same track, the same start line, both live on screen (no recorded ghosts). The last one standing wins. Whoever loses first spectates the other, then can call a rematch.
+- **TOWER, together or against each other:**
+  - Co-op: climb as a pair, with enemy numbers, health and aggression scaled for two (single-player numbers don't work for teams), and you can revive a downed partner.
+  - Versus: the same tower seed, a race to the higher floor, spectate on death.
+- **DUEL:** player against player in an Underdrift arena, in rounds, with weapons balanced by tier.
+- **How:** Cloudflare Durable Objects (one room per match) over WebSockets, quick match and invite codes, the same deterministic engine on both phones exchanging inputs, replay checks against cheating, nickname + device accounts first. Running it costs money and **nothing goes live without the owner's OK.**
+
+### 16.12 How it all fits (one loop)
+Run the Drift and its worlds (Lumens, hell crystals) → fall → fight in the Underdrift (Embers, kills) → back to the run → Lumens buy looks, boards and worlds; Embers buy and upgrade weapons → Hell Ground for depth and legendary gear → Multiplayer to race, climb and duel with friends. Every screen shows what you own, what it looks like, and what it costs.
+
+### 16.13 Open questions for the owner
+1. **"Falling into another gap after leaving hell doesn't count."** Which did you mean?
+   - (a) Every fall sends you back to hell, with no limit, and you only ever die there.
+   - (b) For a few seconds after you come back out, a fall doesn't send you down again (you bounce back up).
+   - (c) After one hell trip, the next fall ends the run.
+   (Claude's suggestion: **a + b together**.)
+2. **Enemy cap.** One per 500 m means 100 enemies at 50 km. Suggestion: the count grows to **40**, and past that the enemies get stronger (elites) instead of more numerous. That keeps fights to a few minutes.
+3. **Demon models.** Keep building them in code (as now), or use **free CC0 rigged monster packs** (the same source as the human runners), which come with proper walk, attack and death animations? Suggestion: **CC0 packs** for a real fighting-game feel.
+4. **Order.** Suggestion: build **Hell 2.0 (M10) before brawl lanes and sector bosses**, so those two reuse the new combat instead of the old lane fight.
+
 ## 14. Research sources
 
 - Subway Surfers City release and features: [Wikipedia: Subway Surfers](https://en.wikipedia.org/wiki/Subway_Surfers) · [Tribune: global release](https://tribune.com.pk/story/2587436/subway-surfers-sequel-subway-surfers-city-set-for-global-release-in-february) · [VideoGamer: new mechanics & modes](https://videogamer.news/subway-surfers-city-first-look-at-the-sequel-s-new-mechanics) · [StreamsCharts: features](https://streamscharts.com/news/subway-surfers-city-all-you-need-know) · [Bleeding Cool](https://bleedingcool.com/games/new-mobile-sequel-subway-surfers-city-announced/)

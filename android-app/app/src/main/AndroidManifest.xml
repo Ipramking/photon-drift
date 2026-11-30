@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.photondrift.game"
-    android:versionCode="20"
-    android:versionName="2.0.0-m12e">
+    android:versionCode="21"
+    android:versionName="2.0.0-m12f">
 
     <uses-sdk
         android:minSdkVersion="24"

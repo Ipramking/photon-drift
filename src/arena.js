@@ -64,7 +64,7 @@ export function createArena(e, trip, spec = null) {
     pillars: layout.map(([x, z, r]) => ({ x, z, r })),
     layoutIndex: PILLAR_SETS.indexOf(layout),
     p: {
-      x: 0, z: -15, y: 0, vx: 0, vz: 0, vy: 0, face: 0,
+      x: 0, z: -15, y: 0, vx: 0, vz: 0, vy: 0, face: 0, aim: null,
       sx: 0, sz: 0, mag: 0, // stick
       state: 'free', st: 0, sdx: 0, sdz: 1,
       iframe: 0, hurt: 0,
@@ -101,6 +101,11 @@ export function createArena(e, trip, spec = null) {
 
 // ---------------------------------------------------------------- inputs (recorded by the engine)
 /** dir: 0..15 clockwise from up (-1 = let go); mag: 1 walk, 2 run. */
+/** First-person aim: dir 0..31 (clockwise from forward), -1 = off. While set, you face where you look. */
+export function arenaAim(a, dir) {
+  a.p.aim = dir < 0 ? null : (dir * Math.PI) / 16;
+}
+
 export function arenaStick(a, dir, mag) {
   if (dir < 0) {
     a.p.sx = 0;
@@ -167,7 +172,7 @@ function startSwing(a, kind) {
 
 function softLock(a, range, cone) {
   const p = a.p;
-  const aimAng = p.mag > 0 ? angleOf(p.sx, p.sz) : p.face;
+  const aimAng = p.aim !== null && p.aim !== undefined ? p.aim : p.mag > 0 ? angleOf(p.sx, p.sz) : p.face;
   let best = null;
   let bestD = Infinity;
   for (const en of a.enemies) {
@@ -676,7 +681,8 @@ export function arenaTick(e, a, dt, phase) {
     p.vz += (tz - p.vz) * k;
     p.x += p.vx * dt;
     p.z += p.vz * dt;
-    if (p.mag > 0 && !(p.swing && p.swing.t < 0.3)) p.face += angDiff(angleOf(p.sx, p.sz), p.face) * Math.min(1, dt * 14);
+    if (p.aim !== null && p.aim !== undefined) p.face += angDiff(p.aim, p.face) * Math.min(1, dt * 18);
+    else if (p.mag > 0 && !(p.swing && p.swing.t < 0.3)) p.face += angDiff(angleOf(p.sx, p.sz), p.face) * Math.min(1, dt * 14);
   }
   if (p.y > 0 || p.vy > 0) {
     p.vy -= P.gravity * dt;

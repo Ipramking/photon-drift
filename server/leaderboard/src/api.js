@@ -78,8 +78,8 @@ export function plausibility(body, nowMs = Date.now()) {
   for (let i = 0; i < a.length; i += 2) {
     if (!Number.isInteger(a[i]) || a[i] < 0 || a[i] > ticks || (i > 0 && a[i] < a[i - 2])) return 'input order';
     const c = a[i + 1];
-    // 1-8 runner gestures, 99-131 the fight stick, 140-145 the fight buttons (Hell 2.0)
-    if (!Number.isInteger(c) || !((c >= 1 && c <= 8) || (c >= 99 && c <= 131) || (c >= 140 && c <= 145))) return 'input code';
+    // 1-8 runner gestures, 99-131 the fight stick, 140-145 the fight buttons (Hell 2.0), 150-182 first-person aim
+    if (!Number.isInteger(c) || !((c >= 1 && c <= 8) || (c >= 99 && c <= 131) || (c >= 140 && c <= 145) || (c >= 150 && c <= 182))) return 'input code';
   }
   if (mode === 'daily') {
     const today = utcDay(nowMs);

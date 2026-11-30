@@ -532,11 +532,27 @@ export function createRunner(runnerId, opts = {}) {
       play('sprint', 0.25);
       return;
     }
-    if (hell.phase === 'won') {
-      if (state.oneShot !== 'yes') oneShot('yes', 99, 0.2);
+    if (hell.phase === 'lift') {
+      // riding the light up to the next floor: arms folded, looking cool
+      state.oneShot = null;
+      state.oneShotTimer = 0;
+      play('idleArms', 0.3);
       return;
     }
     if (!ap) return;
+    if (hell.phase === 'won') {
+      // a short cheer when the last demon falls (once per arena); moving, jumping or sliding cuts it
+      // short and the normal moves take over, so you can run to the portal like you ran the fight
+      if (state.wonArena !== hell.arena) {
+        state.wonArena = hell.arena;
+        oneShot('yes', 1.6, 0.2);
+      }
+      const moving = Math.hypot(ap.vx, ap.vz) > 0.8 || ap.y > 0.05 || ap.state === 'slide';
+      if (moving && state.oneShot === 'yes') {
+        state.oneShot = null;
+        state.oneShotTimer = 0;
+      }
+    }
     if (state.wasHealth !== null && p.health < state.wasHealth) oneShot('hit', 0.4, 0.06);
     state.wasHealth = p.health;
     const sw = ap.swing;

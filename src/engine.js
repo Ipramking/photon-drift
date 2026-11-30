@@ -44,6 +44,7 @@ import {
   startTower,
   hellButton,
   hellStick,
+  hellAim,
   sinceHellExit,
   inHellScene,
   placeFuelCells,
@@ -301,6 +302,7 @@ export class GameEngine {
     this.hellTrips = 0;
     this.lastHellExitAt = null; // run seconds when you last came out (repeat-fall rule)
     this._lastStickKey = undefined;
+    this._lastAimKey = undefined;
     this.lastCrashKind = null;
     this.tower = null; // Hell Ground climb (M12)
     this.towerComplete = false;
@@ -479,6 +481,16 @@ export class GameEngine {
     this._rec(d < 0 ? 99 : 100 + d * 2 + (m - 1));
     if (this.state !== 'playing') return;
     hellStick(this, d, m);
+  }
+
+  /** First-person aim (fight camera): dir 0..31 clockwise from forward, -1 = off (third person). */
+  fightAim(dir) {
+    const d = dir < 0 ? -1 : ((Math.round(dir) % 32) + 32) % 32;
+    if (d === this._lastAimKey) return;
+    this._lastAimKey = d;
+    this._rec(d < 0 ? 182 : 150 + d);
+    if (this.state !== 'playing') return;
+    hellAim(this, d);
   }
 
   /** Fight buttons: attack (down/up), jump, slide, power, cycle. */
@@ -2177,6 +2189,8 @@ REPLAY_ACTIONS[142] = (e) => e.fightButton('jump');
 REPLAY_ACTIONS[143] = (e) => e.fightButton('slide');
 REPLAY_ACTIONS[144] = (e) => e.fightButton('power');
 REPLAY_ACTIONS[145] = (e) => e.fightButton('cycle');
+for (let d = 0; d < 32; d++) REPLAY_ACTIONS[150 + d] = (e) => e.fightAim(d);
+REPLAY_ACTIONS[182] = (e) => e.fightAim(-1);
 
 /**
  * Re-runs a recorded run from its replay and returns what it scored. Used for the leaderboard

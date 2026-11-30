@@ -95,21 +95,75 @@ void main() {
 }`;
 
 const PORTAL_FRAG = /* glsl */ `
-uniform float uTime; uniform float uOpen;
+uniform float uTime; uniform float uOpen; uniform float uPull;
 varying vec3 vW; varying vec3 vN; varying vec2 vUv;
 ${NOISE_GLSL}
+void main() {
+  // a vortex: spiral arms of fire winding into a tunnel of light; dormant it only smoulders
+  vec2 c = vUv - 0.5;
+  float r = length(c) * 2.0;
+  float a = atan(c.y, c.x);
+  float spin = uTime * (0.6 + 2.6 * uOpen + 2.0 * uPull);
+  float arms = 0.5 + 0.5 * sin(a * 4.0 + log(max(r, 0.02)) * 7.0 - spin * 2.0);
+  float n = noise3(vec3(a * 2.0 + spin - r * 5.0, r * 4.0, uTime * 0.5));
+  float swirl = clamp(arms * 0.65 + n * 0.55, 0.0, 1.0);
+  // dark red spiral arms over a black void; open, a white-gold tunnel of light burns in the middle
+  vec3 voidCol = vec3(0.03, 0.0, 0.0);
+  vec3 fire = mix(vec3(0.35, 0.03, 0.0), vec3(1.0, 0.42, 0.08), swirl);
+  vec3 light = vec3(1.15, 0.98, 0.72);
+  float core = smoothstep(0.6, 0.0, r);
+  vec3 dormant = mix(voidCol, fire * 0.5, swirl * 0.8);
+  vec3 open = mix(mix(voidCol, fire, 0.35 + 0.65 * swirl), light, core * core * 0.95 + swirl * core * 0.3);
+  open += vec3(1.0, 0.6, 0.25) * pow(1.0 - smoothstep(0.0, 0.07, abs(r - 0.92)), 2.0) * 0.6; // hot rim
+  vec3 col = mix(dormant, open, uOpen);
+  float alpha = (1.0 - smoothstep(0.92, 1.0, r)) * (0.75 + 0.25 * uOpen);
+  gl_FragColor = vec4(col, alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// the seal on the floor under the portal: two rune rings turning opposite ways
+const SEAL_FRAG = /* glsl */ `
+uniform float uTime; uniform float uOpen;
+varying vec3 vW; varying vec3 vN; varying vec2 vUv;
 void main() {
   vec2 c = vUv - 0.5;
   float r = length(c) * 2.0;
   float a = atan(c.y, c.x);
-  float swirl = noise3(vec3(a * 2.0 + uTime * 1.5 - r * 4.0, r * 3.0, uTime * 0.4));
-  vec3 fire = mix(vec3(0.6, 0.05, 0.0), vec3(1.6, 0.8, 0.3), swirl);
-  vec3 light = vec3(2.2, 2.0, 1.7);
-  vec3 col = mix(fire * (0.25 + 0.3 * swirl), mix(fire, light, smoothstep(0.9, 0.0, r)), uOpen);
-  float alpha = (1.0 - smoothstep(0.85, 1.0, r)) * (0.55 + 0.45 * uOpen);
+  float ring1 = 1.0 - smoothstep(0.0, 0.025, abs(r - 0.92));
+  float ring2 = 1.0 - smoothstep(0.0, 0.02, abs(r - 0.62));
+  float runes1 = step(0.55, fract((a + uTime * 0.35) * 9.549)) * step(abs(r - 0.78), 0.06) * step(0.3, fract((a + uTime * 0.35) * 2.0 * 9.549));
+  float runes2 = step(0.6, fract((a - uTime * 0.5) * 6.366)) * step(abs(r - 0.48), 0.045);
+  float spokes = (1.0 - smoothstep(0.0, 0.03, abs(fract(a * 0.955 + uTime * 0.05) - 0.5) - 0.47)) * step(r, 0.6) * step(0.2, r);
+  float m = max(max(ring1, ring2), max(runes1, max(runes2, spokes * 0.6)));
+  vec3 col = mix(vec3(1.4, 0.35, 0.05), vec3(2.2, 1.7, 1.0), uOpen) * m;
+  float alpha = m * (0.25 + 0.75 * uOpen) * (1.0 - smoothstep(0.96, 1.0, r));
   gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+}`;
+
+// sparks spiralling into the open portal (all on the GPU: seed -> path)
+const SPARK_VERT = /* glsl */ `
+attribute vec3 aSeed; uniform float uTime; uniform float uOpen; uniform float uPull; uniform float uScale;
+varying float vA;
+void main() {
+  float life = fract(aSeed.x + uTime * (0.35 + 0.5 * uPull));
+  float r = mix(4.6, 0.15, life * life);
+  float ang = aSeed.y * 6.2832 + life * (4.0 + aSeed.z * 3.0);
+  vec3 p = vec3(cos(ang) * r, sin(ang) * r, (1.0 - life) * (aSeed.z - 0.5) * 1.5);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vA = uOpen * smoothstep(0.0, 0.15, life) * (1.0 - smoothstep(0.85, 1.0, life));
+  gl_PointSize = clamp((0.07 + aSeed.z * 0.09) * uScale / max(1.0, -mv.z), 1.5, 14.0);
+  gl_Position = projectionMatrix * mv;
+}`;
+const SPARK_FRAG = /* glsl */ `
+varying float vA;
+void main() {
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.0, d) * vA;
+  if (a < 0.02) discard;
+  gl_FragColor = vec4(vec3(1.5, 1.05, 0.5) * a, a);
 }`;
 
 const EMBER_VERT = /* glsl */ `
@@ -756,12 +810,109 @@ export class HellScene {
     this.pillarGeo = new THREE.CylinderGeometry(1, 1.15, 5, 10);
     this.pillars = [];
     // the exit portal at the far side, lit when the way out opens
-    this.portalMat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uOpen: { value: 0 } }, vertexShader: WORLD_VERT, fragmentShader: PORTAL_FRAG, ...ADD });
-    this.portal = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), this.portalMat);
-    this.portalRing = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.14, 8, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff5a10').multiplyScalar(2), toneMapped: false }));
-    this.beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff2c4'), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.4, 30, 20, 1, true), this.beamMat);
-    this.arena.add(this.portal, this.portalRing, this.beam);
+    // The exit portal 2.0: a basalt gate with a fire ring, a vortex, orbiting rune stones, a seal on
+    // the floor and sparks drawn in. It wakes with a burst when the last demon falls.
+    this.portalGroup = new THREE.Group();
+    // normal blending: added on top of the bright lava it only bloomed into a white cloud
+    this.portalMat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uOpen: { value: 0 }, uPull: { value: 0 } }, vertexShader: WORLD_VERT, fragmentShader: PORTAL_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.portal = new THREE.Mesh(new THREE.CircleGeometry(2.7, 64), this.portalMat);
+    this.portal.position.y = 3;
+    this.portalRingMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff5a10').multiplyScalar(2), toneMapped: false });
+    this.portalRing = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.2, 10, 64), this.portalRingMat);
+    this.portalRing.position.y = 3;
+    const gate = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 6.6, 7), this.spireMat);
+      col.position.set(s * 3.55, 3.1, -0.2);
+      gate.add(col);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.1, 7), this.spireMat);
+      cap.position.set(s * 3.55, 6.95, -0.2);
+      gate.add(cap);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.7, 1.0), this.spireMat);
+    lintel.position.set(0, 6.25, -0.25);
+    lintel.rotation.z = 0.03;
+    gate.add(lintel);
+    this.runeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff7a1a').multiplyScalar(2), toneMapped: false });
+    this.runes = Array.from({ length: 10 }, () => {
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), this.runeMat);
+      gate.add(m);
+      return m;
+    });
+    this.sealMat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uOpen: { value: 0 } }, vertexShader: WORLD_VERT, fragmentShader: SEAL_FRAG, ...ADD });
+    this.seal = new THREE.Mesh(new THREE.CircleGeometry(4.4, 64), this.sealMat);
+    this.seal.rotation.x = -Math.PI / 2;
+    this.seal.position.set(0, 0.06, 1.6);
+    const sparkN = 140;
+    const sparkSeed = new Float32Array(sparkN * 3);
+    for (let i = 0; i < sparkN * 3; i++) sparkSeed[i] = Math.random();
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(sparkN * 3), 3));
+    sg.setAttribute('aSeed', new THREE.BufferAttribute(sparkSeed, 3));
+    this.sparkMat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uOpen: { value: 0 }, uPull: { value: 0 }, uScale: { value: 300 } }, vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG, ...ADD });
+    this.sparks = new THREE.Points(sg, this.sparkMat);
+    this.sparks.position.set(0, 3, 0.1);
+    this.sparks.frustumCulled = false;
+    this.beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb36a'), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.0, 30, 20, 1, true), this.beamMat);
+    this.beam.position.set(0, 16, 1.2);
+    this.shockMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd27a').multiplyScalar(2), transparent: true, opacity: 0, side: THREE.DoubleSide, ...ADD });
+    this.shock = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), this.shockMat);
+    this.shock.rotation.x = -Math.PI / 2;
+    this.shock.position.set(0, 0.1, 1.6);
+    this.portalGroup.add(gate, this.portal, this.portalRing, this.seal, this.sparks, this.beam, this.shock);
+    this.arena.add(this.portalGroup);
+    this.openT = 9; // seconds since the portal woke (9 = long ago / closed)
+    this.wasOpen = false;
+    // a path of light on the floor that flows from you to the open portal
+    const chev = new THREE.Shape();
+    chev.moveTo(-0.45, -0.2);
+    chev.lineTo(0, 0.25);
+    chev.lineTo(0.45, -0.2);
+    chev.lineTo(0.45, 0.02);
+    chev.lineTo(0, 0.47);
+    chev.lineTo(-0.45, 0.02);
+    chev.lineTo(-0.45, -0.2);
+    const chevGeo = new THREE.ShapeGeometry(chev);
+    chevGeo.rotateX(-Math.PI / 2);
+    this.guideMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd27a').multiplyScalar(2), transparent: true, opacity: 0.85, side: THREE.DoubleSide, ...ADD });
+    this.guide = new THREE.InstancedMesh(chevGeo, this.guideMat, 18);
+    this.guide.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.guide.count = 0;
+    this.guide.frustumCulled = false;
+    this.arena.add(this.guide);
+    this._gm = new THREE.Matrix4();
+    this._gq = new THREE.Quaternion();
+    this._gs = new THREE.Vector3();
+    this._gp = new THREE.Vector3();
+    // Hell Ground: the lift is a disc of light that carries you up a shaft of rings
+    this.lift = new THREE.Group();
+    this.liftMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe2a8').multiplyScalar(2.2), transparent: true, opacity: 0.9, side: THREE.DoubleSide, ...ADD });
+    const disc = new THREE.Mesh(new THREE.RingGeometry(0.4, 1.9, 48), this.liftMat);
+    disc.rotation.x = -Math.PI / 2;
+    const discCore = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), this.liftMat);
+    discCore.rotation.x = -Math.PI / 2;
+    this.liftRingMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd27a').multiplyScalar(2), transparent: true, opacity: 0.8, ...ADD });
+    this.liftRings = Array.from({ length: 8 }, () => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.05, 6, 48), this.liftRingMat);
+      m.rotation.x = Math.PI / 2;
+      this.lift.add(m);
+      return m;
+    });
+    this.liftBeamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffc98a'), transparent: true, opacity: 0.08, side: THREE.DoubleSide, ...ADD });
+    const liftBeam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 40, 32, 1, true), this.liftBeamMat);
+    liftBeam.position.y = 10;
+    this.lift.add(disc, discCore, liftBeam);
+    this.lift.visible = false;
+    scene.add(this.lift);
+    // first person: the weapon in view (third person shows the runner)
+    this.camYaw = 0; // where the fight camera looks (engine angle: 0 = forward, clockwise)
+    this.camPitch = 0;
+    this.view = 'tpv';
+    this.viewModel = null;
+    this.viewModelId = null;
+    this._vmQ = new THREE.Quaternion();
+    this._vmV = new THREE.Vector3();
     scene.add(this.arena);
 
     // embers
@@ -838,6 +989,20 @@ export class HellScene {
     }
     this.views.clear();
     this.lastSwing = 0;
+    this.camYaw = 0;
+    this.camPitch = 0;
+    this.openT = 9;
+    this.wasOpen = false;
+  }
+
+  /** Drag to turn the fight camera (yaw and a little pitch). */
+  turnCamera(dYaw, dPitch = 0) {
+    this.camYaw += dYaw;
+    this.camPitch = Math.max(-0.35, Math.min(0.55, this.camPitch + dPitch));
+  }
+
+  setView(v) {
+    this.view = v === 'fpv' ? 'fpv' : 'tpv';
   }
 
   _syncPillars(a) {
@@ -873,7 +1038,9 @@ export class HellScene {
     this.emberMat.uniforms.uTime.value = time;
     this.emberMat.uniforms.uRise.value = h.phase === 'fall' ? 5 : 1;
     this.emberMat.uniforms.uScale.value = height * 0.9;
-    for (const m of [this.floorMat, this.rockMat, this.tunnelMat, this.portalMat]) m.uniforms.uTime.value = time;
+    for (const m of [this.floorMat, this.rockMat, this.tunnelMat, this.portalMat, this.sealMat, this.sparkMat]) m.uniforms.uTime.value = time;
+    this.sparkMat.uniforms.uScale.value = height * 0.9;
+    let flash = 0;
 
     // Hell Ground: the higher you climb, the warmer and brighter the air (towards the light)
     const climb = h.tower && engine.tower ? Math.min(1, engine.tower.floor / 100) : 0;
@@ -895,7 +1062,9 @@ export class HellScene {
       this.embers.visible = false;
       for (const b of this.bolts) b.visible = false;
       cam.updateProjectionMatrix();
-      return { x: 0, y: 0, z: 0, face: 0, flash: k > 0.82 ? (k - 0.82) / 0.18 : 0 };
+      // a flash as you go through the portal, and another as the tunnel spits you out
+      const through = t < 0.35 ? (1 - t / 0.35) * 0.7 : 0;
+      return { x: 0, y: 0, z: 0, face: 0, flash: Math.max(through, k > 0.82 ? (k - 0.82) / 0.18 : 0) };
     }
     this.embers.visible = true;
     this.lava.intensity = 18;
@@ -970,12 +1139,59 @@ export class HellScene {
 
     // the exit
     const open = a.exitOpen ? 1 : 0;
-    this.portal.position.set(a.exit.x, 3, -a.exit.z - 1.2);
-    this.portalRing.position.copy(this.portal.position);
-    this.beam.position.set(a.exit.x, 14, -a.exit.z);
-    this.portalMat.uniforms.uOpen.value += (open - this.portalMat.uniforms.uOpen.value) * Math.min(1, dt * 4);
-    this.portalRing.material.color.setRGB(1, 0.35 + open * 0.6, 0.06 + open * 0.6).multiplyScalar(2 + open * 2);
-    this.beamMat.opacity = open * (0.25 + 0.08 * Math.sin(time * 5));
+    if (open && !this.wasOpen) {
+      this.openT = 0; // the last demon fell: the portal wakes
+      flash = 0.45;
+    }
+    this.wasOpen = Boolean(open);
+    this.openT += dt;
+    this.portalGroup.position.set(a.exit.x, 0, -a.exit.z - 1.2);
+    const toExit = Math.hypot(a.exit.x - ap.x, a.exit.z - ap.z);
+    const pull = open ? Math.max(0, 1 - toExit / 6) : 0;
+    const ou = this.portalMat.uniforms;
+    ou.uOpen.value += (open - ou.uOpen.value) * Math.min(1, dt * 3);
+    ou.uPull.value += (pull - ou.uPull.value) * Math.min(1, dt * 4);
+    this.sealMat.uniforms.uOpen.value = ou.uOpen.value;
+    this.sparkMat.uniforms.uOpen.value = ou.uOpen.value;
+    this.sparkMat.uniforms.uPull.value = ou.uPull.value;
+    // the ring pops open with an overshoot, then breathes; faster when you are close
+    const pop = this.openT < 0.9 ? 1 + 0.35 * Math.sin((this.openT / 0.9) * Math.PI) * (1 - this.openT / 0.9) : 1;
+    const ringScale = (0.82 + 0.18 * ou.uOpen.value) * pop * (1 + 0.03 * Math.sin(time * (3 + pull * 6)));
+    this.portalRing.scale.setScalar(ringScale);
+    this.portal.scale.setScalar(ringScale);
+    this.portalRing.rotation.z = time * (0.3 + pull);
+    this.portalRingMat.color.setRGB(1, 0.35 + open * 0.5, 0.06 + open * 0.3).multiplyScalar(1.3 + open * 0.9 + pull * 0.6);
+    this.runeMat.color.setRGB(1, 0.45 + 0.4 * ou.uOpen.value, 0.1 + 0.3 * ou.uOpen.value).multiplyScalar(1.2 + ou.uOpen.value * 0.7);
+    this.portalGroup.visible = h.phase !== 'lift'; // you have gone through it
+    this.runes.forEach((m, i) => {
+      const ang = (i / this.runes.length) * Math.PI * 2 + time * (0.4 + 1.6 * ou.uOpen.value + pull * 2);
+      const rr = 3.45 + 0.12 * Math.sin(time * 2 + i);
+      m.position.set(Math.cos(ang) * rr, 3 + Math.sin(ang) * rr, 0.15);
+      m.rotation.set(time * 2 + i, time * 3, 0);
+    });
+    this.beamMat.opacity = ou.uOpen.value * (0.07 + 0.03 * Math.sin(time * 5) + pull * 0.05);
+    // the shockwave across the floor when it wakes
+    const sk = Math.min(1, this.openT / 0.8);
+    this.shock.scale.setScalar(1 + sk * 13);
+    this.shockMat.opacity = this.openT < 0.8 ? (1 - sk) * 0.9 : 0;
+    // the path of light from you to the portal
+    let gn = 0;
+    if (open && h.phase === 'won' && toExit > 2.6) {
+      const dx = (a.exit.x - ap.x) / toExit;
+      const dz = (a.exit.z - ap.z) / toExit;
+      this._gq.setFromAxisAngle(this._gp.set(0, 1, 0), Math.atan2(dx, dz) + Math.PI);
+      const step = 1.5;
+      const flow = (time * 3) % step;
+      for (let s = 1.2 + flow; s < toExit - 2 && gn < 18; s += step) {
+        const fade = Math.min(1, s / 2.5) * Math.min(1, (toExit - 2 - s) / 2.5);
+        this._gs.setScalar(0.65 + 0.35 * fade);
+        this._gm.compose(this._gp.set(ap.x + dx * s, 0.07, -(ap.z + dz * s)), this._gq, this._gs);
+        this.guide.setMatrixAt(gn++, this._gm);
+      }
+    }
+    this.guide.count = gn;
+    this.guide.instanceMatrix.needsUpdate = true;
+    this.guideMat.opacity = 0.55 + 0.3 * Math.sin(time * 6);
 
     // attack effects
     const sw = ap.swing;
@@ -1019,15 +1235,29 @@ export class HellScene {
     // camera: fixed heading, behind and above the runner (the stick is screen-relative)
     const landscape = aspect >= 1;
     let runnerY = ap.y;
+    const fpv = this.view === 'fpv' && (h.phase === 'fight' || h.phase === 'won');
+    this.lift.visible = h.phase === 'lift';
     if (h.phase === 'lift') {
-      // riding up to the next floor: the arena drops away under you, embers rush past downwards
+      // riding up to the next floor on a disc of light: rings rush down the shaft, the arena falls
+      // away below, the camera circles you, and a flash carries you onto the next floor
       const k = Math.min(1, t / TOWER.liftSeconds);
+      if (t < dt * 1.5) flash = 0.6; // through the portal
       this.arena.position.y = -k * k * 30;
       this.emberMat.uniforms.uRise.value = -4;
       runnerY = 0;
-      cam.position.set(ap.x, 3.2 + k * 2, -ap.z + 6.5);
-      cam.lookAt(ap.x, 1.4, -ap.z - 1);
-      cam.fov = 60;
+      this.lift.position.set(ap.x, 0.03, -ap.z);
+      this.liftRings.forEach((m, i) => {
+        const y = ((i * 3 - t * 16) % 24 + 24) % 24 - 4;
+        m.position.y = y;
+        m.scale.setScalar(1 + 0.15 * Math.sin(time * 4 + i));
+      });
+      this.liftRingMat.opacity = 0.75 * Math.min(1, t * 3);
+      this.liftMat.opacity = 0.9 * (0.8 + 0.2 * Math.sin(time * 10));
+      const orbit = this.camYaw + Math.PI + t * 0.9;
+      cam.position.set(ap.x + Math.sin(orbit) * 5.5, 2.6 + k * 1.2, -(ap.z + Math.cos(orbit) * 5.5));
+      cam.lookAt(ap.x, 1.3, -ap.z);
+      cam.fov = 58;
+      if (t > TOWER.liftSeconds - 0.3) flash = Math.max(flash, (t - (TOWER.liftSeconds - 0.3)) / 0.3);
     } else if (h.phase === 'fall') {
       this.arena.position.y = 0;
       const k = Math.min(1, t / UNDERWORLD.fallSeconds);
@@ -1035,20 +1265,35 @@ export class HellScene {
       cam.position.set(ap.x + Math.sin(time * 9) * 0.08 * (1 - k), runnerY + 5.5, -ap.z + 6);
       cam.lookAt(ap.x, runnerY - 3, -ap.z - 2);
       cam.fov = 70;
-    } else {
+    } else if (fpv) {
+      // first person: eyes at head height, looking where you turn the camera
       this.arena.position.y = 0;
-      const back = landscape ? 8.6 : 12;
-      const up = landscape ? 7.4 : 11;
-      this._v.set(ap.x * 0.92, up, -ap.z + back);
+      const eye = 1.6 + ap.y;
+      const cp = Math.cos(this.camPitch * 0.9);
+      cam.position.set(ap.x, eye, -ap.z);
+      this._camPos.copy(cam.position);
+      this._look.set(ap.x + Math.sin(this.camYaw) * cp * 10, eye - Math.sin(this.camPitch * 0.9) * 10 - 0.6, -(ap.z + Math.cos(this.camYaw) * cp * 10));
+      cam.lookAt(this._look);
+      cam.fov = landscape ? 72 : 80;
+    } else {
+      // third person: behind you on an orbit you can turn (drag), tilted a little by the pitch
+      this.arena.position.y = 0;
+      const back = (landscape ? 8.6 : 12) * (1 - this.camPitch * 0.25);
+      const up = (landscape ? 7.4 : 11) * (1 + this.camPitch * 0.9);
+      const fx = Math.sin(this.camYaw);
+      const fz = Math.cos(this.camYaw);
+      this._v.set(ap.x - fx * back, up, -(ap.z - fz * back));
       const intro = h.phase === 'intro' ? Math.min(1, t / 0.9) : 1;
       const e = intro * intro * (3 - 2 * intro);
-      if (h.phase === 'intro') this._camPos.set(ap.x, 5.5 + (up - 5.5) * e, -ap.z + 6 + (back - 6) * e);
-      else this._camPos.lerp(this._v, Math.min(1, dt * 5));
+      if (h.phase === 'intro') this._camPos.set(ap.x - fx * (6 + (back - 6) * e), 5.5 + (up - 5.5) * e, -(ap.z - fz * (6 + (back - 6) * e)));
+      else this._camPos.lerp(this._v, Math.min(1, dt * 9));
       cam.position.copy(this._camPos);
-      this._look.set(ap.x * 0.92, 0.8, -ap.z - (landscape ? 3.5 : 4.5));
+      const ahead = landscape ? 3.5 : 4.5;
+      this._look.set(ap.x + fx * ahead, 0.8, -(ap.z + fz * ahead));
       cam.lookAt(this._look);
-      cam.fov = landscape ? 52 : 62;
+      cam.fov = (landscape ? 52 : 62) + pull * 5;
     }
+    this._syncViewModel(fpv, a, ap, cam, time, dt);
     const shake = engine.shakeIntensity * 0.12;
     if (shake > 0.002) {
       cam.position.x += Math.sin(time * 67) * shake;
@@ -1056,6 +1301,47 @@ export class HellScene {
     }
     cam.updateProjectionMatrix();
     for (const m of [this.floorMat, this.rockMat]) m.uniforms.uCam.value.copy(cam.position);
-    return { x: ap.x, y: runnerY, z: ap.z, face: ap.face, flash: 0 };
+    return { x: ap.x, y: runnerY, z: ap.z, face: ap.face, flash, fpv };
+  }
+
+  /** First person: the weapon held in view, bobbing as you move and swinging with your attacks. */
+  _syncViewModel(fpv, a, ap, cam, time, dt) {
+    const id = fpv ? a.weapon.id : null;
+    if (id !== this.viewModelId) {
+      if (this.viewModel) this.scene.remove(this.viewModel);
+      this.viewModel = null;
+      this.viewModelId = id;
+      if (id) {
+        let model = id === 'fists' ? null : buildWeapon(id);
+        if (!model) {
+          // fists: two gloves
+          model = new THREE.Group();
+          const glove = new THREE.MeshStandardMaterial({ color: '#2a2d36', roughness: 0.6, emissive: new THREE.Color('#ff5a1f'), emissiveIntensity: 0.15 });
+          for (const s of [-1, 1]) {
+            const g = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.16), glove);
+            g.position.set(s * 0.26, 0, 0);
+            model.add(g);
+          }
+        }
+        const holder = new THREE.Group();
+        holder.add(model);
+        if (id !== 'fists') model.rotation.set(-1.0, 0, 0.35);
+        this.viewModel = holder;
+        this.scene.add(holder);
+      }
+    }
+    if (!this.viewModel) return;
+    const speed = Math.hypot(ap.vx, ap.vz);
+    const bob = Math.sin(time * 9) * 0.02 * Math.min(1, speed / 4);
+    const sw = Math.max(0, 1 - this.fxT / 0.22);
+    const swing = Math.sin(sw * Math.PI);
+    const ranged = a.weapon.kind === 'ranged';
+    // place it in camera space: right, down, forward
+    this._vmV.set(ranged ? 0.22 : 0.3, -0.28 + bob + (ranged ? swing * 0.03 : swing * 0.06), -0.55 - (ranged ? -swing * 0.06 : swing * 0.12));
+    this._vmV.applyQuaternion(cam.quaternion).add(cam.position);
+    this.viewModel.position.copy(this._vmV);
+    this.viewModel.quaternion.copy(cam.quaternion);
+    this.viewModel.rotateZ(ranged ? 0 : -swing * 1.4);
+    this.viewModel.rotateX(ranged ? swing * 0.35 : -swing * 0.5);
   }
 }

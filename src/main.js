@@ -1685,18 +1685,43 @@ function applyFightLayout() {
 const stickState = { id: null, keys: new Set(), dpad: new Set() };
 
 function sendStickVector(dx, dy, strong) {
-  // dx right, dy up (screen); dir 0 = up, clockwise
+  // dx right, dy up (screen); dir 0 = up, clockwise. Up means "where the camera looks".
   const len = Math.hypot(dx, dy);
   if (len < 0.2) {
+    stickState.vec = null;
     engine.fightStick(-1);
     return;
   }
-  const ang = Math.atan2(dx, dy);
-  const dir = (Math.round(ang / (Math.PI / 8)) + 16) % 16;
+  stickState.vec = [dx, dy, strong];
+  const yaw = renderer.fightCameraYaw ? renderer.fightCameraYaw() : 0;
+  const ang = Math.atan2(dx, dy) + yaw;
+  const dir = ((Math.round(ang / (Math.PI / 8)) % 16) + 16) % 16;
   engine.fightStick(dir, strong ? 2 : 1);
 }
 
+/** Every frame in a fight: keep the stick camera-relative while you turn, and aim in first person. */
+function syncFightCamera() {
+  if (!engine.hell || engine.state !== 'playing') return;
+  if (stickState.vec) sendStickVector(...stickState.vec);
+  const fighting = engine.hell.phase === 'fight' || engine.hell.phase === 'won';
+  if (fighting && save.fightView === 'fpv') {
+    const yaw = renderer.fightCameraYaw ? renderer.fightCameraYaw() : 0;
+    engine.fightAim(Math.round(yaw / (Math.PI / 16)));
+  } else engine.fightAim(-1);
+}
+
+function setFightView(v) {
+  save = { ...save, fightView: v === 'fpv' ? 'fpv' : 'tpv' };
+  persistSave(save);
+  if (renderer.setFightView) renderer.setFightView(save.fightView);
+  const btn = document.getElementById('fp-view');
+  btn.textContent = save.fightView === 'fpv' ? '1ST' : '3RD';
+  btn.classList.toggle('on', save.fightView === 'fpv');
+  document.getElementById('fp-crosshair').classList.toggle('hidden', save.fightView !== 'fpv');
+}
+
 function releaseFightInputs() {
+  stickState.vec = null;
   stickState.id = null;
   stickState.keys.clear();
   stickState.dpad.clear();
@@ -1737,6 +1762,7 @@ function bindFightPad() {
   const endStick = (ev) => {
     if (ev.pointerId !== stickState.id) return;
     stickState.id = null;
+    stickState.vec = null;
     knob.style.transform = '';
     engine.fightStick(-1);
   };
@@ -1805,7 +1831,17 @@ function bindFightPad() {
         }
         return;
       }
+      if (ev.code === 'KeyZ' || ev.code === 'KeyC') {
+        if (renderer.turnFightCamera) renderer.turnFightCamera(ev.code === 'KeyZ' ? -0.12 : 0.12, 0);
+        ev.preventDefault();
+        return;
+      }
       if (ev.repeat) return;
+      if (ev.code === 'KeyV') {
+        setFightView(save.fightView === 'fpv' ? 'tpv' : 'fpv');
+        ev.preventDefault();
+        return;
+      }
       if (ev.code === 'KeyJ') engine.fightButton('attack', true);
       else if (ev.code === 'KeyK' || ev.code === 'Space') engine.fightButton('jump');
       else if (ev.code === 'KeyL' || ev.code === 'ShiftLeft') engine.fightButton('slide');
@@ -1827,6 +1863,36 @@ function bindFightPad() {
     },
     true,
   );
+
+  // the camera: drag anywhere that is not a button (touch), or hold the right mouse button (PC)
+  const look = document.getElementById('fp-look');
+  const lookDrag = { id: null, x: 0, y: 0 };
+  look.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  look.addEventListener('pointerdown', (ev) => {
+    if (fightEdit.open || !inFightNow()) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 2) return; // left click attacks (the stage handler)
+    ev.preventDefault();
+    lookDrag.id = ev.pointerId;
+    lookDrag.x = ev.clientX;
+    lookDrag.y = ev.clientY;
+    look.setPointerCapture(ev.pointerId);
+  });
+  look.addEventListener('pointermove', (ev) => {
+    if (ev.pointerId !== lookDrag.id) return;
+    const k = 3.2 / Math.max(320, Math.min(window.innerWidth, window.innerHeight * 2));
+    if (renderer.turnFightCamera) renderer.turnFightCamera((ev.clientX - lookDrag.x) * k, (ev.clientY - lookDrag.y) * k * 0.6);
+    lookDrag.x = ev.clientX;
+    lookDrag.y = ev.clientY;
+  });
+  const lookEnd = (ev) => {
+    if (ev.pointerId === lookDrag.id) lookDrag.id = null;
+  };
+  look.addEventListener('pointerup', lookEnd);
+  look.addEventListener('pointercancel', lookEnd);
+  document.getElementById('fp-view').addEventListener('click', () => {
+    setFightView(save.fightView === 'fpv' ? 'tpv' : 'fpv');
+    audio.playUiTap();
+  });
 
   // mouse (PC): left button attacks (hold for a heavy)
   const stage = el.canvas.parentElement || el.canvas;
@@ -1913,6 +1979,7 @@ function closeFightEditor() {
 bindFightPad();
 applyFightLayout();
 setOrientation('portrait');
+setFightView(save.fightView);
 
 // ---------------------------------------------------------------- run clips (M8)
 // Nothing is recorded during play (no heat): after a run, its exact replay re-plays the last
@@ -2887,6 +2954,7 @@ function hellGroundOpen() {
 }
 
 function syncHellHud(snap) {
+  syncFightCamera();
   const phase = snap.state === 'playing' ? snap.hellPhase : null;
   const scene = Boolean(phase) && phase !== 'escape';
   const key = `${phase}|${snap.hellLeft}|${snap.hellTotal}|${snap.weaponId}`;

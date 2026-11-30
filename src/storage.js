@@ -175,6 +175,18 @@ export function loadSave() {
       unlockedWeapons: safeArray(p.unlockedWeapons, def.unlockedWeapons).filter((id) => WEAPON_CATALOG[id]),
       unlockedGear: Array.isArray(p.unlockedGear) ? p.unlockedGear.filter((id) => GEAR_ITEMS[id]) : [],
       unlockedPaints: Array.isArray(p.unlockedPaints) ? p.unlockedPaints.filter((id) => FACE_PAINTS[id]) : [],
+      fightMove: p.fightMove === 'buttons' ? 'buttons' : 'stick',
+      fightView: p.fightView === 'fpv' ? 'fpv' : 'tpv',
+      fightLayout: (() => {
+        const out = {};
+        if (p.fightLayout && typeof p.fightLayout === 'object') {
+          for (const [k, v] of Object.entries(p.fightLayout)) {
+            if (!['stick', 'dpad', 'attack', 'jump', 'slide', 'power'].includes(k) || !v) continue;
+            if ([v.x, v.y, v.s].every(Number.isFinite)) out[k] = { x: Math.max(0, Math.min(100, v.x)), y: Math.max(0, Math.min(100, v.y)), s: Math.max(0.6, Math.min(1.8, v.s)) };
+          }
+        }
+        return out;
+      })(),
       unlockedEmotes: Array.isArray(p.unlockedEmotes) ? p.unlockedEmotes.filter((id) => EMOTE_BY_ID[id]) : [],
       towerBest: Number.isFinite(p.towerBest) ? Math.max(0, Math.min(100, Math.floor(p.towerBest))) : 0,
       towerRuns: Number.isFinite(p.towerRuns) ? Math.max(0, Math.floor(p.towerRuns)) : 0,

@@ -1916,6 +1916,20 @@ export class Renderer3D {
     return s;
   }
 
+  /** Fight camera (main.js input): turn it, switch views, read where it looks. */
+  turnFightCamera(dYaw, dPitch) {
+    if (this.hell3d) this.hell3d.turnCamera(dYaw, dPitch);
+  }
+
+  setFightView(v) {
+    this._fightView = v;
+    if (this.hell3d) this.hell3d.setView(v);
+  }
+
+  fightCameraYaw() {
+    return this.hell3d ? this.hell3d.camYaw : 0;
+  }
+
   /** Moves the runner and the particle layer between the run scene and the Underdrift. */
   _moveActors(scene) {
     this._actorsIn = scene;
@@ -1936,17 +1950,21 @@ export class Renderer3D {
 
   _renderHell(engine, dt) {
     BEND.value.set(0, 0, 0, 0);
-    if (!this.hell3d) this.hell3d = new HellScene();
+    if (!this.hell3d) {
+      this.hell3d = new HellScene();
+      if (this._fightView) this.hell3d.setView(this._fightView);
+    }
     const hs = this.hell3d;
     if (this._actorsIn !== hs.scene) this._moveActors(hs.scene);
     const h = engine.hell;
     const out = hs.update(engine, dt, this.width, this.height);
     const usingRunner = this._syncRunner(engine, dt, 0.6, this._tmpColor.set('#ff7a3a'));
-    this.runnerHolder.visible = usingRunner;
+    this.runnerHolder.visible = usingRunner && !out.fpv;
     this.runnerHolder.position.set(out.x, out.y, -out.z);
     this.runnerHolder.rotation.set(0, -out.face, 0);
     const armed = h.phase === 'intro' || h.phase === 'fight' || h.phase === 'won' || engine.state === 'gameover';
-    this._syncWeapon(engine, armed && engine.weapon !== 'fists' ? engine.weapon : null);
+    const heldId = h.arena && h.arena.weapon ? h.arena.weapon.id : engine.weapon;
+    this._syncWeapon(engine, armed && heldId !== 'fists' ? heldId : null);
     const cam = hs.camera;
     const focal = this.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
     this._syncParticles(engine, focal);

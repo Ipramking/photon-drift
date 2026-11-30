@@ -6,7 +6,7 @@
 // Deterministic like the rest of the engine: its own RNG streams, fixed-step timers, and every
 // fight input recorded per tick (stick + buttons), so replays and the leaderboard stay exact.
 import { BIOMES, ENEMY_TYPES, HELL, TOWER, UNDERDRIFT_BIOME, UNDERWORLD, getBiomeStateForDistance, laneToX, nominalSpeedAtDistance, towerFloorSpec } from './config.js';
-import { arenaButton, arenaDone, arenaStick, arenaTick, createArena, spawnFromQueue } from './arena.js';
+import { arenaButton, arenaDone, arenaAim, arenaStick, arenaTick, createArena, spawnFromQueue } from './arena.js';
 import { createRng } from './rng.js';
 
 const HELL_SALT = 0x48454c4c;
@@ -43,6 +43,7 @@ export function enterUnderworld(e) {
   const p = e.player;
   e.hellTrips = (e.hellTrips || 0) + 1;
   e._lastStickKey = undefined; // the fight's stick starts fresh (recorded the same way in replays)
+  e._lastAimKey = undefined;
   e.stats.underworldTrips = (e.stats.underworldTrips || 0) + 1;
   const arena = createArena(e, e.hellTrips);
   e.hell = {
@@ -107,6 +108,7 @@ function nextFloor(e) {
   h.weapon = h.arena.weapon;
   h.total = h.arena.total;
   e._lastStickKey = undefined;
+  e._lastAimKey = undefined;
   e.player.health = e.player.maxHealth; // a fresh floor, a full hull
   startArena(e);
   const bossName = spec.boss ? ENEMY_TYPES[spec.boss].name : null;
@@ -147,6 +149,10 @@ export function hellStick(e, dir, mag) {
   if (inFight(e)) arenaStick(e.hell.arena, dir, mag);
 }
 
+export function hellAim(e, dir) {
+  if (inFight(e)) arenaAim(e.hell.arena, dir);
+}
+
 export function hellButton(e, button, down) {
   if (inFight(e) && e.hell.phase !== 'intro') arenaButton(e, e.hell.arena, button, down);
 }
@@ -177,6 +183,18 @@ export function tickUnderworld(e, dt) {
       break;
     case 'won':
       arenaTick(e, h.arena, dt, 'won');
+      {
+        // the open portal draws you in once you are close
+        const a = h.arena;
+        const dx = a.exit.x - a.p.x;
+        const dz = a.exit.z - a.p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 6 && d > 0.05) {
+          const pull = (1 - d / 6) * 4.5 * dt;
+          a.p.x += (dx / d) * pull;
+          a.p.z += (dz / d) * pull;
+        }
+      }
       if (h.tower) {
         // the lift up opens: walk into it (or it takes you after a moment)
         if (arenaDone(h.arena) || h.t > 6) {

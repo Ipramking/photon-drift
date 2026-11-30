@@ -1371,3 +1371,28 @@ test('cosmetics: face paints and emotes are cleaned, owned, bought with Lumens, 
   const clips = new Set(JSON.parse(fs.readFileSync(new URL('../public/runners/anims.json', import.meta.url), 'utf8')).map((c) => c.name));
   for (const e of EMOTES) assert.ok(clips.has(e.id), `clip for ${e.id}`);
 });
+
+// ---------------------------------------------------------------- fight camera (2026-11-30)
+test('fight camera: first-person aim turns you where you look, is recorded, and replays exactly', async () => {
+  const { simulateReplay } = await import('../src/engine.js');
+  const e = await towerRun(41, 'katana', { damage: 3 });
+  let tick = 0;
+  let aimed = false;
+  while (e.state === 'playing' && tick < 120 * 60 && e.tower.floor < 2) {
+    if (e.hell && e.hell.phase === 'fight') {
+      // look round in steps (as a camera drag would), move and attack
+      e.fightAim(Math.floor(tick / 30) % 32);
+      if (!aimed && e.hell.arena.p.aim !== null) aimed = true;
+      arenaBot(e, tick);
+    }
+    e._tick(PHYSICS.fixedDt);
+    tick++;
+  }
+  assert.ok(aimed, 'aim was applied in the fight');
+  assert.ok(e.replay.actions.some((v, i) => i % 2 === 1 && v >= 150 && v <= 181), 'aim codes recorded');
+  const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
+  assert.equal(sim.score, Math.round(e.score));
+  // and back to third person
+  e.fightAim(-1);
+  assert.equal(e.replay.actions[e.replay.actions.length - 1], e.state === 'playing' ? 182 : e.replay.actions[e.replay.actions.length - 1]);
+});

@@ -1,6 +1,6 @@
 # Photon Drift: Max-Quality Upgrade Plan
 
-Status: **M1–M8 and M10 done; M9 mostly done (APK v2.0.0-m10, 2026-11-30).** The online leaderboard is built but waits for the owner's OK to deploy (server/leaderboard/README.md). M9 "Underworld & Realms" is planned. Next: M9 "Underworld & Realms" once the owner answers GAME-DESIGN §15.7. Commits stay local; nothing is pushed.
+Status: **M1–M8, M10 and M11 done; M9 mostly done (APK v2.0.0-m11, 2026-11-30).** The online leaderboard is built but waits for the owner's OK to deploy (server/leaderboard/README.md). M9 "Underworld & Realms" is planned. Next: M9 "Underworld & Realms" once the owner answers GAME-DESIGN §15.7. Commits stay local; nothing is pushed.
 
 Owner decisions:
 - WebGL **yes** · HP design **delegated** (GAME-DESIGN §1) · models **built in code**, except humans: **Mixamo** · Play Store **not yet** · Daily leaderboard **yes, on Cloudflare** · story and names **approved**.
@@ -123,7 +123,7 @@ Every lane keeps both the desktop and phone layouts working, and every lane ends
 | M8 | **Live & Extras** | X | Memory Runs, weekly sector events, shareable run clip, lobby photo mode |
 | M9 | **Underworld & Realms** (in progress) | U, R | Done: LUMENS, collapsing road, the first Underdrift (lane fight), weapons store, gravity chambers, real boards, the Snow World with its snowboard. Left: more real worlds (R4), each with its own board. See GAME-DESIGN §15. |
 | M10 | **Hell 2.0** (done 2026-11-30, APK 2.0.0-m10) | V | A real fight: landscape on landing, joystick/buttons + layout editor, open arenas, scattered enemies that hunt you (one more per 500 m), clear them all to leave, headshots, finishers, hell power-ups, Embers, falls never cost health. GAME-DESIGN §16.2–16.6, 16.8 |
-| M11 | **Armory & Hub** (planned) | W | Weapon upgrades with Embers (caps per weapon), weapon on show + photo with it, the hub: preview everything, then BUY or EQUIP; much more character customisation. §16.7, 16.10 |
+| M11 | **Armory & Hub** (done 2026-11-30, APK 2.0.0-m11) | W | Weapon upgrades with Embers (caps per weapon), weapon on show + photo with it, the hub: preview everything, then BUY or EQUIP; much more character customisation. §16.7, 16.10 |
 | M12 | **Hell Ground** (planned) | T | The Tower: 100 floors, bosses every 10, rewards at 50 and 100, endurance growth, drops, cutscenes, the hell board. §16.9 |
 | M13 | **Multiplayer I** (planned, needs deploy OK) | N | The MULTI lobby, accounts and matchmaking, live RACE with spectating. §16.11 |
 | M14 | **Multiplayer II** (planned, needs deploy OK) | N | Tower co-op and versus (team-scaled difficulty), DUEL. §16.11 |

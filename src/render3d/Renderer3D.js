@@ -698,7 +698,11 @@ export class Renderer3D {
       const hide = () => {
         for (const g of shown) g.visible = false;
       };
-      this._compileRunScene().then(hide, hide);
+      const done = () => {
+        hide();
+        this._runWarmDone = true;
+      };
+      this._compileRunScene().then(done, done);
     } catch (err) {
       console.warn('[photon-drift] shader prewarm skipped', err);
     }
@@ -1105,11 +1109,14 @@ export class Renderer3D {
       this.lobby.startSwoop();
     }
     this._prevState = engine.state;
+    this._running = engine.state === 'playing' && !engine.hell;
+    if (this.hell3d) this.hell3d.pauseLoads = this._running;
     const flythrough = engine.state === 'title' && this.previewWorld && !(this.lobby && this.lobby.swooping);
     if (!flythrough && (engine.state === 'title' || (this.lobby && this.lobby.swooping))) {
       this._lobbyTime = (this._lobbyTime || 0) + dt;
       if (this._lobbyTime > 1.2 && !this._warmed) this._prewarm(engine);
       if (this._lobbyTime > 1.2) this._prewarmRunner(engine);
+      if (this._lobbyTime > 3 && this._runWarmDone) this._prewarmHell(engine);
       this._renderLobby(engine, dt);
       this._flashIn = this.lobby.swooping ? 0.45 : 0;
       return;
@@ -1948,12 +1955,136 @@ export class Renderer3D {
     runner.attachToHand(weaponId ? buildWeapon(weaponId) : null);
   }
 
-  _renderHell(engine, dt) {
-    BEND.value.set(0, 0, 0, 0);
+  _ensureHell() {
     if (!this.hell3d) {
       this.hell3d = new HellScene();
       if (this._fightView) this.hell3d.setView(this._fightView);
     }
+    return this.hell3d;
+  }
+
+  /**
+   * The Underdrift, compiled in the lobby (owner 2026-11-30: "a lag when we fall into the gap"):
+   * the hell scene, the runner and its weapon under hell light, and one of each monster once they
+   * have loaded, all compiled for the post-processing target. Falling in then costs nothing.
+   */
+  _prewarmHell(engine) {
+    if (this._hellWarm === 'done' || this._hellWarm === 'busy' || this._hellWarm === 'monsters') return;
+    if (this._hellWarm === 'monsters-redo') {
+      this._hellWarm = 'monsters';
+      const hs0 = this._ensureHell();
+      const views0 = hs0.warmMonsters();
+      const wait0 = () => {
+        if (views0.every((v) => v.loaded)) this._hellWarmPass(() => (this._hellWarm = 'done'));
+        else setTimeout(wait0, 500);
+      };
+      wait0();
+      return;
+    }
+    const runner = this.runners[engine.runnerId || 'kai'];
+    if (!runner || !runner.loaded) return;
+    const hs = this._ensureHell();
+    // set the hell scene up as a fight would see it (everything shown, the runner and a weapon in it)
+    const stage = () => {
+      const undo = hs.showAllForCompile();
+      const wasIn = this._actorsIn;
+      this._moveActors(hs.scene);
+      const holderVis = this.runnerHolder.visible;
+      this.runnerHolder.visible = true;
+      runner.group.visible = true;
+      this._syncWeapon(engine, engine.weapon && engine.weapon !== 'fists' ? engine.weapon : 'katana');
+      return () => {
+        undo();
+        this._syncWeapon(engine, null);
+        this.runnerHolder.visible = holderVis;
+        if (wasIn) this._moveActors(wasIn);
+      };
+    };
+    const withTarget = (fn) => {
+      const prev = this.gl.getRenderTarget();
+      try {
+        if (this.post && this.post.sceneRT) this.gl.setRenderTarget(this.post.sceneRT);
+        return fn();
+      } finally {
+        this.gl.setRenderTarget(prev);
+      }
+    };
+    const pass = async (then) => {
+      const stageName = this._hellWarm === 'monsters' ? 'monsters' : 'scene';
+      this._hellWarm = 'busy';
+      // a run started meanwhile: never stall it; finish the warm-up next time you are in the lobby
+      const abort = () => {
+        this._hellWarm = stageName === 'monsters' ? 'monsters-redo' : undefined;
+      };
+      // compile a few distinct materials at a time (a whole scene at once would hold up a run that
+      // starts meanwhile while the driver works through the queue)
+      let unstage = stage();
+      const all = [];
+      const items = [];
+      const seen = new Set();
+      hs.scene.traverse((o) => {
+        if (!(o.isMesh || o.isPoints || o.isLine)) return;
+        all.push([o, o.visible]);
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const key = mats.map((m) => m && m.uuid).join(',') + (o.isSkinnedMesh ? ':s' : o.isInstancedMesh ? ':i' : o.isPoints ? ':p' : '');
+        if (seen.has(key)) return;
+        seen.add(key);
+        items.push(o);
+      });
+      unstage();
+      for (let i = 0; i < items.length; i += 5) {
+        if (this._running) return abort();
+        unstage = stage();
+        const chunk = new Set(items.slice(i, i + 5));
+        for (const [o] of all) if (!chunk.has(o)) o.visible = false;
+        let p;
+        try {
+          p = withTarget(() => (this.gl.compileAsync ? this.gl.compileAsync(hs.scene, hs.camera) : (this.gl.compile(hs.scene, hs.camera), Promise.resolve())));
+        } finally {
+          for (const [o, v] of all) o.visible = v;
+          unstage();
+        }
+        await p.catch(() => {});
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      {
+        if (this._running) return abort();
+        // and one real draw into the offscreen target: some drivers (ANGLE on Windows) only finish a
+        // shader on its first draw, which would otherwise land on the first frame of the fall
+        unstage = stage();
+        const culled = [];
+        hs.scene.traverse((o) => {
+          if (o.isMesh || o.isPoints || o.isLine) {
+            culled.push([o, o.frustumCulled]);
+            o.frustumCulled = false;
+          }
+        });
+        try {
+          withTarget(() => this.gl.render(hs.scene, hs.camera));
+        } catch (err) {
+          console.warn('[photon-drift] hell warm draw skipped', err);
+        }
+        for (const [o, fc] of culled) o.frustumCulled = fc;
+        unstage();
+        then();
+      }
+    };
+    this._hellWarmPass = pass;
+    pass(() => {
+      // then the monsters: one of each model, once they have all loaded
+      const views = hs.warmMonsters();
+      const wait = () => {
+        if (views.every((v) => v.loaded)) pass(() => (this._hellWarm = 'done'));
+        else setTimeout(wait, 500);
+      };
+      this._hellWarm = 'monsters';
+      wait();
+    });
+  }
+
+  _renderHell(engine, dt) {
+    BEND.value.set(0, 0, 0, 0);
+    this._ensureHell();
     const hs = this.hell3d;
     if (this._actorsIn !== hs.scene) this._moveActors(hs.scene);
     const h = engine.hell;

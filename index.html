@@ -58,7 +58,8 @@
           <div class="hell-count" id="hell-count">DEMONS 0 / 0</div>
         </div>
         <div class="hell-hint hidden" id="hell-hint">
-          <span><b>STICK</b> move</span><span><b>ATTACK</b> combo · hold = heavy</span><span><b>JUMP + ATTACK</b> slam</span><span><b>SLIDE</b> dodge · + ATTACK = kick</span>
+          <span class="touch-only"><b>STICK</b> move</span><span class="touch-only"><b>ATTACK</b> combo · hold = heavy</span><span class="touch-only"><b>JUMP + ATTACK</b> slam</span><span class="touch-only"><b>SLIDE</b> dodge · + ATTACK = kick</span>
+          <span class="keys-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span class="keys-only"><kbd>J</kbd> / click attack · hold = heavy</span><span class="keys-only"><kbd>K</kbd> / <kbd>SPACE</kbd> jump</span><span class="keys-only"><kbd>L</kbd> / <kbd>SHIFT</kbd> slide</span><span class="keys-only"><kbd>Q</kbd> power · <kbd>E</kbd> next</span><span class="keys-only"><kbd>Z</kbd><kbd>C</kbd> / right-drag camera · <kbd>V</kbd> 1st person</span>
         </div>
         <div class="boss-bar hidden" id="boss-bar"><span id="boss-name">BOSS</span><div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div></div>
         <div class="hell-side hidden" id="hell-side">
@@ -123,6 +124,7 @@
         <div class="countdown-badge hidden" id="resume-countdown" aria-live="assertive">3</div>
 
         <!-- Power-up timers: rings on the left edge -->
+        <div class="run-keys hidden" id="run-keys" aria-hidden="true"><span><kbd>A</kbd><kbd>D</kbd> dodge</span><span><kbd>W</kbd> / <kbd>SPACE</kbd> jump</span><span><kbd>S</kbd> slide</span><span><kbd>SHIFT</kbd> colour</span><span><kbd>B</kbd> board</span><span><kbd>P</kbd> pause</span></div>
         <div class="powerup-rings" id="powerup-row">
           <div class="pu-ring shield hidden" id="chip-shield" title="Aegis shield"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M8.5 11l3.5 3 3.5-3"/></svg></span><b class="pu-left"></b></div>
           <div class="pu-ring magnet hidden" id="chip-magnet" title="Lumen magnet"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 4h3v8M15 4h3"/><path d="M15 4v8"/></svg></span><b class="pu-left"></b></div>
@@ -206,7 +208,7 @@
               <span class="mode-button-top"><span class="mode-button-tag">MODE</span><strong id="mode-button-name">ENDLESS</strong><i aria-hidden="true">&rsaquo;</i></span>
               <small id="mode-chip-name">3 hull cells</small>
             </button>
-            <button class="tap-to-run" id="btn-start" type="button">TAP TO RUN</button>
+            <button class="tap-to-run" id="btn-start" type="button"><span class="touch-only">TAP TO RUN</span><span class="keys-only">PRESS ENTER</span></button>
             <div class="best-line">BEST <strong id="title-best-score">0</strong> · <strong id="title-best-dist">0 m</strong></div>
           </div>
 

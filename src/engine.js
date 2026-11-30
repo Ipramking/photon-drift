@@ -1841,16 +1841,10 @@ export class GameEngine {
       this.flashAlpha = 0.42;
       this._spawnRing(p.x, p.y + 0.8, 0, '#39ff14');
       this._spawnBurst(p.x, p.y + 0.8, 0, '#39ff14', 24, 11);
-      if (isChasm) {
-        this._bouncePlayer();
-      } else {
-        this._breakOrGlance(obs);
-        for (const other of this.obstacles) {
-          if (other !== obs && other.kind !== 'gap' && other.kind !== 'boostPad' && other.kind !== 'train' && other.kind !== 'ramp' && other.z > -4 && other.z < 18) {
-            other.shattered = true;
-          }
-        }
-      }
+      // it saves you from this one hit only; nothing else ahead is cleared (owner 2026-11-30:
+      // smashing through everything made the game too easy)
+      if (isChasm) this._bouncePlayer();
+      else this._breakOrGlance(obs);
       this._spawnPopup('SHIELD SAVED!', p.x, p.y + 1.8, '#39ff14');
       this._emit('shieldBreak');
       return;

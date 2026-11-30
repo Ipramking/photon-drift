@@ -1,3 +1,4 @@
+import { enterUnderworld } from './underworld.js';
 import {
   ACTS,
   BOARD_RIDE,
@@ -1574,7 +1575,7 @@ function renderSettingsPanel() {
   const help = document.createElement('div');
   help.className = 'controls-help';
   help.innerHTML =
-    '<strong>HOW TO PLAY:</strong> Swipe left/right (A/D) to dodge · Swipe up (W/Space) to jump yellow ▲ · Swipe down (S) to slide under blue ▼ · Tap (Shift/E) to switch colour and break matching gates. Every hit costs a hull cell. A fall drops you into the Underdrift: tap to attack, swipe up for a heavy hit, left/right to dodge, hold down to block.';
+    '<strong>HOW TO PLAY:</strong> Swipe left/right to dodge · swipe up to jump yellow ▲ · swipe down to slide under blue ▼ · tap to switch colour and break matching gates · double-tap to ride the board. Every hit costs a hull cell; a fall drops you into the Underdrift.<br><br><strong>KEYBOARD (PC):</strong> <kbd>A</kbd>/<kbd>D</kbd> or ←/→ dodge · <kbd>W</kbd>/<kbd>SPACE</kbd> jump · <kbd>S</kbd> slide · <kbd>SHIFT</kbd>/<kbd>E</kbd> colour · <kbd>B</kbd> board · <kbd>P</kbd>/<kbd>ESC</kbd> pause · <kbd>M</kbd> mute · <kbd>ENTER</kbd> run · ←/→ in the lobby: runner.<br><strong>FIGHTS:</strong> <kbd>WASD</kbd> move · <kbd>J</kbd> or left click attack (hold = heavy) · <kbd>K</kbd>/<kbd>SPACE</kbd> jump · <kbd>L</kbd>/<kbd>SHIFT</kbd> slide · <kbd>Q</kbd> power · <kbd>E</kbd> next power · <kbd>Z</kbd>/<kbd>C</kbd> or right-drag turn the camera · <kbd>V</kbd> first person.';
   el.drawerBody.appendChild(help);
 
   const replay = document.createElement('div');
@@ -1604,6 +1605,9 @@ function renderSettingsPanel() {
 // wants them (Settings → ARRANGE FIGHT BUTTONS). PC: WASD/arrows move, left click or J attack
 // (hold = heavy), Space or K jump, L / Shift slide, Q power, E next power. Everything goes through engine.fightStick / fightButton.
 const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const HAS_KEYBOARD = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)').matches : !IS_TOUCH;
+document.body.classList.toggle('pc-keys', HAS_KEYBOARD);
+document.body.classList.toggle('touch-capable', IS_TOUCH);
 const FIGHT_LAYOUT_DEFAULT = {
   stick: { x: 15, y: 72, s: 1 },
   dpad: { x: 15, y: 72, s: 1 },
@@ -2558,6 +2562,13 @@ function launchNewRun(courseId = null) {
     upgrades: save.upgrades,
   });
   if (DEBUG_START_MIN > 0) engine.debugJumpTo(minutesToMeters(DEBUG_START_MIN));
+  if (HAS_KEYBOARD) {
+    // a reminder of the keys for the first seconds of every run
+    const keys = document.getElementById('run-keys');
+    keys.classList.remove('hidden');
+    clearTimeout(keys._t);
+    keys._t = setTimeout(() => keys.classList.add('hidden'), (save.totalRuns || 0) < 10 ? 7000 : 4000);
+  }
   attachRaceGhost();
   if (renderer.resetThermal) renderer.resetThermal();
   clearPendingRun();
@@ -3337,6 +3348,11 @@ function handleAction(action) {
     return;
   }
 
+  if (engine.state === 'title' && !activeDrawer && (action === 'left' || action === 'right')) {
+    cycleUnlockedCraft(action === 'left' ? -1 : 1);
+    return;
+  }
+
   if (engine.state !== 'playing') return;
 
   switch (action) {
@@ -3730,7 +3746,7 @@ syncScreens();
 runFirstLaunchFlow();
 
 // ?debug=1 only: force a crash so tests can check the RUN AGAIN path.
-if (DEBUG) window.__PHOTON_DEBUG__ = { renderer: () => renderer, engine: () => engine, audio: () => audio, spawn: (id, z) => engine.debugSpawn(id, z), crash: () => engine.state === 'playing' && engine._triggerCrash({ kind: 'debug' }) };
+if (DEBUG) window.__PHOTON_DEBUG__ = { renderer: () => renderer, engine: () => engine, audio: () => audio, spawn: (id, z) => engine.debugSpawn(id, z), crash: () => engine.state === 'playing' && engine._triggerCrash({ kind: 'debug' }), fall: () => engine.state === 'playing' && enterUnderworld(engine) };
 window.__PHOTON_STATE__ = () => ({
   ...engine.getSnapshot(),
   drawer: activeDrawer,

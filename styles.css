@@ -4226,3 +4226,63 @@ body {
     height: 31px;
   }
 }
+
+/* ---------------- PC keyboard hints (2026-11-30) ---------------- */
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  margin: 0 1px;
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: 800 10px var(--font-mono);
+  line-height: 1.4;
+  text-align: center;
+}
+.keys-only {
+  display: none;
+}
+body.pc-keys .keys-only {
+  display: inline;
+}
+body.pc-keys:not(.touch-capable) .touch-only {
+  display: none;
+}
+/* no touch pad on a mouse-only computer: the keys do it (camera drag and the view button stay) */
+body.pc-keys:not(.touch-capable) .fight-pad .fp-el {
+  display: none;
+}
+.run-keys {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--pad-b, 0px) + 64px);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  max-width: min(92vw, 720px);
+  padding: 8px 14px;
+  border: 1px solid rgba(0, 245, 255, 0.25);
+  border-radius: 12px;
+  background: rgba(6, 3, 18, 0.72);
+  color: rgba(232, 246, 255, 0.85);
+  font: 600 11px var(--font-mono);
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+.run-keys.hidden {
+  display: flex;
+  opacity: 0;
+}
+body:not(.pc-keys) .run-keys {
+  display: none;
+}
+.tap-to-run .keys-only {
+  white-space: nowrap;
+  font-size: 0.82em;
+}

@@ -584,11 +584,15 @@ export function loadMonster(model) {
 }
 
 /** Starts loading every monster in the background (a little apart, so no frame takes the whole hit). */
-export function preloadMonsters() {
+export function preloadMonsters(wait = () => false) {
   const models = [...new Set(Object.values(ENEMY_TYPES).map((t) => t.model))];
   let i = 0;
   const next = () => {
     if (i >= models.length) return;
+    if (wait()) {
+      setTimeout(next, 400);
+      return;
+    }
     loadMonster(models[i++])
       .catch((err) => console.warn('[photon-drift] monster failed to load', err))
       .finally(() => setTimeout(next, 120));
@@ -979,7 +983,8 @@ export class HellScene {
     this._camPos = new THREE.Vector3(0, 8, 24);
     this._look = new THREE.Vector3();
     this._v = new THREE.Vector3();
-    preloadMonsters();
+    this.pauseLoads = false; // the renderer pauses monster loads while you run
+    preloadMonsters(() => this.pauseLoads);
   }
 
   reset() {
@@ -993,6 +998,31 @@ export class HellScene {
     this.camPitch = 0;
     this.openT = 9;
     this.wasOpen = false;
+  }
+
+  /** Builds one hidden monster per model (after they load) so fights never compile a shader. */
+  warmMonsters() {
+    if (this.warmViews) return this.warmViews;
+    const seen = new Set();
+    this.warmViews = [];
+    for (const t of Object.values(ENEMY_TYPES)) {
+      if (seen.has(t.model)) continue;
+      seen.add(t.model);
+      const v = new MonsterView(t, false);
+      v.group.position.set(0, -40, 0); // out of sight, under the floor
+      this.arena.add(v.group);
+      this.warmViews.push(v);
+    }
+    return this.warmViews;
+  }
+
+  /** Everything that is hidden until needed, shown for a compile pass (returns how to undo it). */
+  showAllForCompile() {
+    const hidden = [this.tunnelGroup, this.lift, this.bolts[0], this.guide, this.shock].filter((o) => o && !o.visible);
+    for (const o of hidden) o.visible = true;
+    return () => {
+      for (const o of hidden) o.visible = false;
+    };
   }
 
   /** Drag to turn the fight camera (yaw and a little pitch). */
@@ -1074,10 +1104,13 @@ export class HellScene {
 
     // monsters
     const seen = new Set();
+    let made = 0; // at most two new monsters a frame (they rise out of the ground anyway): no hitch when a wave appears
     for (const en of a.enemies) {
       seen.add(en.id);
       let v = this.views.get(en.id);
       if (!v) {
+        if (made >= 2) continue;
+        made++;
         v = new MonsterView(en.type, en.elite);
         this.views.set(en.id, v);
         this.arena.add(v.group);

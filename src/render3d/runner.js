@@ -151,7 +151,8 @@ uniform float uPattern; uniform vec3 uTopColor; uniform vec3 uBottomColor; unifo
 uniform vec3 uAccent; uniform float uAccentGlow;
 uniform float uPaint; uniform vec3 uPaintColor; uniform float uEyeY;
 varying vec3 vBindPos; varying vec3 vBindNormal;
-float pFill(float d) { float w = fwidth(d) + 1e-5; return 1.0 - smoothstep(-w, w, d); }
+float pAA; // the size of a pixel in face metres, taken once outside any branch (fast to compile everywhere)
+float pFill(float d) { return 1.0 - smoothstep(-pAA, pAA, d); }
 float pBox(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
 float pStar(vec2 p, float r) {
   const vec2 k1 = vec2(0.809016994375, -0.587785252292);
@@ -175,9 +176,10 @@ float oLine(float v, float w) { float f = fwidth(v) + 1e-4; return 1.0 - smooths
   float oCloth = step(0.5, oReg);
   float oPipe = 0.0;
   float oPaintGlow = 0.0;
+  vec2 f = vec2(vBindPos.x, vBindPos.y - uEyeY);
+  pAA = length(fwidth(f)) * 0.75 + 1e-5;
   if (uPaint > 0.5 && oCloth < 0.5) {
     // face paint, in metres from the eye line: eyes at x = ±0.033, nose tip y = -0.04, mouth -0.075, chin -0.12
-    vec2 f = vec2(vBindPos.x, vBindPos.y - uEyeY);
     float ax = abs(f.x);
     // the face only: stop at the jaw line (it rises towards the ears), not down the neck
     float front = smoothstep(0.12, 0.4, vBindNormal.z) * step(f.y, 0.085) * smoothstep(-0.118 + ax * 0.55, -0.11 + ax * 0.55, f.y) * (1.0 - smoothstep(0.068, 0.078, ax));
@@ -194,12 +196,13 @@ float oLine(float v, float w) { float f = fwidth(v) + 1e-4; return 1.0 - smooths
     } else if (P < 3.5) {
       pm = pFill(pBox(vec2(f.x, f.y - 0.004), vec2(0.074, 0.012)) - 0.003);                              // bandit mask
     } else if (P < 4.5) {
-      for (int k = 0; k < 3; k++) {                                                                      // tiger
-        float fk = float(k);
-        float t = clamp((ax - (0.044 + fk * 0.004)) / 0.028, 0.0, 1.0);
-        float yc = -0.026 - fk * 0.013 + 0.0025 * sin(ax * 260.0 + fk);
-        pm = max(pm, pFill(abs(f.y - yc) - 0.0046 * t) * step(0.02, t));
-      }
+      // tiger: three whiskers per cheek (unrolled), two brow chevrons, a black nose tip
+      float t0 = clamp((ax - 0.044) / 0.028, 0.0, 1.0);
+      float t1 = clamp((ax - 0.048) / 0.028, 0.0, 1.0);
+      float t2 = clamp((ax - 0.052) / 0.028, 0.0, 1.0);
+      pm = max(pm, pFill(abs(f.y + 0.026 - 0.0025 * sin(ax * 260.0)) - 0.0046 * t0) * step(0.02, t0));
+      pm = max(pm, pFill(abs(f.y + 0.039 - 0.0025 * sin(ax * 260.0 + 1.0)) - 0.0046 * t1) * step(0.02, t1));
+      pm = max(pm, pFill(abs(f.y + 0.052 - 0.0025 * sin(ax * 260.0 + 2.0)) - 0.0046 * t2) * step(0.02, t2));
       float ft = clamp(1.0 - ax / 0.024, 0.0, 1.0);
       pm = max(pm, pFill(abs(f.y - (0.058 - ax * 0.7)) - 0.003 * ft) * step(0.02, ft));
       pm = max(pm, pFill(abs(f.y - (0.042 - ax * 0.7)) - 0.0024 * ft) * step(0.02, ft) * step(0.006, ax));

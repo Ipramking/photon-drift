@@ -1396,3 +1396,21 @@ test('fight camera: first-person aim turns you where you look, is recorded, and 
   e.fightAim(-1);
   assert.equal(e.replay.actions[e.replay.actions.length - 1], e.state === 'playing' ? 182 : e.replay.actions[e.replay.actions.length - 1]);
 });
+
+// ---------------------------------------------------------------- power-up timers (2026-11-30)
+test('power-ups: the shield is timed (or ends on a hit) and every power-up reports its seconds left', async () => {
+  const { PHYSICS } = await import('../src/config.js');
+  const e = new GameEngine(77);
+  e.startRun({ seed: 77, mode: 'zen' });
+  e.player.shield = false;
+  e._collectItem({ id: 1, kind: 'shield', x: 0, y: 1, z: 0 });
+  e._collectItem({ id: 2, kind: 'magnet', x: 0, y: 1, z: 0 });
+  let s = e.getSnapshot();
+  assert.equal(s.shield, true);
+  assert.ok(s.shieldRatio > 0.99 && s.puLeft.shield > PHYSICS.shieldDuration - 0.1);
+  assert.ok(s.puLeft.magnet > 0 && s.magnetRatio > 0.99);
+  for (let i = 0; i < 120 * (PHYSICS.shieldDuration + 0.5); i++) e._tick(PHYSICS.fixedDt);
+  s = e.getSnapshot();
+  assert.equal(s.shield, false, 'the shield fades when its time is up');
+  assert.equal(s.shieldRatio, 0);
+});

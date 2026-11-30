@@ -4173,3 +4173,56 @@ body {
 .fp-crosshair.hidden {
   display: none;
 }
+
+/* ---------------- power-up chips: icon, draining ring, seconds (2026-11-30) ---------------- */
+.pu-ring {
+  position: relative;
+}
+.pu-ring span svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pu-ring .pu-left {
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  color: var(--c);
+  font: 800 10px var(--font-mono);
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+  transform: translateX(-50%);
+}
+.pu-ring.boost {
+  --c: #7df9ff;
+}
+.pu-ring.ending {
+  animation: puEnding 0.35s steps(2, jump-none) infinite;
+}
+@keyframes puEnding {
+  50% {
+    opacity: 0.35;
+  }
+}
+/* room for the seconds under each ring */
+.powerup-rings {
+  gap: 20px;
+}
+@media (max-height: 520px) {
+  .powerup-rings {
+    top: 24%;
+    gap: 17px;
+  }
+  .pu-ring {
+    width: 38px;
+    height: 38px;
+  }
+  .pu-ring span {
+    width: 31px;
+    height: 31px;
+  }
+}

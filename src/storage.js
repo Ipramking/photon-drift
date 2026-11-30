@@ -152,7 +152,7 @@ export function loadSave() {
       selectedCraft: CRAFTS[p.selectedCraft] ? p.selectedCraft : def.selectedCraft,
       selectedTrail: TRAILS[p.selectedTrail] ? p.selectedTrail : def.selectedTrail,
       selectedPalette: PHASE_PALETTES[p.selectedPalette] ? p.selectedPalette : def.selectedPalette,
-      selectedTheme: WORLD_THEMES[p.selectedTheme] ? p.selectedTheme : def.selectedTheme,
+      selectedTheme: 'auto', // no world choice: every run intertwines all of them
 
       unlockedCrafts: safeArray(p.unlockedCrafts, def.unlockedCrafts),
       // 1.x craft unlocks carry over to the runner with the same perk.
@@ -214,7 +214,7 @@ export function loadSave() {
       muted: Boolean(p.muted),
       musicEnabled: p.musicEnabled !== undefined ? Boolean(p.musicEnabled) : true,
       sfxEnabled: p.sfxEnabled !== undefined ? Boolean(p.sfxEnabled) : true,
-      soundtrack: ['auto', 'neonRush', 'solarEuphoria', 'hyperdrift', 'rainlight', 'sakuraDrift', 'rustRunner', 'stormBreaker', 'glitchCore', 'neonHearts'].includes(p.soundtrack) ? p.soundtrack : 'auto',
+      soundtrack: 'auto', // the music always follows the sector
       hapticsEnabled: p.hapticsEnabled !== undefined ? Boolean(p.hapticsEnabled) : true,
       reducedMotion: Boolean(p.reducedMotion),
       // 2.0 moved to the WebGL renderer: older saves start on AUTO once.

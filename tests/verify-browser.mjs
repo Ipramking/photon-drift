@@ -92,18 +92,9 @@ async function verify() {
     await page.click('[data-item-id="blade"]');
     await page.click('#store-action');
     await page.click('#btn-close-drawer');
-    await page.click('#tab-worlds');
-    await page.waitForTimeout(140);
-    await page.click('[data-item-id="snow"]');
-    await page.waitForTimeout(260);
-    snap = await page.evaluate(() => window.__PHOTON_STATE__());
-    assert.equal(snap.biomeId, 'snow');
-    await page.screenshot({ path: path.join(SHOTS_DIR, 'desktop-snow-hangar.png') });
+    // no world choice any more: every run intertwines all of them
+    assert.equal(await page.locator('#tab-worlds').count(), 0, 'the WORLDS tab is gone');
 
-    // Switch back to Intertwine (auto) & close drawer
-    await page.click('[data-item-id="auto"]');
-    await page.click('#btn-close-drawer');
-    await page.waitForTimeout(140);
 
     // Story archive, achievements and profile drawers
     await page.click('#tab-story');
@@ -208,14 +199,6 @@ async function verify() {
     const overflowHome = await mPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     assert.equal(overflowHome, false, 'mobile home should not overflow horizontally');
 
-    // Preview SOLAR DESERT biome on mobile!
-    await mPage.tap('#tab-worlds');
-    await mPage.waitForTimeout(150);
-    await mPage.tap('[data-item-id="desert"]');
-    await mPage.waitForTimeout(240);
-    await mPage.tap('#btn-close-drawer');
-    await mPage.waitForTimeout(160);
-    await mPage.screenshot({ path: path.join(SHOTS_DIR, 'mobile-desert-home.png') });
 
     // LITE 2D fallback and back to AUTO 3D.
     await mPage.tap('#btn-home-settings');

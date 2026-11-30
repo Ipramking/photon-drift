@@ -289,7 +289,7 @@ const audio = new SynthAudio({
   muted: save.muted,
   musicEnabled: save.musicEnabled,
   sfxEnabled: save.sfxEnabled,
-  soundtrack: save.soundtrack,
+  soundtrack: 'auto', // the music follows the sector, always
 });
 const haptics = new HapticsManager(save.hapticsEnabled);
 
@@ -359,7 +359,7 @@ function applyAllPreferences() {
     runner: save.selectedRunner,
     trail: save.selectedTrail,
     palette: save.selectedPalette,
-    theme: save.selectedTheme,
+    theme: 'auto', // every run intertwines all sectors and real worlds
     mode: save.selectedMode,
     upgrades: save.upgrades,
   });
@@ -367,7 +367,7 @@ function applyAllPreferences() {
   audio.setMuted(save.muted);
   audio.setMusicEnabled(save.musicEnabled);
   audio.setSfxEnabled(save.sfxEnabled);
-  audio.setSoundtrack(save.soundtrack);
+  audio.setSoundtrack('auto');
   haptics.setEnabled(save.hapticsEnabled);
 
   el.muteLabel.textContent = save.muted ? 'OFF' : 'SFX';
@@ -777,7 +777,7 @@ function renderEventCard() {
   const ev = currentEvent();
   const tiers = EVENT_TIERS.map((t, i) => `<div class="event-tier ${i < ev.claimed ? 'done' : ''}"><span>${t.need} ⬢</span><span>${t.label}</span><span>${i < ev.claimed ? '✓' : ''}</span></div>`).join('');
   card(`<div class="mission-top"><div class="mission-title" style="color:#ffd166">WEEKLY EVENT · ${ev.sectorName}</div><span class="badge-chip equipped">${eventDaysLeft()} DAYS LEFT</span></div>
-    <div class="mission-desc">Golden memory chips appear in ${ev.sectorName} this week, in any mode but Memory Runs (tip: pick it in the Hangar and run it in Zen). You have ${ev.tokens}.</div>
+    <div class="mission-desc">Golden memory chips appear in ${ev.sectorName} this week, in any mode but Memory Runs: every run passes through it. You have ${ev.tokens}.</div>
     <div class="event-tiers">${tiers}</div>`);
 }
 
@@ -1446,29 +1446,6 @@ function renderSettingsPanel() {
       onChange: (val) => {
         save = { ...save, hapticsEnabled: val === 'on' };
         persistSave(save);
-      },
-    },
-    {
-      title: 'SOUNDTRACK MIX',
-      desc: 'AUTO picks a track for each sector. All tracks speed up with your run.',
-      options: [
-        { id: 'auto', label: 'AUTO (SECTOR)' },
-        { id: 'neonRush', label: 'NEON RUSH' },
-        { id: 'solarEuphoria', label: 'SOLAR JOY' },
-        { id: 'hyperdrift', label: 'HYPERDRIFT' },
-        { id: 'rainlight', label: 'RAINLIGHT' },
-        { id: 'sakuraDrift', label: 'SAKURA DRIFT' },
-        { id: 'rustRunner', label: 'RUST RUNNER' },
-        { id: 'stormBreaker', label: 'STORM BREAKER' },
-        { id: 'glitchCore', label: 'GLITCH CORE' },
-        { id: 'neonHearts', label: 'NEON HEARTS' },
-      ],
-      value: save.soundtrack,
-      onChange: (val) => {
-        save = { ...save, soundtrack: val };
-        persistSave(save);
-        audio.setSoundtrack(val);
-        audio.setMusicState({ active: true, mode: 'menu', speedKmh: 140 });
       },
     },
     {
@@ -2512,7 +2489,7 @@ function startTutorialRun() {
     boardCharges: 0,
     trail: save.selectedTrail,
     palette: save.selectedPalette,
-    theme: save.selectedTheme,
+    theme: 'auto', // every run intertwines all sectors and real worlds
     upgrades: save.upgrades,
   });
   clearPendingRun();
@@ -2577,7 +2554,7 @@ function launchNewRun(courseId = null) {
     knownTraps: save.trapsSeen || [],
     trail: save.selectedTrail,
     palette: save.selectedPalette,
-    theme: save.selectedTheme,
+    theme: 'auto', // every run intertwines all sectors and real worlds
     upgrades: save.upgrades,
   });
   if (DEBUG_START_MIN > 0) engine.debugJumpTo(minutesToMeters(DEBUG_START_MIN));
@@ -3218,37 +3195,26 @@ function syncHUD(snap, nowMs = performance.now(), force = false) {
     if (cdStr) el.resumeCountdown.textContent = cdStr;
   }
 
-  if (snap.shield !== hudCache.shield) {
-    hudCache.shield = snap.shield;
-    el.chipShield.classList.toggle('hidden', !snap.shield);
-  }
-  if (snap.boostActive !== hudCache.boost) {
-    hudCache.boost = snap.boostActive;
-    el.chipBoost.classList.toggle('hidden', !snap.boostActive);
-  }
-  const magStr = snap.magnetRatio > 0 ? `MAGNET ${Math.ceil(snap.magnetRatio * 100)}%` : '';
-  if (magStr !== hudCache.magnet) {
-    hudCache.magnet = magStr;
-    el.chipMagnet.classList.toggle('hidden', !magStr);
-    if (magStr) el.chipMagnet.style.setProperty('--p', Math.min(1, snap.magnetRatio).toFixed(2));
-  }
-  const chronoStr = snap.chronoRatio > 0 ? `CHRONO ${Math.ceil(snap.chronoRatio * 100)}%` : '';
-  if (chronoStr !== hudCache.chrono) {
-    hudCache.chrono = chronoStr;
-    el.chipChrono.classList.toggle('hidden', !chronoStr);
-    if (chronoStr) el.chipChrono.style.setProperty('--p', Math.min(1, snap.chronoRatio).toFixed(2));
-  }
-  const multStr = snap.doubleScoreRatio > 0 ? `2X ${Math.ceil(snap.doubleScoreRatio * 100)}%` : '';
-  if (multStr !== hudCache.mult) {
-    hudCache.mult = multStr;
-    el.chipMult.classList.toggle('hidden', !multStr);
-    if (multStr) el.chipMult.style.setProperty('--p', Math.min(1, snap.doubleScoreRatio).toFixed(2));
-  }
-  const ghostStr = snap.ghostRatio > 0 ? `GHOST ${Math.ceil(snap.ghostRatio * 100)}%` : '';
-  if (ghostStr !== hudCache.ghost) {
-    hudCache.ghost = ghostStr;
-    el.chipGhost.classList.toggle('hidden', !ghostStr);
-    if (ghostStr) el.chipGhost.style.setProperty('--p', Math.min(1, snap.ghostRatio).toFixed(2));
+  // power-ups: each has its icon, a ring that drains, and the seconds left (it blinks near the end)
+  const left = snap.puLeft || {};
+  for (const [key, chip, ratio] of [
+    ['shield', el.chipShield, snap.shieldRatio],
+    ['boost', el.chipBoost, snap.boostRatio],
+    ['magnet', el.chipMagnet, snap.magnetRatio],
+    ['chrono', el.chipChrono, snap.chronoRatio],
+    ['mult', el.chipMult, snap.doubleScoreRatio],
+    ['ghost', el.chipGhost, snap.ghostRatio],
+  ]) {
+    const on = ratio > 0;
+    const secs = on && left[key] > 0 ? Math.ceil(left[key]) : 0;
+    const k = on ? `${secs}|${Math.round(ratio * 40)}` : '';
+    if (k === hudCache['pu_' + key]) continue;
+    hudCache['pu_' + key] = k;
+    chip.classList.toggle('hidden', !on);
+    if (!on) continue;
+    chip.style.setProperty('--p', Math.min(1, ratio).toFixed(3));
+    chip.classList.toggle('ending', secs > 0 && secs <= 2);
+    chip.querySelector('.pu-left').textContent = secs ? `${secs}s` : '';
   }
 
   // GPU transform: scaleX(...) on flux fill (zero layout reflow!)
@@ -3621,7 +3587,6 @@ function bindTab(btn, kind, sub) {
 }
 bindTab(el.tabRunners, 'runners');
 bindTab(document.getElementById('tab-armory'), 'armory');
-bindTab(document.getElementById('tab-worlds'), 'worlds');
 document.getElementById('store-action').addEventListener('click', storeAction);
 bindTab(el.tabStory, 'story');
 bindTab(el.tabRanks, 'ranks');

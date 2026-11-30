@@ -1002,6 +1002,8 @@ export const PHYSICS = {
   brakePadSpeedDrop: 24, // m/s, for brakePadDuration (speed trap)
   brakePadDuration: 1.1,
   shieldInvulnDuration: 1.4,
+  shieldDuration: 14, // a picked-up shield lasts this long (or until it takes a hit)
+  shieldStartDuration: 30, // the Aegis upgrade's starting shield
   damageInvulnDuration: 1.35,
   magnetDuration: 8.5,
   magnetRadius: 11.5,

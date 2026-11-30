@@ -225,6 +225,8 @@ export class GameEngine {
       health: maxHealth,
       maxHealth,
       shield: aegisLv >= 1,
+      shieldTimer: aegisLv >= 1 ? PHYSICS.shieldStartDuration : 0,
+      shieldMax: PHYSICS.shieldStartDuration,
       invulnTimer: 0,
       magnetTimer: 0,
       chronoTimer: 0,
@@ -835,6 +837,14 @@ export class GameEngine {
     if (p.ghostTimer > 0) p.ghostTimer = Math.max(0, p.ghostTimer - dt);
     if (p.boostTimer > 0) p.boostTimer = Math.max(0, p.boostTimer - dt);
     if (p.brakeTimer > 0) p.brakeTimer = Math.max(0, p.brakeTimer - dt);
+    if (p.shield && p.shieldTimer > 0) {
+      p.shieldTimer = Math.max(0, p.shieldTimer - dt);
+      if (p.shieldTimer <= 0) {
+        p.shield = false;
+        this._spawnPopup('SHIELD FADED', p.x, p.y + 1.6, '#39ff14');
+        this._emit('shieldFade');
+      }
+    }
     if (this.glitchFx > 0) this.glitchFx = Math.max(0, this.glitchFx - dt * 2.5);
     this._updateHabits(dt);
     if (p.boardTimer > 0) {
@@ -1267,6 +1277,8 @@ export class GameEngine {
     switch (item.kind) {
       case 'shield':
         p.shield = true;
+        p.shieldMax = PHYSICS.shieldDuration + Number(this.upgrades?.aegis || 0) * 2;
+        p.shieldTimer = p.shieldMax;
         this._spawnPopup('AEGIS SHIELD', p.x, p.y + 1.6, spec.color);
         break;
       case 'magnet':
@@ -2130,6 +2142,10 @@ export class GameEngine {
     s.ducking = this.isDucking();
     s.shield = p.shield;
     s.magnetRatio = magMax > 0 ? p.magnetTimer / magMax : 0;
+    s.shieldRatio = p.shield ? (p.shieldTimer > 0 ? p.shieldTimer / Math.max(1, p.shieldMax) : 1) : 0;
+    s.boostRatio = p.boostTimer > 0 ? Math.min(1, p.boostTimer / (PHYSICS.boostPadDuration * 2)) : 0;
+    // seconds left on each power-up (the HUD counts them down)
+    s.puLeft = { shield: p.shield ? p.shieldTimer : 0, magnet: p.magnetTimer, chrono: p.chronoTimer, mult: p.doubleScoreTimer, ghost: p.ghostTimer, boost: p.boostTimer };
     s.obstacleCount = this.obstacles.length;
     s.phantomHandCount = this.phantomHands.length;
     s.stats = this.stats;

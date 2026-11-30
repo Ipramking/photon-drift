@@ -365,6 +365,34 @@ export function buildDrone() {
 
 // ------------------------------------------------------------------ power-ups
 
+/** "2X" for the Overclock coin, drawn once. */
+let coinTex = null;
+function overclockTexture() {
+  if (coinTex) return coinTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 10, 64, 64, 64);
+  grad.addColorStop(0, '#ffb15a');
+  grad.addColorStop(1, '#b84300');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = '#ffe2b0';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.arc(64, 64, 54, 0, Math.PI * 2);
+  g.stroke();
+  g.fillStyle = '#fff6e0';
+  g.font = '900 64px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('2X', 64, 68);
+  coinTex = new THREE.CanvasTexture(c);
+  coinTex.colorSpace = THREE.SRGBColorSpace;
+  return coinTex;
+}
+
 export function buildPowerup(kind, color) {
   const group = new THREE.Group();
   const spin = new THREE.Group();
@@ -372,7 +400,121 @@ export function buildPowerup(kind, color) {
   const ringMat = new THREE.MeshBasicMaterial({ color: hdr(color, 2.4) });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 8, 56), ringMat);
   spin.add(ring);
-  if (kind === 'repair') {
+  const glowMat = new THREE.MeshBasicMaterial({ color: hdr(color, 2.2) });
+  const white = new THREE.MeshBasicMaterial({ color: hdr('#ffffff', 2.6) });
+  let extra = null; // per-kind animation
+  if (kind === 'shield') {
+    // AEGIS SHIELD: a heater shield with a glowing rim and a chevron on its face
+    const s = new THREE.Shape();
+    s.moveTo(0, 0.42);
+    s.quadraticCurveTo(0.2, 0.4, 0.34, 0.32);
+    s.lineTo(0.32, 0.02);
+    s.quadraticCurveTo(0.28, -0.26, 0, -0.44);
+    s.quadraticCurveTo(-0.28, -0.26, -0.32, 0.02);
+    s.lineTo(-0.34, 0.32);
+    s.quadraticCurveTo(-0.2, 0.4, 0, 0.42);
+    const body = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 }), fresnelMaterial({ core: '#06240a', rim: color, power: 1.3, rimBoost: 3 }));
+    body.position.z = -0.04;
+    const chev = new THREE.Shape();
+    chev.moveTo(-0.17, 0.08);
+    chev.lineTo(0, -0.1);
+    chev.lineTo(0.17, 0.08);
+    chev.lineTo(0.17, 0.17);
+    chev.lineTo(0, -0.01);
+    chev.lineTo(-0.17, 0.17);
+    chev.lineTo(-0.17, 0.08);
+    for (const z of [0.09, -0.09]) {
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(chev), glowMat);
+      m.position.z = z;
+      if (z < 0) m.rotation.y = Math.PI;
+      spin.add(m);
+    }
+    spin.add(body);
+  } else if (kind === 'magnet') {
+    // LUMEN MAGNET: a horseshoe magnet with white-hot poles, field arcs flickering between them
+    const bodyMat = fresnelMaterial({ core: '#3a2a00', rim: color, power: 1.2, rimBoost: 2.8 });
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.1, 10, 28, Math.PI), bodyMat);
+    arc.position.y = 0.06;
+    const legs = [-0.26, 0.26].map((x) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.26, 12), bodyMat);
+      leg.position.set(x, -0.07, 0);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.102, 0.1, 12), white);
+      tip.position.set(x, -0.25, 0);
+      spin.add(leg, tip);
+      return tip;
+    });
+    const field = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.012, 6, 24, Math.PI), new THREE.MeshBasicMaterial({ color: hdr(color, 3), transparent: true, opacity: 0.8 }));
+    field.rotation.z = Math.PI;
+    field.position.y = -0.3;
+    spin.add(arc, field);
+    void legs;
+    extra = (t) => {
+      field.material.opacity = 0.35 + 0.45 * Math.abs(Math.sin(t * 7));
+      field.scale.y = 0.6 + 0.4 * Math.abs(Math.sin(t * 3.5));
+    };
+  } else if (kind === 'chrono') {
+    // CHRONO SLOW: an hourglass of light that turns over, sand trickling through
+    const glass = fresnelMaterial({ core: '#021826', rim: color, power: 1.1, rimBoost: 2.6 });
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.32, 16, 1, true), glass);
+    top.rotation.x = Math.PI;
+    top.position.y = 0.16;
+    const bot = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.32, 16, 1, true), glass);
+    bot.position.y = -0.16;
+    const capMat = new THREE.MeshBasicMaterial({ color: hdr(color, 1.6) });
+    const capT = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.05, 20), capMat);
+    capT.position.y = 0.34;
+    const capB = capT.clone();
+    capB.position.y = -0.34;
+    for (const x of [-0.24, 0.24]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.66, 6), capMat);
+      post.position.x = x;
+      spin.add(post);
+    }
+    const sand = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 14), white);
+    sand.position.y = -0.27;
+    const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 6), white);
+    stream.position.y = -0.08;
+    const glassGroup = new THREE.Group();
+    glassGroup.add(top, bot, capT, capB, sand, stream);
+    spin.add(glassGroup);
+    extra = (t) => {
+      // turns over every 2.4 s
+      const cyc = (t % 2.4) / 2.4;
+      glassGroup.rotation.z = cyc > 0.8 ? ((cyc - 0.8) / 0.2) * Math.PI : 0;
+      stream.visible = cyc <= 0.8;
+    };
+  } else if (kind === 'multiplier') {
+    // 2X OVERCLOCK: a spinning "2X" coin with a hot rim
+    const face = new THREE.MeshBasicMaterial({ map: overclockTexture(), color: hdr('#ffffff', 1.4) });
+    const rim = new THREE.MeshBasicMaterial({ color: hdr(color, 2.4) });
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.09, 36), [rim, face, face]);
+    coin.rotation.x = Math.PI / 2;
+    spin.add(coin);
+  } else if (kind === 'ghost') {
+    // SPECTRAL GHOST: a little see-through ghost with a wavy hem and two dark eyes
+    const mat = new THREE.MeshBasicMaterial({ color: hdr(color, 1.6), transparent: true, opacity: 0.62, depthWrite: false });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+    head.position.y = 0.1;
+    const skirtGeo = new THREE.CylinderGeometry(0.28, 0.3, 0.38, 24, 1, true);
+    const pos = skirtGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) < 0) pos.setY(i, pos.getY(i) + 0.05 * Math.sin(Math.atan2(pos.getX(i), pos.getZ(i)) * 6));
+    }
+    const skirt = new THREE.Mesh(skirtGeo, mat);
+    skirt.position.y = -0.09;
+    const eyeMat = new THREE.MeshBasicMaterial({ color: '#12001f' });
+    for (const x of [-0.1, 0.1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), eyeMat);
+      eye.position.set(x, 0.14, 0.24);
+      eye.scale.set(0.8, 1.2, 0.5);
+      spin.add(eye);
+    }
+    spin.add(head, skirt);
+    extra = (t) => {
+      head.position.y = 0.1 + Math.sin(t * 3) * 0.04;
+      skirt.position.y = -0.09 + Math.sin(t * 3) * 0.04;
+    };
+  } else if (kind === 'repair') {
     // The Repair Cell: a hex cell with a bright plus, unlike any other pickup.
     const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.18, 6), fresnelMaterial({ core: '#2a0614', rim: color, power: 1.4, rimBoost: 3 }));
     cell.rotation.x = Math.PI / 2;
@@ -388,7 +530,10 @@ export function buildPowerup(kind, color) {
     group,
     kind,
     update(time, id) {
-      spin.rotation.y = time * 2.2 + id;
+      if (extra) extra(time + id);
+      // flat pickups (shield, coin, ghost, hourglass) sway to keep their face to you; the rest turn
+      const faces = kind === 'ghost' || kind === 'chrono' || kind === 'shield' || kind === 'multiplier';
+      spin.rotation.y = faces ? Math.sin(time * 1.6 + id) * 0.6 : time * 2.2 + id;
       ring.rotation.x = Math.PI / 2 + Math.sin(time * 2.5 + id) * 0.4;
       const pulse = 1 + 0.08 * Math.sin(time * 9 + id);
       group.scale.setScalar(pulse);

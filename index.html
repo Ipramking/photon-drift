@@ -124,12 +124,12 @@
 
         <!-- Power-up timers: rings on the left edge -->
         <div class="powerup-rings" id="powerup-row">
-          <div class="pu-ring shield hidden" id="chip-shield" title="Aegis shield"><span>SHIELD</span></div>
-          <div class="pu-ring magnet hidden" id="chip-magnet" title="Lumen magnet"><span>MAG</span></div>
-          <div class="pu-ring chrono hidden" id="chip-chrono" title="Chrono slow"><span>SLOW</span></div>
-          <div class="pu-ring mult hidden" id="chip-mult" title="2x score"><span>2X</span></div>
-          <div class="pu-ring ghost hidden" id="chip-ghost" title="Ghost"><span>GHOST</span></div>
-          <div class="pu-ring boost hidden" id="chip-boost" title="Boost"><span>BOOST</span></div>
+          <div class="pu-ring shield hidden" id="chip-shield" title="Aegis shield"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M8.5 11l3.5 3 3.5-3"/></svg></span><b class="pu-left"></b></div>
+          <div class="pu-ring magnet hidden" id="chip-magnet" title="Lumen magnet"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 4h3v8M15 4h3"/><path d="M15 4v8"/></svg></span><b class="pu-left"></b></div>
+          <div class="pu-ring chrono hidden" id="chip-chrono" title="Chrono slow"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg></span><b class="pu-left"></b></div>
+          <div class="pu-ring mult hidden" id="chip-mult" title="2x score"><span><svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="900" stroke="none" fill="currentColor">2X</text></svg></span><b class="pu-left"></b></div>
+          <div class="pu-ring ghost hidden" id="chip-ghost" title="Ghost"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20v-9a6 6 0 0 1 12 0v9l-2-2-2 2-2-2-2 2-2-2z"/><circle cx="10" cy="11" r="1" fill="currentColor"/><circle cx="14" cy="11" r="1" fill="currentColor"/></svg></span><b class="pu-left"></b></div>
+          <div class="pu-ring boost hidden" id="chip-boost" title="Boost"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12 7l5 5-5 5"/></svg></span><b class="pu-left"></b></div>
         </div>
 
         <div class="hud-bottom">
@@ -219,9 +219,6 @@
             </button>
             <button class="lobby-tab" id="tab-armory" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 3.5l6 6-9.5 9.5-6-6zM5 13l6 6M3 21l3.5-3.5"/></svg>ARMORY
-            </button>
-            <button class="lobby-tab" id="tab-worlds" type="button">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z"/></svg>WORLDS
             </button>
             <button class="lobby-tab" id="btn-open-missions" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.6"/></svg>MISSIONS<b class="tab-badge hidden" id="badge-missions"></b>

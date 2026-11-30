@@ -1,6 +1,6 @@
 {
   "name": "photon-drift",
-  "version": "2.0.0-m12c",
+  "version": "2.0.0-m12d",
   "description": "Neon endless runner with dual-polarity phase shattering, procedural synthwave audio, and 3D-perspective Canvas graphics.",
   "type": "module",
   "scripts": {

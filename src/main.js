@@ -394,7 +394,7 @@ function syncHomeUI() {
 
   el.titleBestScore.textContent = formatInt(save.bestScore);
   el.titleBestDist.textContent = formatDistance(save.bestDistance);
-  el.titleDailyBest.textContent = formatInt(save.dailyBestScore);
+  if (el.titleDailyBest) el.titleDailyBest.textContent = formatInt(save.dailyBestScore);
 
   void pal;
   void q;
@@ -403,9 +403,7 @@ function syncHomeUI() {
   el.lobbyLevelRing.style.setProperty('--p', (lv.into / lv.needed).toFixed(3));
   el.lobbyName.textContent = save.nickname || 'DRIFTER';
   el.lobbyXp.textContent = `${formatInt(lv.into)} / ${formatInt(lv.needed)} XP`;
-  el.lobbyStreakCount.textContent = String(save.streak?.count || 0);
-  el.dailyDate.textContent = getTodayKey();
-  el.dailyRank.textContent = '—';
+  if (el.lobbyStreakCount) el.lobbyStreakCount.textContent = String(save.streak?.count || 0);
   syncEventChip();
   // Compact picker (owner 2026-11-29): ENDLESS / DAILY / ZEN, HARDCORE is a switch on ENDLESS,
   // OVERDRIVE shows once unlocked; TURBO is retired from the picker.
@@ -420,10 +418,8 @@ function syncHomeUI() {
     tower: `100 floors of demons · 3 cells a floor · your best: floor ${save.towerBest || 0}`,
   };
   el.modeChipName.textContent = TAGLINES[selMode] || GAME_MODES[selMode].desc;
-  const endlessLike = selMode === 'endless' || selMode === 'hardcore';
-  el.btnMode.classList.toggle('hidden', !endlessLike);
-  el.btnMode.classList.toggle('on', selMode === 'hardcore');
-  el.btnMode.setAttribute('aria-pressed', String(selMode === 'hardcore'));
+  document.getElementById('mode-button-name').textContent = selMode === 'hardcore' ? 'ENDLESS · HARDCORE' : GAME_MODES[selMode].name;
+  document.getElementById('btn-modes').classList.toggle('hell', selMode === 'tower');
   el.badgeStory.textContent = `${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length}`;
   if (!preview && renderer.setLobbyWeapon) renderer.setLobbyWeapon(save.selectedWeapon || 'fists');
   if (renderer.setIdleEmotes) renderer.setIdleEmotes(EMOTES.filter((e) => ownsEmote(save, e.id)).map((e) => e.id));
@@ -433,7 +429,7 @@ function syncHomeUI() {
     document.getElementById('home-embers').textContent = formatInt(save.embers || 0);
   }
 
-  for (const btn of el.modeSelector.querySelectorAll('.mode-pill')) {
+  for (const btn of el.modeSelector ? el.modeSelector.querySelectorAll('.mode-pill') : []) {
     const m = btn.dataset.mode;
     const on = m === selMode || (m === 'endless' && selMode === 'hardcore');
     btn.classList.toggle('active', on);
@@ -475,6 +471,8 @@ function openDrawer(kind, subTab) {
     story: ['MEMORY ARCHIVE', 'STORY'],
     ranks: ['RECORDS · DAILY DRIFT', 'RANKS'],
     profile: ['LEVEL · RECORDS · HELL BOARD', 'PROFILE'],
+    modes: ['HOW TO PLAY THIS RUN', 'MODES'],
+    wallet: ['LUMENS · EMBERS · STREAK', 'WALLET'],
   };
   if (kind === 'hangar') {
     activeSubTab = subTab || 'craft';
@@ -488,8 +486,8 @@ function openDrawer(kind, subTab) {
     el.drawerTitle.textContent = heads[kind][1];
   } else {
     activeSubTab = 'settings';
-    el.drawerEyebrow.textContent = 'MOBILE & GRAPHICS';
-    el.drawerTitle.textContent = 'CONTROLS & HD';
+    el.drawerEyebrow.textContent = 'SOUND · CONTROLS · GRAPHICS';
+    el.drawerTitle.textContent = 'SETTINGS';
   }
   el.drawerBackdrop.classList.remove('hidden');
   renderDrawer();
@@ -572,6 +570,12 @@ function renderDrawer() {
   } else if (activeDrawer === 'worlds') {
     el.drawerTabs.classList.add('hidden');
     renderWorlds();
+  } else if (activeDrawer === 'modes') {
+    el.drawerTabs.classList.add('hidden');
+    renderModesPage();
+  } else if (activeDrawer === 'wallet') {
+    el.drawerTabs.classList.add('hidden');
+    renderWalletPage();
   } else if (activeDrawer === 'ranks' || activeDrawer === 'profile') {
     // the profile holds your records and the hell board
     el.drawerTabs.classList.remove('hidden');
@@ -593,6 +597,67 @@ function renderDrawer() {
     el.drawerTabs.classList.add('hidden');
     renderSettingsPanel();
   }
+}
+
+// --- MODES and WALLET pages (owner 2026-11-30: a simpler lobby, pages for the rest) ---
+
+/** MODES: every way to play, one card each. Tap a card to pick it; HARDCORE is a switch on ENDLESS. */
+function renderModesPage() {
+  const sel = save.selectedMode;
+  const best = (d) => `BEST <strong>${formatInt(d)}</strong>`;
+  const modes = [
+    { id: 'endless', name: 'ENDLESS', desc: '3 hull cells. A fall drops you into the Underdrift: win the fight to come back.', stat: `${best(save.bestScore)} · ${formatDistance(save.bestDistance)}`, on: sel === 'endless' || sel === 'hardcore' },
+    { id: 'daily', name: 'DAILY', desc: `The same track for everyone today (${getTodayKey()}).`, stat: `${best(save.dailyBestScore)}` },
+    { id: 'zen', name: 'ZEN', desc: 'No damage. Explore the sectors and the real worlds, read the story.', stat: '' },
+  ];
+  if (hellGroundOpen()) modes.push({ id: 'tower', name: 'HELL GROUND', desc: '100 floors of demons, 3 cells a floor, a boss every 10. How high can you climb?', stat: `BEST FLOOR <strong>${save.towerBest || 0}</strong>`, hell: true });
+  const odNeed = GAME_MODES.overdrive && GAME_MODES.overdrive.requiresStory;
+  const odOpen = !odNeed || (save.unlockedStoryIds || []).includes(odNeed);
+  modes.push({ id: 'overdrive', name: 'OVERDRIVE', desc: odOpen ? 'Starts deep, harder, shifted colours.' : 'Unlocks with the last chapter of the story.', stat: '', locked: !odOpen });
+  const list = document.createElement('div');
+  list.className = 'mode-cards';
+  for (const m of modes) {
+    const c = document.createElement('div');
+    c.className = `mode-card ${m.on || sel === m.id ? 'on' : ''} ${m.hell ? 'hell' : ''} ${m.locked ? 'locked' : ''}`;
+    c.dataset.mode = m.id;
+    c.setAttribute('role', 'button');
+    c.tabIndex = 0;
+    c.innerHTML = `<div class="mode-card-top"><strong>${m.name}</strong>${m.on || sel === m.id ? '<span class="badge-chip equipped">SELECTED</span>' : m.locked ? '<span class="badge-chip">LOCKED</span>' : ''}</div><p>${m.desc}</p>${m.stat ? `<div class="mode-card-stat">${m.stat}</div>` : ''}`;
+    if (m.id === 'endless') {
+      const hc = document.createElement('button');
+      hc.type = 'button';
+      hc.id = 'btn-mode';
+      hc.className = `hc-toggle ${sel === 'hardcore' ? 'on' : ''}`;
+      hc.setAttribute('aria-pressed', String(sel === 'hardcore'));
+      hc.innerHTML = '<i aria-hidden="true"></i>HARDCORE · one hit ends it · 2x Lumens';
+      hc.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectMode(save.selectedMode === 'hardcore' ? 'endless' : 'hardcore');
+        renderDrawer();
+      });
+      c.appendChild(hc);
+    }
+    const pick = () => {
+      if (m.locked) return selectMode(m.id);
+      if (selectMode(m.id === 'endless' && sel === 'hardcore' ? 'hardcore' : m.id)) closeDrawer();
+    };
+    c.addEventListener('click', pick);
+    c.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') pick();
+    });
+    list.appendChild(c);
+  }
+  el.drawerBody.appendChild(list);
+  renderEventCard();
+}
+
+/** WALLET: what you have and where it comes from. */
+function renderWalletPage() {
+  const streak = save.streak?.count || 0;
+  card(`<div class="wallet-row"><i class="lm" aria-hidden="true"></i><div><div class="mission-title">LUMENS · ${formatInt(save.shardsWallet)}</div><div class="mission-desc">Earned on every run. Spend them in the Wardrobe, the Garage and on emotes.</div></div></div>`);
+  card(`<div class="wallet-row"><i class="em" aria-hidden="true"></i><div><div class="mission-title">EMBERS · ${formatInt(save.embers || 0)}</div><div class="mission-desc">Only from fights in the Underdrift and Hell Ground. Spend them in the Armory.</div></div></div>`);
+  card(`<div class="wallet-row"><svg class="wallet-flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 4 5 4 9a4 4 0 0 1-8 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 0-8z"/></svg><div><div class="mission-title">DAILY STREAK · ${streak} DAY${streak === 1 ? '' : 'S'}</div><div class="mission-desc">Play every day for bonus Lumens; the bonus grows with the streak.</div></div></div>`);
+  card(`<div class="wallet-row"><span class="wallet-board" aria-hidden="true"></span><div><div class="mission-title">BOARD CHARGES · ${save.boardCharges || 0}</div><div class="mission-desc">Double-tap in a run to ride the Drift Board (it takes one hit). More in the Garage.</div></div></div>`);
 }
 
 // --- M4 drawer panels ---
@@ -2719,7 +2784,7 @@ function handleCrashOverlay(snap) {
   if ((engine.hellTrips || 0) > 0 && snap.mode !== 'tower' && !(save.flags && save.flags.hellGround)) {
     save = { ...save, flags: { ...(save.flags || {}), hellGround: true } };
     persistSave(save);
-    setTimeout(() => showToast('HELL GROUND UNLOCKED: pick it in the run panel and climb the 100-floor tower.'), 900);
+    setTimeout(() => showToast('HELL GROUND UNLOCKED: tap MODE in the lobby and climb the 100-floor tower.'), 900);
   }
   if (snap.mode === 'tower') {
     for (const [floor, rw] of Object.entries(TOWER_REWARDS)) {
@@ -3358,9 +3423,15 @@ document.getElementById('photo-share').addEventListener('click', () => {
   stage.addEventListener('pointercancel', end);
   stage.addEventListener('wheel', (e) => renderer.photoZoom(e.deltaY > 0 ? 1.08 : 0.92), { passive: true });
 }
-document.getElementById('event-chip').addEventListener('click', () => {
+document.getElementById('btn-modes').addEventListener('click', () => {
   audio.playUiTap();
-  openDrawer('missions', 'missions');
+  haptics.trigger('uiTap');
+  openDrawer('modes');
+});
+document.getElementById('btn-wallet').addEventListener('click', () => {
+  audio.playUiTap();
+  haptics.trigger('uiTap');
+  openDrawer('wallet');
 });
 document.getElementById('btn-dress-done').addEventListener('click', closeDressingRoom);
 document.getElementById('btn-dress-reset').addEventListener('click', () => {
@@ -3445,16 +3516,14 @@ document.getElementById('emote-buy').addEventListener('click', () => {
 });
 el.btnNextCraft.addEventListener('click', () => cycleUnlockedCraft(1));
 
-el.modeSelector.addEventListener('click', (e) => {
-  const pill = e.target.closest('.mode-pill');
-  if (!pill) return;
-  const mode = pill.dataset.mode;
-  if (!GAME_MODES[mode]) return;
+/** Picks a mode (from the MODES page). */
+function selectMode(mode) {
+  if (!GAME_MODES[mode]) return false;
   const need = GAME_MODES[mode].requiresStory;
   if (need && !(save.unlockedStoryIds || []).includes(need)) {
     showToast('OVERDRIVE unlocks with the last chapter, LAST LIGHT (45:00).');
     audio.playUiTap();
-    return;
+    return false;
   }
   save = { ...save, selectedMode: mode };
   persistSave(save);
@@ -3462,7 +3531,8 @@ el.modeSelector.addEventListener('click', (e) => {
   haptics.trigger('uiTap');
   applyAllPreferences();
   syncHomeUI();
-});
+  return true;
+}
 
 el.btnOpenHangar.addEventListener('click', () => {
   audio.playUiTap();
@@ -3489,21 +3559,11 @@ bindTab(el.tabStory, 'story');
 bindTab(el.tabRanks, 'ranks');
 bindTab(el.btnProfile, 'profile');
 el.lobbyTap.addEventListener('click', () => {
-  if (!el.modeSelector.classList.contains('hidden')) {
-    el.modeSelector.classList.add('hidden');
-    el.btnMode.setAttribute('aria-expanded', 'false');
+  if (emoteState.open) {
+    setEmotePicker(false);
     return;
   }
   launchNewRun();
-});
-el.btnMode.addEventListener('click', () => {
-  // HARDCORE switch on ENDLESS: one hit ends it, 2x Lumens
-  save = { ...save, selectedMode: save.selectedMode === 'hardcore' ? 'endless' : 'hardcore' };
-  persistSave(save);
-  audio.playUiTap();
-  haptics.trigger('uiTap');
-  applyAllPreferences();
-  syncHomeUI();
 });
 el.btnWarningOk.addEventListener('click', () => {
   save = { ...save, flags: { ...(save.flags || {}), warningSeen: true } };

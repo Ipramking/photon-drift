@@ -12,6 +12,7 @@ import {
   WORLD_THEMES,
   WEAPONS,
   WEAPON_CAPS,
+  GEAR_ITEMS,
   getTodayKey,
   sanitizeWeaponUps,
   weaponUpgradeCost,
@@ -62,6 +63,7 @@ export function createDefaultSave() {
     unlockedWeapons: ['fists'],
     selectedWeapon: 'fists',
     weaponUps: {}, // Armory levels per weapon (M11)
+    unlockedGear: [], // runner gear bought (M11)
     unlockedPalettes: ['cyber', 'solar'],
     unlockedThemes: ['auto', 'neon', 'snow', 'desert'],
     unlockedStoryIds: [],
@@ -163,6 +165,7 @@ export function loadSave() {
         : BOARD_RIDE.startCharges,
       unlockedTrails: safeArray(p.unlockedTrails, def.unlockedTrails),
       unlockedWeapons: safeArray(p.unlockedWeapons, def.unlockedWeapons).filter((id) => WEAPON_CATALOG[id]),
+      unlockedGear: Array.isArray(p.unlockedGear) ? p.unlockedGear.filter((id) => GEAR_ITEMS[id]) : [],
       weaponUps: Object.fromEntries(WEAPONS.map((w) => [w.id, sanitizeWeaponUps(w.id, p.weaponUps && p.weaponUps[w.id])])),
       selectedWeapon:
         WEAPON_CATALOG[p.selectedWeapon] && (Array.isArray(p.unlockedWeapons) ? p.unlockedWeapons : []).includes(p.selectedWeapon) ? p.selectedWeapon : 'fists',
@@ -294,6 +297,17 @@ export function upgradeWeapon(save, weaponId, track) {
   const next = { ...save, embers: save.embers - cost, weaponUps: { ...(save.weaponUps || {}), [weaponId]: { ...ups, [track]: ups[track] + 1 } } };
   persistSave(next);
   return { save: next, ok: true, cost };
+}
+
+/** Runner gear (M11): bought once with Lumens, worn by any runner. */
+export function buyGear(save, id) {
+  const item = GEAR_ITEMS[id];
+  if (!item) return { save, ok: false, reason: 'invalid' };
+  if ((save.unlockedGear || []).includes(id)) return { save, ok: true, action: 'owned' };
+  if (save.shardsWallet < item.cost) return { save, ok: false, reason: 'insufficient_shards', cost: item.cost };
+  const next = { ...save, shardsWallet: save.shardsWallet - item.cost, unlockedGear: [...(save.unlockedGear || []), id] };
+  persistSave(next);
+  return { save: next, ok: true, action: 'unlocked' };
 }
 
 export function buyBoardCharge(save) {

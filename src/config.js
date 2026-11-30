@@ -240,7 +240,26 @@ export const OUTFIT_STYLE_OPTIONS = {
   pants: [{ id: 0, name: 'SHORTS' }, { id: 1, name: 'LONG' }],
   pattern: [{ id: 0, name: 'PLAIN' }, { id: 1, name: 'PANELS' }, { id: 2, name: 'STRIPES' }, { id: 3, name: 'CAMO' }],
 };
+// Runner gear (M11): built in code (src/render3d/gear.js), bought with Lumens, coloured per runner.
+export const GEAR_ITEMS = {
+  cap: { id: 'cap', slot: 'head', name: 'STREET CAP', cost: 90 },
+  beanie: { id: 'beanie', slot: 'head', name: 'BEANIE', cost: 70, hidesHair: true },
+  helmet: { id: 'helmet', slot: 'head', name: 'RACE HELMET', cost: 240, hidesHair: true },
+  headphones: { id: 'headphones', slot: 'head', name: 'HEADPHONES', cost: 150 },
+  shades: { id: 'shades', slot: 'face', name: 'SHADES', cost: 80 },
+  visor: { id: 'visor', slot: 'face', name: 'CYBER VISOR', cost: 180 },
+  mask: { id: 'mask', slot: 'face', name: 'RUNNER MASK', cost: 120 },
+  backpack: { id: 'backpack', slot: 'back', name: 'BACKPACK', cost: 110 },
+  jetpack: { id: 'jetpack', slot: 'back', name: 'JETPACK', cost: 320 },
+  cape: { id: 'cape', slot: 'back', name: 'CAPE', cost: 260 },
+};
+export const GEAR_SLOTS = [
+  { id: 'head', name: 'HEAD' },
+  { id: 'face', name: 'FACE' },
+  { id: 'back', name: 'BACK' },
+];
 const OUTFIT_BASE = {
+  head: 'none', face: 'none', back: 'none', gearColor: '#1b1d24',
   sleeve: 2, pants: 1, gloves: false, boots: false, collar: false, pattern: 1,
   top: '#1b2a4a', bottom: '#14161f', shoes: '#e8eef8', gloveColor: '#14161f', accent: '#00f5ff',
   hair: 'hair_buzzed', hairColor: '#1c1410', skin: 't5',
@@ -261,7 +280,8 @@ export function sanitizeOutfit(runnerId, o = {}) {
   const d = defaultOutfit(runnerId);
   const pick = (v, ok) => (ok(v) ? v : undefined);
   const out = { ...d };
-  for (const k of ['top', 'bottom', 'shoes', 'gloveColor', 'accent', 'hairColor']) out[k] = pick(o[k], (v) => typeof v === 'string' && HEX.test(v)) ?? d[k];
+  for (const k of ['top', 'bottom', 'shoes', 'gloveColor', 'accent', 'hairColor', 'gearColor']) out[k] = pick(o[k], (v) => typeof v === 'string' && HEX.test(v)) ?? d[k];
+  for (const slot of ['head', 'face', 'back']) out[slot] = GEAR_ITEMS[o[slot]] && GEAR_ITEMS[o[slot]].slot === slot ? o[slot] : 'none';
   for (const k of ['gloves', 'boots', 'collar']) out[k] = typeof o[k] === 'boolean' ? o[k] : d[k];
   out.sleeve = [0, 1, 2].includes(o.sleeve) ? o.sleeve : d.sleeve;
   out.pants = [0, 1].includes(o.pants) ? o.pants : d.pants;

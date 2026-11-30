@@ -36,6 +36,8 @@ import {
   weaponMaxLevel,
   weaponUpgradeCost,
   sanitizeWeaponUps,
+  GEAR_ITEMS,
+  GEAR_SLOTS,
 } from './config.js';
 import { ACHIEVEMENTS, levelFromXp } from './progression.js';
 import { TUTORIAL_STEPS } from './patterns.js';
@@ -73,6 +75,7 @@ import {
   recordRunResult,
   unlockOrEquipItem,
   upgradeWeapon,
+  buyGear,
 } from './storage.js';
 
 const el = {
@@ -2027,6 +2030,7 @@ const DRESS_TABS = [
   { id: 'colours', label: 'COLOURS' },
   { id: 'hair', label: 'HAIR' },
   { id: 'skin', label: 'SKIN' },
+  { id: 'gear', label: 'GEAR' },
 ];
 
 function dressOutfit() {
@@ -2060,6 +2064,7 @@ function openDressingRoom(runnerId) {
 }
 
 function closeDressingRoom() {
+  stripUnboughtGear();
   dressingState.open = false;
   renderer.setDressingRoom(false);
   audio.playUiTap();
@@ -2134,7 +2139,7 @@ function renderDressingPanel() {
     b.dataset.dressTab = t.id;
     b.addEventListener('click', () => {
       dressingState.tab = t.id;
-      renderer.focusDressing(t.id === 'hair' || t.id === 'skin' ? 'head' : 'body');
+      renderer.focusDressing(t.id === 'hair' || t.id === 'skin' || t.id === 'gear' ? 'head' : 'body');
       audio.playUiTap();
       renderDressingPanel();
     });
@@ -2163,8 +2168,56 @@ function renderDressingPanel() {
       dressRow('STYLE', dressSeg(HAIR_STYLES.map((h) => ({ id: h.id, name: h.name })), o.hair, (v) => updateOutfit({ hair: v }), 'hair')),
       dressRow('COLOUR', dressSwatches(HAIR_COLORS, o.hairColor, (v) => updateOutfit({ hairColor: v }), 'hairColor'))
     );
+  } else if (dressingState.tab === 'gear') {
+    // tap to try it on; anything you have not bought shows a BUY bar and comes off when you leave
+    const owned = save.unlockedGear || [];
+    for (const slot of GEAR_SLOTS) {
+      const opts = [{ id: 'none', name: 'NONE' }, ...Object.values(GEAR_ITEMS).filter((g) => g.slot === slot.id).map((g) => ({ id: g.id, name: owned.includes(g.id) ? g.name : `${g.name} · ${g.cost}` }))];
+      body.append(dressRow(slot.name, dressSeg(opts, o[slot.id], (v) => updateOutfit({ [slot.id]: v }), slot.id)));
+    }
+    body.append(dressRow('GEAR COLOUR', dressSwatches(OUTFIT_COLORS, o.gearColor, (v) => updateOutfit({ gearColor: v }), 'gearColor')));
+    const trying = GEAR_SLOTS.map((s) => o[s.id]).filter((id) => GEAR_ITEMS[id] && !owned.includes(id));
+    for (const id of trying) {
+      const item = GEAR_ITEMS[id];
+      const bar = document.createElement('div');
+      bar.className = 'store-bar';
+      bar.innerHTML = `<div class="store-bar-info"><strong>${item.name}</strong><small>Trying it on · costs ${item.cost} Lumens</small></div><button class="btn-primary store-action" type="button" data-buy-gear="${id}">BUY · <i class="lm" aria-hidden="true"></i> ${item.cost}</button>`;
+      bar.querySelector('button').addEventListener('click', () => {
+        const res = buyGear(save, id);
+        if (res.ok) {
+          save = res.save;
+          audio.playUnlockChime();
+          haptics.trigger('powerup');
+          syncHomeUI();
+          renderDressingPanel();
+        } else showToast(`Not enough Lumens (needs ${res.cost}).`);
+      });
+      body.append(bar);
+    }
   } else {
     body.append(dressRow('SKIN TONE', dressSwatches(SKIN_TONES, o.skin, (v) => updateOutfit({ skin: v }), 'skin')));
+  }
+}
+
+/** Gear you only tried on comes off when you leave the dressing room. */
+function stripUnboughtGear() {
+  const owned = save.unlockedGear || [];
+  const outfits = { ...(save.outfits || {}) };
+  let changed = false;
+  for (const [rid, o] of Object.entries(outfits)) {
+    const next = { ...o };
+    for (const s of GEAR_SLOTS) {
+      if (next[s.id] && next[s.id] !== 'none' && !owned.includes(next[s.id])) {
+        next[s.id] = 'none';
+        changed = true;
+      }
+    }
+    outfits[rid] = next;
+    if (changed) setOutfit(rid, next);
+  }
+  if (changed) {
+    save = { ...save, outfits };
+    persistSave(save);
   }
 }
 // Warning -> intro story -> tutorial run -> lobby. Each step is remembered in save.flags.

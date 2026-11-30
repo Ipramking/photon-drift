@@ -314,6 +314,7 @@ export function createRunner(runnerId, opts = {}) {
     }
     state.bodyMaterial.color.set(tone.tint);
     await setHair(o.hair, o.hairColor);
+    setGear(o);
   }
 
   const ready = Promise.all([loadGltf(spec.body), loadClips()]).then(async ([bodyGltf, clips]) => {
@@ -357,6 +358,50 @@ export function createRunner(runnerId, opts = {}) {
     play(opts.studio ? 'idle' : opts.lobby ? 'idleArms' : 'idle', 0);
     return true;
   });
+
+  // ---- gear (M11): each piece hangs from its bone, lined up with the body in the rest pose
+  const gear = { key: '', holders: [] };
+  function boneHolder(boneName) {
+    const bone = state.skeleton && state.skeleton.getBoneByName(boneName);
+    if (!bone) return null;
+    const bones = state.skeleton.bones;
+    const saved = bones.map((b) => [b.position.clone(), b.quaternion.clone(), b.scale.clone()]);
+    state.skeleton.pose();
+    group.updateWorldMatrix(true, true);
+    const qb = bone.getWorldQuaternion(new THREE.Quaternion());
+    const qf = group.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
+    const ws = bone.getWorldScale(new THREE.Vector3());
+    const gs = group.getWorldScale(new THREE.Vector3());
+    const holder = new THREE.Group();
+    holder.quaternion.copy(qb.invert().multiply(qf));
+    holder.scale.setScalar(gs.x / Math.max(1e-6, ws.x));
+    bones.forEach((b, i) => {
+      b.position.copy(saved[i][0]);
+      b.quaternion.copy(saved[i][1]);
+      b.scale.copy(saved[i][2]);
+    });
+    bone.add(holder);
+    return holder;
+  }
+  function setGear(o) {
+    if (!state.loaded || !state.skeleton) return;
+    const key = `${o.head}|${o.face}|${o.back}|${o.gearColor}|${o.accent}`;
+    if (key === gear.key) return;
+    gear.key = key;
+    for (const h of gear.holders) h.parent && h.parent.remove(h);
+    gear.holders = [];
+    let hideHair = false;
+    for (const slot of ['head', 'face', 'back']) {
+      const piece = buildGear(o[slot], o.gearColor || '#1b1d24', o.accent || '#00f5ff');
+      if (!piece) continue;
+      const holder = boneHolder(GEAR_SLOT_BONE[slot]);
+      if (!holder) continue;
+      holder.add(piece);
+      gear.holders.push(holder);
+      if (GEAR_ITEMS[o[slot]] && GEAR_ITEMS[o[slot]].hidesHair) hideHair = true;
+    }
+    for (const m of state.hairMeshes) m.visible = !hideHair;
+  }
 
   function fightClip(weapon, step, heavy) {
     if (weapon.kind === 'ranged') return 'pistolShoot';
@@ -558,3 +603,5 @@ export function createRunner(runnerId, opts = {}) {
 
 /** Real boards live in boards.js (owner 2026-11-29). */
 export { buildBoard } from './boards.js';
+import { GEAR_SLOT_BONE, buildGear } from './gear.js';
+import { GEAR_ITEMS } from '../config.js';

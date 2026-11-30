@@ -1707,3 +1707,67 @@ export const HELL_POWERS = {
 };
 export const HELL_POWER_IDS = Object.keys(HELL_POWERS);
 export const HELL_SLOTS = 3;
+
+// ---------------------------------------------------------------- M11: the Armory (weapon upgrades)
+// Four tracks per weapon, paid in Embers. Every level costs more than the last, so maxing takes
+// weeks, and the caps differ: not every weapon can be pushed far (owner rule). A weapon maxed on
+// every track unlocks its special.
+export const WEAPON_TRACKS = [
+  { id: 'damage', name: 'DAMAGE', per: 0.12, desc: '+12% damage a level' },
+  { id: 'speed', name: 'SPEED', per: 0.07, desc: '7% quicker swings and shots a level' },
+  { id: 'reach', name: 'REACH', per: 0.06, desc: '+6% reach a level' },
+  { id: 'precision', name: 'PRECISION', per: 0.03, desc: '+3% headshot chance a level' },
+];
+export const WEAPON_CAPS = {
+  fists: { damage: 2, speed: 1, reach: 1, precision: 1 },
+  bat: { damage: 3, speed: 2, reach: 2, precision: 1 },
+  spear: { damage: 3, speed: 2, reach: 3, precision: 2 },
+  katana: { damage: 4, speed: 3, reach: 2, precision: 3 },
+  pistol: { damage: 3, speed: 3, reach: 2, precision: 4 },
+  cannon: { damage: 5, speed: 3, reach: 3, precision: 4 },
+};
+export const WEAPON_SPECIALS = {
+  fists: { name: 'IRON KNUCKLES', desc: 'The third punch of a combo knocks demons down' },
+  bat: { name: 'HOME RUN', desc: 'Heavy swings knock down everything they hit' },
+  katana: { name: 'MOONCUT', desc: 'The third cut of a combo deals double' },
+  pistol: { name: 'OVERCHARGE', desc: 'Every shot pierces a second demon' },
+  spear: { name: 'SKEWER', desc: 'Heavy thrusts pierce three demons' },
+  cannon: { name: 'SUPERNOVA', desc: 'The splash is 50% wider' },
+};
+const WEAPON_UPGRADE_BASE = { fists: 15, bat: 25, katana: 35, pistol: 35, spear: 40, cannon: 50 };
+
+export function weaponMaxLevel(id) {
+  return Object.values(WEAPON_CAPS[id] || {}).reduce((s, v) => s + v, 0);
+}
+
+/** Cleans a weapon's upgrade levels against its caps. */
+export function sanitizeWeaponUps(id, ups = {}) {
+  const caps = WEAPON_CAPS[id] || {};
+  const out = {};
+  for (const t of WEAPON_TRACKS) out[t.id] = Math.max(0, Math.min(caps[t.id] || 0, Math.floor(Number(ups && ups[t.id]) || 0)));
+  return out;
+}
+
+/** Embers for the next level of any track: it grows with every level the weapon already has. */
+export function weaponUpgradeCost(id, ups) {
+  const owned = Object.values(sanitizeWeaponUps(id, ups)).reduce((s, v) => s + v, 0);
+  return Math.round((WEAPON_UPGRADE_BASE[id] || 30) * Math.pow(1.42, owned));
+}
+
+/** The weapon as it fights with its upgrades (and its special, once maxed). */
+export function upgradedWeapon(id, ups) {
+  const base = WEAPON_BY_ID[id] || WEAPON_BY_ID.fists;
+  const u = sanitizeWeaponUps(base.id, ups);
+  const caps = WEAPON_CAPS[base.id] || {};
+  const special = WEAPON_TRACKS.every((t) => u[t.id] >= (caps[t.id] || 0));
+  return {
+    ...base,
+    damage: base.damage * (1 + 0.12 * u.damage),
+    heavyDamage: base.heavyDamage * (1 + 0.12 * u.damage),
+    cooldown: base.cooldown * Math.pow(0.93, u.speed),
+    range: base.range * (1 + 0.06 * u.reach),
+    precision: base.precision + 0.03 * u.precision,
+    level: Object.values(u).reduce((s, v) => s + v, 0),
+    special,
+  };
+}

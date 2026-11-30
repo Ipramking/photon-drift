@@ -462,6 +462,8 @@ export function buildWeapon(id) {
   } else {
     return null; // fists: no model
   }
+  // how it sits in the right hand: blades across the fist, guns along the hand (tuned on screenshots)
+  g.userData.grip = id === 'pistol' || id === 'cannon' ? [-Math.PI / 2, 0, 0] : [Math.PI / 2, 0, 0];
   return g;
 }
 

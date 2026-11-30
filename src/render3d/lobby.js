@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createRunner, buildBoard } from './runner.js';
+import { buildWeapon } from './underworld3d.js';
 import { COMMON, FRAG_COMMON } from './shaders.js';
 
 // The lobby (GAME-DESIGN §11): a rooftop above Lumen at night. Your runner idles in the rain
@@ -540,6 +541,49 @@ export class LobbyScene {
   }
 
   // ---- photo mode (M8): orbit camera, held poses, sky colour ----
+  /** The equipped (or previewed) weapon floats over a small plinth beside the runner (M11). */
+  setWeapon(id) {
+    if (this.weaponId === id) return;
+    this.weaponId = id;
+    if (!this.weaponStand) {
+      const stand = new THREE.Group();
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.5, 18), new THREE.MeshStandardMaterial({ color: '#1a1c26', metalness: 0.7, roughness: 0.35 }));
+      plinth.position.y = 0.25;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.025, 8, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff7a3a').multiplyScalar(2), toneMapped: false }));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.5;
+      stand.add(plinth, ring);
+      stand.position.set(-1.75, 0, -1.3);
+      this.weaponStand = stand;
+      this.weaponPivot = new THREE.Group();
+      this.weaponPivot.position.y = 1.1;
+      stand.add(this.weaponPivot);
+      this.scene.add(stand);
+    }
+    while (this.weaponPivot.children.length) this.weaponPivot.remove(this.weaponPivot.children[0]);
+    const model = buildWeapon(id);
+    if (model) {
+      // centre it over the plinth, tipped a little
+      const box = new THREE.Box3().setFromObject(model);
+      const c = box.getCenter(new THREE.Vector3());
+      model.position.sub(c);
+      const holder = new THREE.Group();
+      holder.add(model);
+      holder.rotation.z = 0.35;
+      holder.scale.setScalar(1.25);
+      this.weaponPivot.add(holder);
+    }
+    this.weaponStand.visible = Boolean(model);
+    if (this.photoWeaponOn) this._holdWeapon(true);
+  }
+
+  _holdWeapon(on) {
+    this.photoWeaponOn = on;
+    const r = this.runners && this.runners[this.runnerId];
+    if (!r || !r.attachToHand) return;
+    r.attachToHand(on && this.weaponId && this.weaponId !== 'fists' ? buildWeapon(this.weaponId) : null);
+  }
+
   setPhoto(on) {
     this.photo = on ? { yaw: 0.35, pitch: 0.1, dist: 4.4 } : null;
     const r = this.runners[this.runnerId];
@@ -558,6 +602,10 @@ export class LobbyScene {
   }
 
   photoPose(name) {
+    // the WEAPON pose: the runner holds the weapon in a fighting stance
+    const weaponPose = name === 'weapon';
+    this._holdWeapon(weaponPose);
+    if (weaponPose) name = this.weaponId === 'pistol' || this.weaponId === 'cannon' ? 'pistolIdle' : 'swordIdle';
     const r = this.runners[this.runnerId];
     if (r && r.hold) r.hold(name);
   }

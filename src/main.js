@@ -29,6 +29,13 @@ import {
   WEAPON_BY_ID,
   WEAPONS,
   HELL_POWERS,
+  WEAPON_TRACKS,
+  WEAPON_CAPS,
+  WEAPON_SPECIALS,
+  upgradedWeapon,
+  weaponMaxLevel,
+  weaponUpgradeCost,
+  sanitizeWeaponUps,
 } from './config.js';
 import { ACHIEVEMENTS, levelFromXp } from './progression.js';
 import { TUTORIAL_STEPS } from './patterns.js';
@@ -65,6 +72,7 @@ import {
   purchaseUpgrade,
   recordRunResult,
   unlockOrEquipItem,
+  upgradeWeapon,
 } from './storage.js';
 
 const el = {
@@ -146,6 +154,7 @@ const el = {
   drawerShards: document.getElementById('drawer-shards'),
   drawerTabs: document.getElementById('drawer-tabs'),
   drawerBody: document.getElementById('drawer-body'),
+  drawerSheetEl: document.getElementById('drawer-sheet'),
   btnCloseDrawer: document.getElementById('btn-close-drawer'),
 
   // Pause
@@ -400,6 +409,7 @@ function syncHomeUI() {
   el.btnMode.classList.toggle('on', selMode === 'hardcore');
   el.btnMode.setAttribute('aria-pressed', String(selMode === 'hardcore'));
   el.badgeStory.textContent = `${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length}`;
+  if (!preview && renderer.setLobbyWeapon) renderer.setLobbyWeapon(save.selectedWeapon || 'fists');
   const emPill = document.getElementById('home-embers-pill');
   if (emPill) {
     emPill.classList.toggle('hidden', !((save.hellStats && save.hellStats.fights) || save.embers));
@@ -436,13 +446,16 @@ function syncScreens() {
 
 function openDrawer(kind, subTab) {
   activeDrawer = kind;
+  preview = null;
   const heads = {
-    hangar: ['BOARDS · LOOKS · WEAPONS', 'STORE'],
+    hangar: ['BOARDS · TRAILS · COLOURS', 'GARAGE'],
+    armory: ['WEAPONS · UPGRADES · EMBERS', 'ARMORY'],
+    worlds: ['SECTORS · REAL WORLDS', 'WORLDS'],
     missions: ['MISSIONS · TECH · ACHIEVEMENTS', 'MISSIONS'],
-    runners: ['THE DRIFTERS', 'RUNNERS'],
+    runners: ['RUNNERS · OUTFITS', 'WARDROBE'],
     story: ['MEMORY ARCHIVE', 'STORY'],
     ranks: ['RECORDS · DAILY DRIFT', 'RANKS'],
-    profile: ['LEVEL · STREAK · ACHIEVEMENTS', 'PROFILE'],
+    profile: ['LEVEL · RECORDS · HELL BOARD', 'PROFILE'],
   };
   if (kind === 'hangar') {
     activeSubTab = subTab || 'craft';
@@ -465,7 +478,12 @@ function openDrawer(kind, subTab) {
 
 function closeDrawer() {
   activeDrawer = null;
+  clearPreview();
   el.drawerBackdrop.classList.add('hidden');
+}
+
+function renderStoreBarSoon() {
+  queueMicrotask(renderStoreBar);
 }
 
 function renderDrawer() {
@@ -474,14 +492,13 @@ function renderDrawer() {
   el.drawerTabs.innerHTML = '';
   el.drawerBody.innerHTML = '';
 
+  renderStoreBarSoon();
   if (activeDrawer === 'hangar') {
     el.drawerTabs.classList.remove('hidden');
     const tabs = [
       { id: 'craft', label: 'BOARD' },
       { id: 'trail', label: 'TRAIL' },
       { id: 'palette', label: 'COLORS' },
-      { id: 'theme', label: 'WORLD' },
-      { id: 'weapon', label: 'WEAPONS' },
     ];
     for (const t of tabs) {
       const btn = document.createElement('button');
@@ -530,12 +547,29 @@ function renderDrawer() {
   } else if (activeDrawer === 'story') {
     el.drawerTabs.classList.add('hidden');
     renderStoryArchive();
-  } else if (activeDrawer === 'ranks') {
+  } else if (activeDrawer === 'armory') {
     el.drawerTabs.classList.add('hidden');
-    renderRanksPanel();
-  } else if (activeDrawer === 'profile') {
+    renderArmory();
+  } else if (activeDrawer === 'worlds') {
     el.drawerTabs.classList.add('hidden');
-    renderProfilePanel();
+    renderWorlds();
+  } else if (activeDrawer === 'ranks' || activeDrawer === 'profile') {
+    // the profile holds your records and the hell board
+    el.drawerTabs.classList.remove('hidden');
+    for (const t of [{ id: 'profile', label: 'PROFILE' }, { id: 'ranks', label: 'RECORDS' }]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `subtab-btn ${activeDrawer === t.id ? 'active' : ''}`;
+      btn.textContent = t.label;
+      btn.addEventListener('click', () => {
+        audio.playUiTap();
+        activeDrawer = t.id;
+        renderDrawer();
+      });
+      el.drawerTabs.appendChild(btn);
+    }
+    if (activeDrawer === 'ranks') renderRanksPanel();
+    else renderProfilePanel();
   } else {
     el.drawerTabs.classList.add('hidden');
     renderSettingsPanel();
@@ -587,20 +621,8 @@ function renderRunnersPanel() {
     btn.innerHTML = `<div class="select-card-top"><span class="select-card-name">${r.name}</span>${badge}</div>
       <div class="select-card-desc">${r.role}</div><div class="select-card-desc runner-perk">${r.perk}</div>
       <div class="select-card-desc runner-bio">${!r.bioUnlock || (save.unlockedStoryIds || []).includes(r.bioUnlock) ? r.bio || '' : `Story unlocks at ${formatChapterDepth(STORY_CHAPTERS.find((c) => c.id === r.bioUnlock) || STORY_CHAPTERS[0])} (${(STORY_CHAPTERS.find((c) => c.id === r.bioUnlock) || {}).title || ''})`}</div>`;
-    btn.addEventListener('click', () => {
-      const res = unlockOrEquipItem(save, 'runner', r.id);
-      if (res.ok) {
-        save = res.save;
-        if (res.action === 'unlocked') audio.playUnlockChime();
-        else audio.playUiTap();
-        haptics.trigger(res.action === 'unlocked' ? 'powerup' : 'uiTap');
-        applyAllPreferences();
-        syncHomeUI();
-        renderDrawer();
-      } else {
-        showToast(res.reason === 'story_locked' ? 'Echo joins you in the story at 35:00.' : `Not enough Lumens (needs ${res.cost}).`);
-      }
-    });
+    if (preview && preview.kind === 'runner' && preview.id === r.id) btn.classList.add('previewing');
+    btn.addEventListener('click', () => setPreview('runner', r.id));
     grid.appendChild(btn);
   }
   el.drawerBody.appendChild(grid);
@@ -857,6 +879,157 @@ function renderProfilePanel() {
   renderAchievementsList();
 }
 
+// ---------------------------------------------------------------- the hub (M11): preview first, then BUY or EQUIP
+let preview = null; // { kind, id }
+
+const PREVIEW_CATALOG = {
+  runner: () => ({ items: RUNNERS, owned: save.unlockedRunners, equipped: save.selectedRunner, currency: 'lm' }),
+  craft: () => ({ items: CRAFTS, owned: save.unlockedCrafts, equipped: save.selectedCraft, currency: 'lm' }),
+  trail: () => ({ items: TRAILS, owned: save.unlockedTrails, equipped: save.selectedTrail, currency: 'lm' }),
+  palette: () => ({ items: PHASE_PALETTES, owned: save.unlockedPalettes, equipped: save.selectedPalette, currency: 'lm' }),
+  theme: () => ({ items: WORLD_THEMES, owned: save.unlockedThemes, equipped: save.selectedTheme, currency: 'lm' }),
+  weapon: () => ({ items: WEAPON_BY_ID, owned: save.unlockedWeapons || ['fists'], equipped: save.selectedWeapon || 'fists', currency: 'em' }),
+};
+
+function setPreview(kind, id) {
+  audio.playUiTap();
+  haptics.trigger('uiTap');
+  preview = { kind, id };
+  applyPreview();
+  renderDrawer();
+}
+
+function applyPreview() {
+  applyAllPreferences();
+  renderer.previewWorld = null;
+  if (!preview) {
+    if (renderer.setLobbyWeapon) renderer.setLobbyWeapon(save.selectedWeapon || 'fists');
+    return;
+  }
+  const { kind, id } = preview;
+  if (kind === 'runner') engine.setPreviewLoadout({ runner: id });
+  else if (kind === 'craft') engine.setPreviewLoadout({ craft: id });
+  else if (kind === 'trail') engine.setPreviewLoadout({ trail: id });
+  else if (kind === 'palette') engine.setPreviewLoadout({ palette: id });
+  else if (kind === 'theme') {
+    engine.setPreviewLoadout({ theme: id });
+    const idx = WORLD_THEMES[id] && WORLD_THEMES[id].fixedBiomeIndex;
+    renderer.previewWorld = idx === null || idx === undefined ? null : { biomeIndex: idx };
+  } else if (kind === 'world') renderer.previewWorld = { real: id };
+  if (renderer.setLobbyWeapon) renderer.setLobbyWeapon(kind === 'weapon' ? id : save.selectedWeapon || 'fists');
+}
+
+function clearPreview() {
+  if (!preview && !renderer.previewWorld) return;
+  preview = null;
+  applyPreview();
+}
+
+function renderStoreBar() {
+  const bar = document.getElementById('store-bar');
+  const btn = document.getElementById('store-action');
+  const show = Boolean(preview);
+  bar.classList.toggle('hidden', !show);
+  el.drawerSheetEl.classList.toggle('previewing', ['runners', 'hangar', 'armory', 'worlds'].includes(activeDrawer));
+  if (!show) return;
+  const { kind, id } = preview;
+  if (kind === 'world') {
+    document.getElementById('store-bar-name').textContent = 'SNOW WORLD';
+    document.getElementById('store-bar-sub').textContent = 'A real world you run into in every run, from 2:30. Your snowboard comes with it.';
+    btn.textContent = 'IN EVERY RUN';
+    btn.disabled = true;
+    return;
+  }
+  const cat = PREVIEW_CATALOG[kind]();
+  const item = cat.items[id];
+  const owned = cat.owned.includes(id);
+  const equipped = cat.equipped === id;
+  const price = kind === 'weapon' ? item.price : item.cost;
+  document.getElementById('store-bar-name').textContent = item.name;
+  document.getElementById('store-bar-sub').textContent = equipped ? 'Equipped' : owned ? 'Yours: tap EQUIP to use it' : item.storyUnlock ? 'Unlocked by the story' : `Previewing · costs ${formatInt(price)} ${cat.currency === 'em' ? 'Embers' : 'Lumens'}`;
+  btn.disabled = equipped || (!owned && Boolean(item.storyUnlock));
+  btn.innerHTML = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : item.storyUnlock ? 'STORY' : `BUY · <i class="${cat.currency}" aria-hidden="true"></i> ${formatInt(price)}`;
+}
+
+function storeAction() {
+  if (!preview || preview.kind === 'world') return;
+  const res = unlockOrEquipItem(save, preview.kind, preview.id);
+  if (res.ok) {
+    save = res.save;
+    if (res.action === 'unlocked') audio.playUnlockChime();
+    else audio.playUiTap();
+    haptics.trigger(res.action === 'unlocked' ? 'powerup' : 'uiTap');
+    applyPreview();
+    syncHomeUI();
+    renderDrawer();
+  } else {
+    haptics.trigger('duck');
+    if (res.reason === 'insufficient_embers') showToast(`Not enough Embers (needs ${res.cost}). Earn them by defeating demons in the Underdrift.`);
+    else if (res.reason === 'insufficient_shards') showToast(`Not enough Lumens (needs ${res.cost}).`);
+    else if (res.reason === 'story_locked') showToast('Unlocked by the story.');
+  }
+}
+
+/** ARMORY: the weapons, then the upgrade tracks of the one you look at. */
+function renderArmory() {
+  const note = document.createElement('div');
+  note.className = 'controls-help';
+  note.innerHTML = `Weapons fight in the Underdrift. They cost <strong>EMBERS</strong>, earned only there. You have <i class="em" aria-hidden="true"></i> <strong>${formatInt(save.embers || 0)}</strong>.`;
+  el.drawerBody.appendChild(note);
+  renderHangarGrid('weapon');
+  const id = preview && preview.kind === 'weapon' ? preview.id : save.selectedWeapon || 'fists';
+  if (!(save.unlockedWeapons || []).includes(id)) return;
+  const ups = sanitizeWeaponUps(id, (save.weaponUps || {})[id]);
+  const w = upgradedWeapon(id, ups);
+  const cost = weaponUpgradeCost(id, ups);
+  const sp = WEAPON_SPECIALS[id];
+  const panel = document.createElement('div');
+  panel.className = 'mission-card armory-panel';
+  panel.innerHTML = `<div class="mission-title">UPGRADE · ${WEAPON_BY_ID[id].name} · LV ${w.level}/${weaponMaxLevel(id)}</div>
+    <div class="mission-desc">Next level costs <i class="em" aria-hidden="true"></i> <strong>${formatInt(cost)}</strong>. Each level costs more than the last.</div>
+    ${WEAPON_TRACKS.map((t) => {
+      const cap = WEAPON_CAPS[id][t.id];
+      const lv = ups[t.id];
+      const pips = Array.from({ length: cap }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+      return `<div class="up-row"><div><strong>${t.name}</strong><small>${t.desc}</small><span class="up-pips">${pips}</span></div>
+        <button class="seg-btn ${lv < cap ? 'active' : ''}" data-up="${t.id}" type="button" ${lv >= cap ? 'disabled' : ''}>${lv >= cap ? 'MAX' : 'UPGRADE'}</button></div>`;
+    }).join('')}
+    <div class="up-special ${w.special ? 'on' : ''}"><strong>${sp.name}</strong><small>${sp.desc}</small><em>${w.special ? 'ACTIVE' : 'UNLOCKS WHEN EVERY TRACK IS MAXED'}</em></div>`;
+  for (const b of panel.querySelectorAll('[data-up]')) {
+    b.addEventListener('click', () => {
+      const res = upgradeWeapon(save, id, b.dataset.up);
+      if (res.ok) {
+        save = res.save;
+        audio.playUnlockChime();
+        haptics.trigger('powerup');
+        syncHomeUI();
+        renderDrawer();
+      } else if (res.reason === 'insufficient_embers') showToast(`Not enough Embers (needs ${formatInt(res.cost)}).`);
+    });
+  }
+  el.drawerBody.appendChild(panel);
+}
+
+/** WORLDS: tap any sector or real world to fly through it live, then equip a sector to always run there. */
+function renderWorlds() {
+  const note = document.createElement('div');
+  note.className = 'controls-help';
+  note.innerHTML = 'Tap a world to fly through it. <strong>INTERTWINE</strong> runs through every sector; any other sector you equip is the only one you run in.';
+  el.drawerBody.appendChild(note);
+  renderHangarGrid('theme');
+  const head = document.createElement('div');
+  head.className = 'settings-section';
+  head.textContent = 'REAL WORLDS';
+  el.drawerBody.appendChild(head);
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = `select-card ${preview && preview.kind === 'world' ? 'previewing' : ''}`;
+  card.dataset.itemId = 'snowworld';
+  card.innerHTML = '<div class="select-card-top"><span class="select-card-name">SNOW WORLD</span><span class="badge-chip owned">IN EVERY RUN</span></div><div class="select-card-desc">Pine forests, cabins, ski lifts. You ride a snowboard here.</div>';
+  card.addEventListener('click', () => setPreview('world', 'snow'));
+  el.drawerBody.appendChild(card);
+}
+
 function renderHangarGrid(category) {
   const grid = document.createElement('div');
   grid.className = 'item-grid';
@@ -868,7 +1041,7 @@ function renderHangarGrid(category) {
     theme: { items: Object.values(WORLD_THEMES), unlocked: save.unlockedThemes, selected: save.selectedTheme },
     weapon: { items: WEAPONS.map((w) => ({ ...w, cost: w.price })), unlocked: save.unlockedWeapons || ['fists'], selected: save.selectedWeapon || 'fists' },
   };
-  if (category === 'weapon') {
+  if (category === 'weapon' && false) {
     const note = document.createElement('div');
     note.className = 'controls-help';
     note.innerHTML = `<strong>THE UNDERDRIFT:</strong> weapons are for the fights after a fall, and they cost <strong>EMBERS</strong>, which you only earn there (one per kill and more for elites and headshots). You have <i class="em" aria-hidden="true"></i> <strong>${formatInt(save.embers || 0)}</strong>.`;
@@ -885,9 +1058,11 @@ function renderHangarGrid(category) {
     card.className = `select-card ${isEquipped ? 'equipped' : ''} ${!isUnlocked ? 'locked' : ''}`;
     card.dataset.itemId = item.id;
 
+    if (preview && preview.kind === category && preview.id === item.id) card.classList.add('previewing');
     let badgeHtml = '';
-    if (isEquipped) badgeHtml = '<span class="badge-chip equipped">EQUIPPED</span>';
-    else if (isUnlocked) badgeHtml = '<span class="badge-chip owned">SELECT</span>';
+    const lvl = category === 'weapon' && isUnlocked ? upgradedWeapon(item.id, (save.weaponUps || {})[item.id]).level : 0;
+    if (isEquipped) badgeHtml = `<span class="badge-chip equipped">${category === 'weapon' ? `LV ${lvl}/${weaponMaxLevel(item.id)} · ` : ''}EQUIPPED</span>`;
+    else if (isUnlocked) badgeHtml = `<span class="badge-chip owned">${category === 'weapon' ? `LV ${lvl}/${weaponMaxLevel(item.id)}` : 'OWNED'}</span>`;
     else badgeHtml = `<span class="badge-chip cost${category === 'weapon' ? ' ember' : ''}"><i class="${category === 'weapon' ? 'em' : 'lm'}" aria-hidden="true"></i> ${item.cost}</span>`;
 
     let extraHtml = '';
@@ -922,22 +1097,7 @@ function renderHangarGrid(category) {
       ${extraHtml}
     `;
 
-    card.addEventListener('click', () => {
-      const res = unlockOrEquipItem(save, category, item.id);
-      if (res.ok) {
-        save = res.save;
-        if (res.action === 'unlocked') audio.playUnlockChime();
-        else audio.playUiTap();
-        haptics.trigger(res.action === 'unlocked' ? 'powerup' : 'uiTap');
-        applyAllPreferences();
-        syncHomeUI();
-        renderDrawer();
-      } else {
-        haptics.trigger('duck');
-        if (res.reason === 'insufficient_embers') showToast(`Not enough Embers (needs ${res.cost}). Earn them by defeating demons in the Underdrift.`);
-        else if (res.reason === 'insufficient_shards') showToast(`Not enough Lumens (needs ${res.cost}).`);
-      }
-    });
+    card.addEventListener('click', () => setPreview(category, item.id));
 
     grid.appendChild(card);
   }
@@ -1761,6 +1921,7 @@ const PHOTO_POSES = [
   ['crouch', 'CROUCH'],
   ['sprint', 'SPRINT'],
   ['jumpLoop', 'MID-AIR'],
+  ['weapon', 'WITH WEAPON'],
 ];
 const PHOTO_SKIES = [
   [0, 'NIGHT'],
@@ -2151,6 +2312,7 @@ function launchNewRun(courseId = null) {
     mode: save.selectedMode,
     course: courseId,
     weapon: save.selectedWeapon || 'fists',
+    weaponUps: (save.weaponUps || {})[save.selectedWeapon || 'fists'],
     eventWeek: getWeekKey(),
     craft: save.selectedCraft,
     runner: save.selectedRunner,
@@ -3100,6 +3262,9 @@ function bindTab(btn, kind, sub) {
   });
 }
 bindTab(el.tabRunners, 'runners');
+bindTab(document.getElementById('tab-armory'), 'armory');
+bindTab(document.getElementById('tab-worlds'), 'worlds');
+document.getElementById('store-action').addEventListener('click', storeAction);
 bindTab(el.tabStory, 'story');
 bindTab(el.tabRanks, 'ranks');
 bindTab(el.btnProfile, 'profile');

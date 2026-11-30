@@ -1211,3 +1211,23 @@ test('hell crystals: rare red crystals appear in runs and fill the 3 hell slots'
   assert.ok(crystals >= 2, `crystals seen: ${crystals}`);
   assert.ok(e.hellItems.length >= 1 && e.hellItems.length <= 3, 'picked into the hell slots');
 });
+
+test('armory: upgrades cost Embers, respect caps, make the weapon stronger, travel in the replay', async () => {
+  const { upgradedWeapon, weaponUpgradeCost, weaponMaxLevel, sanitizeWeaponUps, WEAPON_CAPS } = await import('../src/config.js');
+  assert.equal(weaponMaxLevel('fists'), 5);
+  assert.equal(weaponMaxLevel('cannon'), 15);
+  assert.deepEqual(sanitizeWeaponUps('fists', { damage: 9, speed: -2, reach: 1.7 }), { damage: 2, speed: 0, reach: 1, precision: 0 });
+  assert.ok(weaponUpgradeCost('katana', { damage: 3 }) > weaponUpgradeCost('katana', {}) * 2, 'each level costs more');
+  const base = upgradedWeapon('katana', {});
+  const maxed = upgradedWeapon('katana', WEAPON_CAPS.katana);
+  assert.ok(maxed.damage > base.damage && maxed.cooldown < base.cooldown && maxed.range > base.range && maxed.precision > base.precision);
+  assert.equal(base.special, false);
+  assert.equal(maxed.special, true);
+  // the levels travel with the run
+  const e = new GameEngine(3);
+  e.startRun({ seed: 3, mode: 'endless', weapon: 'katana', weaponUps: { damage: 2 } });
+  assert.deepEqual(e.replay.weaponUps, { damage: 2, speed: 0, reach: 0, precision: 0 });
+  e.debugRun = false;
+  e._handleObstacleContact({ kind: 'gap', lane: 0, x: 0, z: 0 });
+  assert.ok(Math.abs(e.hell.arena.weapon.damage - 2 * 1.24) < 1e-9);
+});

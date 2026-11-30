@@ -11,7 +11,10 @@ import {
   UPGRADES,
   WORLD_THEMES,
   WEAPONS,
+  WEAPON_CAPS,
   getTodayKey,
+  sanitizeWeaponUps,
+  weaponUpgradeCost,
 } from './config.js';
 
 // Weapons (M9) priced in Lumens, in the same shape as the other store catalogues
@@ -58,6 +61,7 @@ export function createDefaultSave() {
     unlockedTrails: ['ribbon', 'twin'],
     unlockedWeapons: ['fists'],
     selectedWeapon: 'fists',
+    weaponUps: {}, // Armory levels per weapon (M11)
     unlockedPalettes: ['cyber', 'solar'],
     unlockedThemes: ['auto', 'neon', 'snow', 'desert'],
     unlockedStoryIds: [],
@@ -159,6 +163,7 @@ export function loadSave() {
         : BOARD_RIDE.startCharges,
       unlockedTrails: safeArray(p.unlockedTrails, def.unlockedTrails),
       unlockedWeapons: safeArray(p.unlockedWeapons, def.unlockedWeapons).filter((id) => WEAPON_CATALOG[id]),
+      weaponUps: Object.fromEntries(WEAPONS.map((w) => [w.id, sanitizeWeaponUps(w.id, p.weaponUps && p.weaponUps[w.id])])),
       selectedWeapon:
         WEAPON_CATALOG[p.selectedWeapon] && (Array.isArray(p.unlockedWeapons) ? p.unlockedWeapons : []).includes(p.selectedWeapon) ? p.selectedWeapon : 'fists',
       unlockedPalettes: safeArray(p.unlockedPalettes, def.unlockedPalettes),
@@ -277,6 +282,18 @@ export function unlockOrEquipItem(save, category, itemId) {
   };
   persistSave(next);
   return { save: next, ok: true, action: 'unlocked' };
+}
+
+/** The Armory (M11): one level on one track of an owned weapon, paid in Embers. */
+export function upgradeWeapon(save, weaponId, track) {
+  if (!(save.unlockedWeapons || []).includes(weaponId)) return { save, ok: false, reason: 'not_owned' };
+  const ups = sanitizeWeaponUps(weaponId, (save.weaponUps || {})[weaponId]);
+  if (ups[track] >= ((WEAPON_CAPS[weaponId] || {})[track] || 0)) return { save, ok: false, reason: 'maxed' };
+  const cost = weaponUpgradeCost(weaponId, ups);
+  if ((save.embers || 0) < cost) return { save, ok: false, reason: 'insufficient_embers', cost };
+  const next = { ...save, embers: save.embers - cost, weaponUps: { ...(save.weaponUps || {}), [weaponId]: { ...ups, [track]: ups[track] + 1 } } };
+  persistSave(next);
+  return { save: next, ok: true, cost };
 }
 
 export function buyBoardCharge(save) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH, beatSecondsAtDistance, getBiomeStateForDistance, getNextSectorGate, getVertigoState } from '../config.js';
+import { BIOMES, SNOW_WORLD_BIOME, LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH, beatSecondsAtDistance, getBiomeStateForDistance, getNextSectorGate, getVertigoState } from '../config.js';
 import { BEND, bendMaterial } from './bend.js';
 import { raceGhostState } from '../online.js';
 import {
@@ -26,7 +26,7 @@ import {
 } from './shaders.js';
 import { PostPipeline } from './post.js';
 import { buildCraft, buildDrone, buildHand, buildPowerup, fresnelMaterial, hdr } from './models.js';
-import { buildBoard, createRunner } from './runner.js';
+import { HAND_GRIP, buildBoard, createRunner } from './runner.js';
 import { LobbyScene } from './lobby.js';
 import { DressingRoomScene } from './dressingroom.js';
 import { HellScene, buildWeapon } from './underworld3d.js';
@@ -1002,6 +1002,17 @@ export class Renderer3D {
     this._captureCb = cb;
   }
 
+  /** Debug only: the hand grip used for held weapons (for tuning). */
+  get handGrip() {
+    return HAND_GRIP;
+  }
+
+  /** The weapon shown in the lobby (equipped or previewed). */
+  setLobbyWeapon(id) {
+    this._lobbyWeapon = id;
+    if (this.lobby) this.lobby.setWeapon(id);
+  }
+
   /** Lobby emote button. */
   emote() {
     if (this.lobby) this.lobby.emote();
@@ -1020,7 +1031,10 @@ export class Renderer3D {
         this.post.setSize(Math.floor(this.width * target), Math.floor(this.height * target));
       }
     }
-    if (!this.lobby) this.lobby = new LobbyScene();
+    if (!this.lobby) {
+      this.lobby = new LobbyScene();
+      if (this._lobbyWeapon) this.lobby.setWeapon(this._lobbyWeapon);
+    }
     const pal = engine.getPalette()[engine.player.phase] || engine.getPalette().cyan;
     const flash = this.lobby.update(engine, dt, this.width, this.height, this._color(pal.primary));
     const fx = this._lobbyFx || (this._lobbyFx = { center: new THREE.Vector2(0.5, 0.45), flashColor: new THREE.Color(1, 1, 1) });
@@ -1063,7 +1077,8 @@ export class Renderer3D {
       this.lobby.startSwoop();
     }
     this._prevState = engine.state;
-    if (engine.state === 'title' || (this.lobby && this.lobby.swooping)) {
+    const flythrough = engine.state === 'title' && this.previewWorld && !(this.lobby && this.lobby.swooping);
+    if (!flythrough && (engine.state === 'title' || (this.lobby && this.lobby.swooping))) {
       this._lobbyTime = (this._lobbyTime || 0) + dt;
       if (this._lobbyTime > 1.2 && !this._warmed) this._prewarm(engine);
       if (this._lobbyTime > 1.2) this._prewarmRunner(engine);
@@ -1094,7 +1109,7 @@ export class Renderer3D {
 
     // Overdrive: the deep loop in shifted colours
     this.hueShift = engine.mode === 'overdrive' && engine.state !== 'title' ? 0.42 : 0;
-    const { a: biomeA, b: biomeB, t: blendT } = this._blendBiome(engine.biomeState);
+    const { a: biomeA, b: biomeB, t: blendT } = this._blendBiome((isTitle && this._previewBiomeState()) || engine.biomeState);
     if (!this._bendClock || time - this._bendClock > 1 || time < this._bendClock) {
       this._bendClock = time;
       this._bendAll();
@@ -1168,7 +1183,8 @@ export class Renderer3D {
     const glowB = biomeB.terrain === 'lava' ? 1 : 0;
     this.terrainMat.uniforms.uValleyGlow.value = glowA + (glowB - glowA) * blendT;
     // real worlds (M9): where the road turns to the world, and how far sky/terrain have turned
-    const worldNow = engine.world && !isTitle ? engine.world : null;
+    const pw = isTitle && this.previewWorld;
+    const worldNow = engine.world && !isTitle ? engine.world : pw && pw.real === 'snow' ? { id: 'snow', gear: 'snowboard', startM: dist - 400, endM: dist + 1e7, blend: 1, inside: true } : null;
     const worldW = worldNow ? worldNow.blend : 0;
     this.trackMat.uniforms.uWorldA.value = worldNow ? worldNow.startM - dist : 1e5;
     this.trackMat.uniforms.uWorldB.value = worldNow ? worldNow.endM - dist : 1e5;
@@ -1832,6 +1848,20 @@ export class Renderer3D {
       default:
         return false;
     }
+  }
+
+  /** The biome a hub flythrough shows (a sector, or the Snow World). */
+  _previewBiomeState() {
+    const pw = this.previewWorld;
+    if (!pw) return null;
+    const b = pw.real === 'snow' ? SNOW_WORLD_BIOME : BIOMES[pw.biomeIndex];
+    if (!b) return null;
+    const s = this._pvState || (this._pvState = {});
+    s.current = b;
+    s.next = b;
+    s.blend = 0;
+    s.index = b.index;
+    return s;
   }
 
   /** Moves the runner and the particle layer between the run scene and the Underdrift. */

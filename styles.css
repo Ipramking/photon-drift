@@ -3662,3 +3662,128 @@ body {
   color: #ffe2c8;
   font-size: 12px;
 }
+
+/* ---------------- the hub (M11) ---------------- */
+.lobby-tabs {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  width: min(100%, 640px);
+}
+.lobby-tab {
+  font-size: 8.5px;
+}
+.select-card.previewing {
+  border-color: #ffd166;
+  box-shadow: 0 0 0 1px #ffd166 inset, 0 0 18px rgba(255, 209, 102, 0.25);
+}
+.store-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  border-radius: 14px;
+  background: rgba(20, 16, 6, 0.85);
+}
+.store-bar.hidden {
+  display: none;
+}
+.store-bar-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.store-bar-info strong {
+  overflow: hidden;
+  color: #ffffff;
+  font: 900 13px var(--font-display);
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-bar-info small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.store-action {
+  flex: none;
+  width: auto;
+  min-width: 120px;
+  padding: 10px 14px;
+  font-size: 12px;
+}
+.store-action:disabled {
+  opacity: 0.55;
+}
+/* the preview stays visible above the sheet */
+.drawer-sheet.previewing {
+  max-height: 54dvh;
+}
+.armory-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.up-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.up-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.up-row strong {
+  color: #ffe2c8;
+  font: 800 11px var(--font-mono);
+  letter-spacing: 0.08em;
+}
+.up-row small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.up-pips {
+  display: flex;
+  gap: 3px;
+}
+.up-pips i {
+  width: 14px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.up-pips i.on {
+  background: #ff8a3a;
+  box-shadow: 0 0 6px rgba(255, 138, 58, 0.7);
+}
+.up-special {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px dashed rgba(255, 209, 102, 0.35);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.up-special strong {
+  color: #ffd166;
+  font: 800 11px var(--font-mono);
+}
+.up-special em {
+  font: 700 9px var(--font-mono);
+  font-style: normal;
+  letter-spacing: 0.1em;
+}
+.up-special.on {
+  border-style: solid;
+  background: rgba(255, 209, 102, 0.08);
+}
+.up-special.on em {
+  color: #39ff14;
+}

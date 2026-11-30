@@ -6,7 +6,7 @@
 //
 // Arena space: centre (0, 0), x right, z forward (away from the camera), y up. The camera
 // never turns (it looks along +z), so the stick is screen-relative and replays stay exact.
-import { ENEMY_TYPES, HELL, HELL_POWERS, HELL_SLOTS, WEAPON_BY_ID, hellEnemyCount, minutesToMeters } from './config.js';
+import { ENEMY_TYPES, HELL, HELL_POWERS, HELL_SLOTS, hellEnemyCount, minutesToMeters, upgradedWeapon } from './config.js';
 import { createRng } from './rng.js';
 
 const P = HELL.player;
@@ -54,7 +54,7 @@ export function createArena(e, trip) {
       combo: 0, comboT: 0, cd: 0, held: false, holdT: 0, airAttack: false,
       swing: null, swingSeq: 0, target: 0,
     },
-    weapon: WEAPON_BY_ID[e.weapon] || WEAPON_BY_ID.fists,
+    weapon: upgradedWeapon(e.weapon, e.weaponUps),
     enemies: [],
     queue,
     total: count,
@@ -181,17 +181,29 @@ function attack(e, a, heavy) {
   startSwing(a, heavy ? 'heavy' : 'light');
   const rage = a.rageT > 0 ? 2 : 1;
   let dmg = (heavy ? w.heavyDamage : w.damage) * rage;
-  if (!heavy && p.combo === 2) dmg = Math.round(dmg * 1.5); // the combo finisher
+  const finisher = !heavy && p.combo === 2;
+  if (finisher) dmg *= w.special && w.id === 'katana' ? 2 : 1.5; // the combo finisher (MOONCUT doubles it)
+  // specials that knock down: IRON KNUCKLES (fists finisher), HOME RUN (bat heavies)
+  const knock = w.special && ((w.id === 'fists' && finisher) || (w.id === 'bat' && heavy));
   let hits = 0;
   if (ranged) {
     if (target && !blocked(a, p.x, p.z, target.x, target.z)) {
       const sure = target.state === 'stagger' || target.state === 'knock';
       hitEnemy(e, a, target, dmg, { heavy, headshot: sure || a.rng.chance(w.precision), fromX: p.x, fromZ: p.z });
       hits++;
+      if (w.special && w.id === 'pistol') {
+        // OVERCHARGE: the shot carries on into the next demon behind
+        const behind = a.enemies.filter((en) => en !== target && alive(en) && Math.abs(angDiff(angleOf(en.x - p.x, en.z - p.z), p.face)) < 0.25).sort((u, v) => Math.hypot(u.x - p.x, u.z - p.z) - Math.hypot(v.x - p.x, v.z - p.z))[0];
+        if (behind) {
+          hitEnemy(e, a, behind, dmg, { heavy, headshot: false, fromX: p.x, fromZ: p.z });
+          hits++;
+        }
+      }
       if (w.splash) {
+        const splashR = w.special ? 3.6 : 2.4; // SUPERNOVA
         for (const en of a.enemies) {
           if (en === target || !alive(en)) continue;
-          if (Math.hypot(en.x - target.x, en.z - target.z) < 2.4) {
+          if (Math.hypot(en.x - target.x, en.z - target.z) < splashR) {
             hitEnemy(e, a, en, Math.max(1, Math.round(dmg / 2)), { heavy, headshot: false, fromX: target.x, fromZ: target.z });
             hits++;
           }
@@ -212,9 +224,9 @@ function attack(e, a, heavy) {
       inArc.push({ en, dist });
     }
     inArc.sort((x, y) => x.dist - y.dist);
-    const n = heavy || w.wide ? inArc.length : w.pierce ? 2 : 1;
+    const n = heavy && !(w.pierce && !w.special) ? (w.pierce ? 3 : inArc.length) : w.wide ? inArc.length : w.pierce ? 2 : 1;
     for (const { en } of inArc.slice(0, n)) {
-      hitEnemy(e, a, en, dmg, { heavy, headshot: a.rng.chance(w.precision), fromX: p.x, fromZ: p.z });
+      hitEnemy(e, a, en, dmg, { heavy, headshot: a.rng.chance(w.precision), fromX: p.x, fromZ: p.z, knock });
       hits++;
     }
   }
@@ -280,11 +292,12 @@ function hitEnemy(e, a, en, dmg, { heavy, headshot, fromX, fromZ, knock = false 
     }
   }
   if (headshot) dmg *= 2;
-  if (en.state === 'knock') dmg = Math.round(dmg * 1.5);
+  if (en.state === 'knock') dmg *= 1.5;
   en.hp -= dmg;
   en.flash = 0.16;
   const color = headshot ? '#ffd166' : '#ffffff';
-  e._spawnPopup(headshot ? `HEADSHOT ${dmg}` : String(dmg), en.x, (t.flying ? 2.6 : 2.0) * t.scale, color, en.z);
+  const shown = Math.round(dmg * 10) / 10;
+  e._spawnPopup(headshot ? `HEADSHOT ${shown}` : String(shown), en.x, (t.flying ? 2.6 : 2.0) * t.scale, color, en.z);
   e._spawnBurst(en.x, 1.1 * t.scale, en.z, headshot ? '#ffd166' : '#ff5a1f', headshot ? 14 : 8, 6);
   if (headshot) {
     a.headshots++;

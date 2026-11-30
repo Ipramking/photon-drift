@@ -10,7 +10,7 @@ import { RUNNERS, SKIN_TONES, defaultOutfit } from '../config.js';
 const BASE = './runners/';
 const TARGET_HEIGHT = 1.5; // metres, sized against the 1.2 m hurdles and 0.92 m beam gap
 // Where a held weapon sits in the right hand (hand_r bone space, metres / radians).
-export const HAND_GRIP = { pos: [0, 0.07, 0.03], rot: [0, 0, Math.PI / 2] };
+export const HAND_GRIP = { pos: [0, 0.07, 0.03], rot: [Math.PI / 2, 0, 0] };
 const ARM_SPAN = { male: 0.93, female: 0.83 };
 const BODY_HEIGHT = { male: 1.81, female: 1.77 };
 
@@ -447,7 +447,7 @@ export function createRunner(runnerId, opts = {}) {
       holder.scale.setScalar(gs.x / Math.max(1e-6, ws.x)); // metres, whatever the rig's units
       const grip = new THREE.Group();
       grip.position.set(...HAND_GRIP.pos);
-      grip.rotation.set(...HAND_GRIP.rot);
+      grip.rotation.set(...((obj.userData && obj.userData.grip) || HAND_GRIP.rot));
       grip.add(obj);
       holder.add(grip);
       bone.add(holder);

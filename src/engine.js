@@ -16,6 +16,7 @@ import {
   HELL_SLOTS,
   WEAPON_BY_ID,
   WORLD_THEMES,
+  sanitizeWeaponUps,
   getEncounterWindow,
   getGravityWindow,
   gravityCalm,
@@ -353,6 +354,7 @@ export class GameEngine {
       if (seedOrOpts.mode && GAME_MODES[seedOrOpts.mode]) this.mode = seedOrOpts.mode;
       if (seedOrOpts.craft && CRAFTS[seedOrOpts.craft]) this.craftId = seedOrOpts.craft;
       this.weapon = seedOrOpts.weapon && WEAPON_BY_ID[seedOrOpts.weapon] ? seedOrOpts.weapon : 'fists';
+      this.weaponUps = sanitizeWeaponUps(this.weapon, seedOrOpts.weaponUps); // Armory levels (M11)
       if (seedOrOpts.runner && RUNNERS[seedOrOpts.runner]) this.runnerId = seedOrOpts.runner;
       if (Number.isFinite(seedOrOpts.boardCharges)) this.boardCharges = Math.max(0, Math.floor(seedOrOpts.boardCharges));
       if (seedOrOpts.trail) this.trailId = seedOrOpts.trail;
@@ -394,6 +396,7 @@ export class GameEngine {
       eventWeek: this.eventWeek || null,
       course: this.course ? this.course.id : null,
       weapon: this.weapon,
+      weaponUps: { ...(this.weaponUps || {}) },
       actions: [],
     };
     this.eventSectorId = this.eventWeek && !this.course && this.mode !== 'tutorial' ? getWeeklyEvent(this.eventWeek).sectorId : null;
@@ -2182,6 +2185,7 @@ export function simulateReplay(replay, { endTick = Infinity, maxTicks = 120 * 60
     eventWeek: replay.eventWeek || undefined,
     course: replay.course || undefined,
     weapon: replay.weapon || undefined,
+    weaponUps: replay.weaponUps || undefined,
   });
   e.ghost = null;
   const a = replay.actions || [];
@@ -2216,6 +2220,7 @@ export function createReplayPlayer(replay) {
     eventWeek: replay.eventWeek || undefined,
     course: replay.course || undefined,
     weapon: replay.weapon || undefined,
+    weaponUps: replay.weaponUps || undefined,
   });
   e.ghost = null;
   e.replay = null;

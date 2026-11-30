@@ -62,9 +62,10 @@ async function verify() {
     // Runners (M3): pick Dez and wait for the human model to replace the craft.
     await page.click('#tab-runners');
     await page.waitForTimeout(160);
-    await page.click('[data-runner-id="dez"]');
+    await page.click('[data-runner-id="dez"]'); // previews Dez
     snap = await page.evaluate(() => window.__PHOTON_STATE__());
     assert.equal(snap.runnerId, 'dez');
+    await page.click('#store-action'); // EQUIP (M11: preview first, then buy or equip)
     await page.click('#btn-close-drawer');
     await page.waitForFunction(() => window.__PHOTON_STATE__().runnerVisible === true, null, { timeout: 30000 });
     await page.waitForTimeout(600);
@@ -89,7 +90,9 @@ async function verify() {
     await page.click('#btn-open-hangar');
     await page.waitForTimeout(160);
     await page.click('[data-item-id="blade"]');
-    await page.click('.subtab-btn:has-text("WORLD")');
+    await page.click('#store-action');
+    await page.click('#btn-close-drawer');
+    await page.click('#tab-worlds');
     await page.waitForTimeout(140);
     await page.click('[data-item-id="snow"]');
     await page.waitForTimeout(260);
@@ -203,10 +206,8 @@ async function verify() {
     assert.equal(overflowHome, false, 'mobile home should not overflow horizontally');
 
     // Preview SOLAR DESERT biome on mobile!
-    await mPage.tap('#btn-open-hangar');
+    await mPage.tap('#tab-worlds');
     await mPage.waitForTimeout(150);
-    await mPage.tap('.subtab-btn:has-text("WORLD")');
-    await mPage.waitForTimeout(140);
     await mPage.tap('[data-item-id="desert"]');
     await mPage.waitForTimeout(240);
     await mPage.tap('#btn-close-drawer');

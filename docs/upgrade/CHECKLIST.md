@@ -128,7 +128,7 @@ The milestone column shows when each part is due (see README → Milestones).
 | R1 World framework: schedule by distance + seed, palette/sky/terrain blend, side-scenery pools, themed obstacle skins (same hitboxes), world gear | M9 | [x] | [x] | [ ] | fairness + replay tests pass | *(Claude, 2026-11-29: config getWorldWindow, src/render3d/world3d.js, test "real worlds")*
 | R2 Neon → world transition (sky turns 300 m ahead, a glowing seam rolls in) | M9 | [x] | [x] | [ ] | the owner approves the transition |
 | R3 SNOW WORLD + snowboard (pines, cabins, ski lift, ice arches; ice blocks, log fences, icicle bars, snowcats, crevasses; powder spray) | M9 | [x] | [x] | [ ] | 60 fps at ~0.7 MP; screenshots approved | *(bench in the world: 59 fps, worst frame 33 ms after prewarm)*
-| R4 Volcano, Autumn, City, Desert, Space, Ocean worlds, each with its own board/gear | M9 | [ ] | [ ] | [ ] | one world at a time, owner review |
+| R4 Volcano, Autumn, City, Desert, Space, Ocean worlds, each with its own board/gear | M9 | [x] | [x] | [ ] | one world at a time, owner review *(Claude, 2026-11-30: all six built together (Moon Base = space); boards heat-shield hoverboard, longboard, skateboard, sandboard, jet board, surfboard; world order shuffled per run; owner review pending)* |
 
 ## Lane V · Hell 2.0 (M10, GAME-DESIGN §16)
 | Part | M | Start | Done | Audited | Gate |

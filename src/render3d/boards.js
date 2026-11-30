@@ -29,6 +29,31 @@ const SPECS = {
     art: { base: ['#14081c', '#2a0d33'], ink: '#ff2bd6', ink2: '#ffd6f7', word: 'PRISM', carbon: true },
     under: 'hover', glow: '#ff2bd6',
   },
+  // world gear (2026-11-30): City skateboard, Autumn longboard, Volcano heat-shield hoverboard, Moon jet board
+  w_skateboard: {
+    length: 0.84, width: 0.22, kick: 0.075, concave: 0.013, thick: 0.016, shape: 'popsicle',
+    grip: '#141416', plies: ['#e8c99a', '#ffd400', '#e8c99a', '#1b1b1f', '#e8c99a'],
+    art: { base: ['#f2c200', '#e0a800'], ink: '#111111', ink2: '#ffffff', word: 'DOWNTOWN' },
+    under: 'trucks', wheel: { r: 0.028, w: 0.03, color: '#f4f2ea', core: '#ffd400' }, truckColor: '#c8ccd2', glow: '#ffd400', glowOpacity: 0.12,
+  },
+  w_longboard: {
+    length: 1.08, width: 0.25, kick: 0.01, concave: 0.008, thick: 0.015, shape: 'pintail',
+    grip: '#1a1714', plies: ['#c98a4a', '#a86a30', '#c98a4a', '#a86a30', '#c98a4a'],
+    art: { base: ['#b8642a', '#7a3a16'], ink: '#ffcf4a', ink2: '#fff0c8', word: 'HARVEST', wood: true },
+    under: 'trucks', wheel: { r: 0.038, w: 0.042, color: '#ff8a2a', core: '#ffe0a0' }, truckColor: '#2a2d36', glow: '#ff8a2a', glowOpacity: 0.12,
+  },
+  w_heatboard: {
+    length: 0.98, width: 0.29, kick: 0.035, concave: 0.006, thick: 0.034, shape: 'hover',
+    grip: '#141010', plies: ['#2a2420', '#ff5a1f', '#2a2420'],
+    art: { base: ['#1a0a06', '#3a120a'], ink: '#ff5a1f', ink2: '#ffd2a0', word: 'MAGMA', carbon: true },
+    under: 'hover', glow: '#ff5a1f', glowOpacity: 0.6,
+  },
+  w_jetboard: {
+    length: 1.0, width: 0.28, kick: 0.03, concave: 0.006, thick: 0.03, shape: 'hover',
+    grip: '#d8dadf', plies: ['#e8eaee', '#4ac8ff', '#e8eaee'],
+    art: { base: ['#e8eaee', '#b8bcc6'], ink: '#1d6fd8', ink2: '#0b1a33', word: 'LUNA' },
+    under: 'hover', glow: '#7fd8ff', glowOpacity: 0.55,
+  },
   // electric skateboard
   wheel: {
     length: 0.96, width: 0.25, kick: 0.04, concave: 0.01, thick: 0.02, shape: 'popsicle',
@@ -48,6 +73,10 @@ function outline(shape, u) {
     const k = (a - 0.8) / 0.2;
     return Math.max(0.05, Math.sqrt(Math.max(0, 1 - k * k)));
   }
+  if (shape === 'surf') {
+    if (u > 0) return Math.max(0.03, Math.pow(Math.max(0, 1 - Math.pow(a, 2.1)), 0.75));
+    return Math.max(0.42, 1 - Math.pow(a, 2.6) * 0.58);
+  }
   if (shape === 'pintail') {
     // long teardrop: widest a little ahead of the middle, pointed tail
     const t = u > 0 ? Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, a - 0.1) / 0.9, 2.4))) : Math.max(0, 1 - Math.pow(a, 1.8));
@@ -64,7 +93,7 @@ function deckGeometry(spec) {
   const NV = 10;
   const L = spec.length / 2;
   const W = spec.width / 2;
-  const kickStart = spec.shape === 'pintail' ? 0.85 : spec.shape === 'snowboard' ? 0.78 : 0.68;
+  const kickStart = spec.shape === 'pintail' ? 0.85 : spec.shape === 'snowboard' ? 0.78 : spec.shape === 'surf' ? 0.45 : 0.68;
   const kickY = (u) => {
     const a = Math.abs(u);
     if (a <= kickStart) return 0;
@@ -329,7 +358,7 @@ export function buildBoard(craftId) {
     lowest = -spec.thick - 0.045;
   }
   // a soft glow under the board (it is still the Drift)
-  const glowMat = new THREE.MeshBasicMaterial({ color: glowColor, map: softGlow(), transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
+  const glowMat = new THREE.MeshBasicMaterial({ color: glowColor, map: softGlow(), transparent: true, opacity: spec.glowOpacity ?? 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(spec.width * 2.6, spec.length * 1.25), glowMat);
   glow.rotation.x = -Math.PI / 2;
   glow.position.y = lowest - 0.02;
@@ -380,15 +409,18 @@ function snowTopTexture() {
 
 /** A real snowboard: twin tip, sidecut, rocker, top sheet, base graphic, two bindings (duck stance). */
 export function buildSnowboard() {
-  const spec = SNOWBOARD;
+  return bindingBoard('snowboard', SNOWBOARD, snowTopTexture(), { edge: '#c8ced6', strap: '#e8463a', bind: '#16181c' });
+}
+
+function bindingBoard(id, spec, topTex, colors) {
   const group = new THREE.Group();
   const deck = deckGeometry(spec);
-  const top = new THREE.MeshStandardMaterial({ map: snowTopTexture(), roughness: 0.35, metalness: 0.05 });
-  const base = new THREE.MeshStandardMaterial({ map: artTexture('snowboard', spec), roughness: 0.25, metalness: 0.05 });
-  const edge = new THREE.MeshStandardMaterial({ color: '#c8ced6', metalness: 0.9, roughness: 0.25 }); // steel edges
+  const top = new THREE.MeshStandardMaterial({ map: topTex, roughness: 0.35, metalness: 0.05 });
+  const base = new THREE.MeshStandardMaterial({ map: artTexture(id, spec), roughness: 0.25, metalness: 0.05 });
+  const edge = new THREE.MeshStandardMaterial({ color: colors.edge, metalness: 0.9, roughness: 0.25 }); // steel edges
   group.add(new THREE.Mesh(deck.geo, [top, base, edge]));
-  const bindMat = new THREE.MeshStandardMaterial({ color: '#16181c', roughness: 0.6, metalness: 0.2 });
-  const strapMat = new THREE.MeshStandardMaterial({ color: '#e8463a', roughness: 0.55 });
+  const bindMat = new THREE.MeshStandardMaterial({ color: colors.bind, roughness: 0.6, metalness: 0.2 });
+  const strapMat = new THREE.MeshStandardMaterial({ color: colors.strap, roughness: 0.55 });
   for (const [z, ang] of [[-deck.L * 0.36, 0.26], [deck.L * 0.36, -0.26]]) {
     const b = new THREE.Group();
     b.position.set(0, 0.002, z);
@@ -414,3 +446,125 @@ export function buildSnowboard() {
   group.add(inner);
   return { group, deckTop: (spec.thick + 0.03) * 1.05 };
 }
+
+// ---------------------------------------------------------------- the other worlds' gear (2026-11-30)
+const SANDBOARD = {
+  length: 1.3, width: 0.3, kick: 0.08, concave: -0.003, thick: 0.016, shape: 'snowboard',
+  grip: '#d8b07a', plies: ['#6a4424', '#d8b07a', '#6a4424'],
+  art: { base: ['#8a4a1c', '#c0702e'], ink: '#ffe2a0', ink2: '#ffffff', word: 'DUNE', wood: true },
+};
+function sandTopTexture() {
+  return canvasTex('sand-top', 512, 128, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#c98a4a');
+    grad.addColorStop(0.5, '#e0a866');
+    grad.addColorStop(1, '#c98a4a');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 7) {
+      g.fillStyle = `rgba(110,60,20,${0.06 + Math.random() * 0.08})`;
+      g.fillRect(0, y, w, 1.5);
+    }
+    // a setting sun over dunes
+    g.fillStyle = '#ff6a2a';
+    g.beginPath();
+    g.arc(w * 0.5, h * 0.62, h * 0.3, Math.PI, 0);
+    g.fill();
+    g.fillStyle = '#7a3a14';
+    for (let k = 0; k < 3; k++) {
+      g.beginPath();
+      g.moveTo(w * 0.18, h * (0.66 + k * 0.1));
+      g.bezierCurveTo(w * 0.35, h * (0.5 + k * 0.1), w * 0.6, h * (0.82 + k * 0.1), w * 0.82, h * (0.62 + k * 0.1));
+      g.lineTo(w * 0.82, h * (0.7 + k * 0.1));
+      g.lineTo(w * 0.18, h * (0.74 + k * 0.1));
+      g.fill();
+    }
+    g.fillStyle = '#fff0d0';
+    g.font = '900 24px sans-serif';
+    g.textAlign = 'center';
+    g.fillText('DUNE', w * 0.5, h * 0.3);
+  });
+}
+/** A sandboard: shorter and stiffer than a snowboard, wood top, waxed base, simple straps. */
+export function buildSandboard() {
+  return bindingBoard('sandboard', SANDBOARD, sandTopTexture(), { edge: '#8a5a30', strap: '#2a6b8a', bind: '#3a2a1c' });
+}
+
+const SURFBOARD = {
+  length: 1.95, width: 0.52, kick: 0.11, concave: 0.0, thick: 0.06, shape: 'surf',
+  grip: '#ffffff', plies: ['#f4f2ea', '#1f9ab4', '#f4f2ea'],
+  art: { base: ['#1f9ab4', '#0f6f8a'], ink: '#ffffff', ink2: '#ffd23a', word: 'SWELL' },
+};
+function surfTopTexture() {
+  return canvasTex('surf-top', 512, 128, (g, w, h) => {
+    g.fillStyle = '#f6f4ec';
+    g.fillRect(0, 0, w, h);
+    // the colour rails and the stringer down the middle
+    g.fillStyle = '#1f9ab4';
+    g.fillRect(0, 0, w, h * 0.12);
+    g.fillRect(0, h * 0.88, w, h * 0.12);
+    g.fillStyle = '#ff7a3a';
+    g.fillRect(0, h * 0.12, w, h * 0.04);
+    g.fillRect(0, h * 0.84, w, h * 0.04);
+    g.fillStyle = '#b89a6a';
+    g.fillRect(0, h * 0.495, w, 2.5);
+    // the tail pad (u < 0 is the tail: the left of the texture)
+    g.fillStyle = '#20242a';
+    g.fillRect(0, h * 0.18, w * 0.16, h * 0.64);
+    for (let x = 4; x < w * 0.16; x += 7) {
+      g.fillStyle = 'rgba(255,255,255,0.12)';
+      g.fillRect(x, h * 0.18, 2, h * 0.64);
+    }
+    // wax bumps
+    for (let i = 0; i < 1400; i++) {
+      g.fillStyle = `rgba(200,190,170,${Math.random() * 0.18})`;
+      g.fillRect(w * 0.16 + Math.random() * w * 0.6, h * 0.2 + Math.random() * h * 0.6, 2, 2);
+    }
+    g.fillStyle = '#ffd23a';
+    g.font = '900 22px sans-serif';
+    g.textAlign = 'center';
+    g.fillText('SWELL', w * 0.72, h * 0.57);
+  });
+}
+/** A shortboard: pointed nose, nose rocker, squash tail, colour rails, a tail pad and a thruster fin set. */
+export function buildSurfboard() {
+  const spec = SURFBOARD;
+  const group = new THREE.Group();
+  const deck = deckGeometry(spec);
+  const top = new THREE.MeshStandardMaterial({ map: surfTopTexture(), roughness: 0.4, metalness: 0.02 });
+  const base = new THREE.MeshStandardMaterial({ map: artTexture('surfboard', spec), roughness: 0.3 });
+  const rail = new THREE.MeshStandardMaterial({ color: '#1f9ab4', roughness: 0.35 });
+  group.add(new THREE.Mesh(deck.geo, [top, base, rail]));
+  const finMat = new THREE.MeshStandardMaterial({ color: '#20242a', roughness: 0.4, metalness: 0.1 });
+  const fin = new THREE.Shape();
+  fin.moveTo(0, 0);
+  fin.lineTo(0.11, 0);
+  fin.quadraticCurveTo(0.02, 0.03, -0.03, 0.12);
+  fin.lineTo(0, 0);
+  const finGeo = new THREE.ExtrudeGeometry(fin, { depth: 0.006, bevelEnabled: false });
+  for (const [x, z, toe] of [[0, deck.L * 0.88, 0], [0.13, deck.L * 0.7, -0.08], [-0.13, deck.L * 0.7, 0.08]]) {
+    const m = new THREE.Mesh(finGeo, finMat);
+    m.rotation.set(Math.PI, Math.PI / 2 + toe, 0);
+    m.position.set(x, -spec.thick, z - 0.05);
+    group.add(m);
+  }
+  const inner = new THREE.Group();
+  while (group.children.length) inner.add(group.children[0]);
+  inner.position.y = spec.thick + 0.01;
+  group.add(inner);
+  return { group, deckTop: spec.thick + 0.03 };
+}
+
+/**
+ * The board each real world gives you. sideways: you ride it side-on; hover: it floats;
+ * spray: what it throws up behind you (colour, how much).
+ */
+export const WORLD_GEAR = {
+  snowboard: { build: buildSnowboard, sideways: true, hover: 0, spray: ['#f6faff', 1] },
+  sandboard: { build: buildSandboard, sideways: true, hover: 0, spray: ['#e2b478', 0.7] },
+  surfboard: { build: buildSurfboard, sideways: true, hover: 0, spray: ['#e8fbff', 1.0] },
+  skateboard: { build: () => buildBoard('w_skateboard'), sideways: true, hover: 0, spray: ['#b8b4ac', 0] },
+  longboard: { build: () => buildBoard('w_longboard'), sideways: true, hover: 0, spray: ['#e8822a', 0.12] },
+  heatboard: { build: () => buildBoard('w_heatboard'), sideways: true, hover: 0.22, spray: ['#ff7a2a', 0.8] },
+  jetboard: { build: () => buildBoard('w_jetboard'), sideways: true, hover: 0.3, spray: ['#9fe4ff', 0.6] },
+};

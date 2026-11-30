@@ -521,7 +521,7 @@ export function createRunner(runnerId, opts = {}) {
       const ducking = engine.isDucking();
       const boarding = (p.boardTimer || 0) > 0;
       // world gear (M9): on the snowboard the runner rides low and sideways and carves
-      const snowboarding = Boolean(engine.world && engine.world.inside && engine.world.gear === 'snowboard' && !engine.hell && engine.state === 'playing');
+      const snowboarding = Boolean(engine.world && engine.world.inside && engine.world.gear && !engine.hell && engine.state === 'playing');
       if (state.oneShotTimer > 0) state.oneShotTimer -= dt;
       // Leaving the game-over screen (RUN AGAIN or back to the lobby): drop the held death
       // pose so the new run starts on its feet instead of sprawled in mid-air.

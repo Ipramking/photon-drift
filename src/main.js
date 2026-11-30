@@ -39,6 +39,8 @@ import {
   GEAR_ITEMS,
   GEAR_SLOTS,
   TOWER_REWARDS,
+  REAL_WORLDS,
+  REAL_WORLD_BY_ID,
 } from './config.js';
 import { ACHIEVEMENTS, levelFromXp } from './progression.js';
 import { TUTORIAL_STEPS } from './patterns.js';
@@ -942,9 +944,10 @@ function renderStoreBar() {
   if (!show) return;
   const { kind, id } = preview;
   if (kind === 'world') {
-    document.getElementById('store-bar-name').textContent = 'SNOW WORLD';
-    document.getElementById('store-bar-sub').textContent = 'A real world you run into in every run, from 2:30. Your snowboard comes with it.';
-    btn.textContent = 'IN EVERY RUN';
+    const rw = REAL_WORLD_BY_ID[id] || REAL_WORLD_BY_ID.snow;
+    document.getElementById('store-bar-name').textContent = rw.name;
+    document.getElementById('store-bar-sub').textContent = `A real world your runs pass through (one every few minutes from 2:30). Your ${rw.gearName.toLowerCase()} comes with it.`;
+    btn.textContent = 'IN YOUR RUNS';
     btn.disabled = true;
     return;
   }
@@ -1039,13 +1042,18 @@ function renderWorlds() {
   head.className = 'settings-section';
   head.textContent = 'REAL WORLDS';
   el.drawerBody.appendChild(head);
-  const card = document.createElement('button');
-  card.type = 'button';
-  card.className = `select-card ${preview && preview.kind === 'world' ? 'previewing' : ''}`;
-  card.dataset.itemId = 'snowworld';
-  card.innerHTML = '<div class="select-card-top"><span class="select-card-name">SNOW WORLD</span><span class="badge-chip owned">IN EVERY RUN</span></div><div class="select-card-desc">Pine forests, cabins, ski lifts. You ride a snowboard here.</div>';
-  card.addEventListener('click', () => setPreview('world', 'snow'));
-  el.drawerBody.appendChild(card);
+  const grid = document.createElement('div');
+  grid.className = 'item-grid';
+  for (const rw of REAL_WORLDS) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `select-card ${preview && preview.kind === 'world' && preview.id === rw.id ? 'previewing' : ''}`;
+    card.dataset.itemId = `${rw.id}world`;
+    card.innerHTML = `<div class="select-card-top"><span class="select-card-name">${rw.name}</span><span class="badge-chip owned">IN RUNS</span></div><div class="select-card-desc">${rw.desc} You ride a <strong>${rw.gearName.toLowerCase()}</strong> here.</div>`;
+    card.addEventListener('click', () => setPreview('world', rw.id));
+    grid.appendChild(card);
+  }
+  el.drawerBody.appendChild(grid);
 }
 
 function renderHangarGrid(category) {
@@ -2378,6 +2386,7 @@ function launchNewRun(courseId = null) {
   haptics.trigger('uiTap');
   bankRunIfActive();
   engine.startRun({
+    ...(DEBUG && Number(URL_PARAMS.get('seed')) ? { seed: Number(URL_PARAMS.get('seed')) >>> 0 } : {}), // debug: a fixed run
     mode: save.selectedMode,
     course: courseId,
     weapon: save.selectedWeapon || 'fists',

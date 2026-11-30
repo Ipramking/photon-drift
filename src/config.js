@@ -1660,13 +1660,190 @@ export const SNOW_WORLD_BIOME = {
   tempoBpm: 120,
 };
 
-export const REAL_WORLDS = [{ id: 'snow', name: 'SNOW WORLD', gear: 'snowboard', biome: SNOW_WORLD_BIOME }];
+// Six more real worlds (2026-11-30, plan R4), each with its own ground, sky, scenery, obstacle
+// skins and board. Hitboxes stay the same everywhere.
+export const VOLCANO_WORLD_BIOME = {
+  ...BIOMES.find((b) => b.id === 'lava'),
+  id: 'volcanoworld',
+  name: 'VOLCANO WORLD',
+  subtitle: 'BASALT RUN · HEAT-SHIELD BOARD ON',
+  real: 'volcano',
+  terrain: 'lava',
+  weather: 'embers',
+  skyTop: '#1a0d0c',
+  skyMid: '#4a1a10',
+  skyHorizon: '#b4441c',
+  sunTop: '#ffd2a0',
+  sunBottom: '#ff7a2a',
+  deckNear: '#1c1614',
+  deckFar: '#2e221d',
+  gridColor: '#ff6a1f',
+  railColor: '#ff7a2a',
+  cityGlow: '#ff5a1f',
+  terrainFill: '#241b17',
+  terrainStroke: '#ff7a2a',
+  archColor: '#ff7a2a',
+  fogColor: '#3a1a12',
+  musicRootHz: 55,
+  tempoBpm: 134,
+};
+export const AUTUMN_WORLD_BIOME = {
+  ...BIOMES.find((b) => b.id === 'sakura'),
+  id: 'autumnworld',
+  name: 'AUTUMN WORLD',
+  subtitle: 'COUNTRY ROAD · LONGBOARD ON',
+  real: 'autumn',
+  terrain: 'jungle',
+  weather: 'leaves',
+  skyTop: '#3f6fb0',
+  skyMid: '#9cb8d8',
+  skyHorizon: '#f2d3a6',
+  sunTop: '#fff1d0',
+  sunBottom: '#ffb45c',
+  deckNear: '#3a3836',
+  deckFar: '#55504a',
+  gridColor: '#f0e0b0',
+  railColor: '#e08a2a',
+  cityGlow: '#ffb45c',
+  terrainFill: '#6b4a24',
+  terrainStroke: '#e8a040',
+  archColor: '#e8a040',
+  fogColor: '#e9cfa8',
+  musicRootHz: 65.41,
+  tempoBpm: 118,
+};
+export const CITY_WORLD_BIOME = {
+  ...BIOMES.find((b) => b.id === 'market'),
+  id: 'cityworld',
+  name: 'CITY WORLD',
+  subtitle: 'DOWNTOWN AT DUSK · SKATEBOARD ON',
+  real: 'city',
+  terrain: 'market',
+  weather: 'none',
+  skyTop: '#1c1b4a',
+  skyMid: '#6a3d78',
+  skyHorizon: '#f08a5d',
+  sunTop: '#ffe0b0',
+  sunBottom: '#ff8a50',
+  deckNear: '#2a2b30',
+  deckFar: '#3a3b42',
+  gridColor: '#ffffff',
+  railColor: '#ffd400',
+  cityGlow: '#ffb84a',
+  terrainFill: '#2a2c36',
+  terrainStroke: '#ffd27a',
+  archColor: '#ffd27a',
+  fogColor: '#5a3e6a',
+  musicRootHz: 61.74,
+  tempoBpm: 126,
+};
+export const DESERT_WORLD_BIOME = {
+  ...BIOMES.find((b) => b.id === 'canyon'),
+  id: 'desertworld',
+  name: 'DESERT WORLD',
+  subtitle: 'NOON HIGHWAY · SANDBOARD ON',
+  real: 'desert',
+  terrain: 'canyon',
+  weather: 'sand',
+  skyTop: '#2f78c4',
+  skyMid: '#7fb6e6',
+  skyHorizon: '#f3dcb6',
+  sunTop: '#fffbe8',
+  sunBottom: '#ffe2a0',
+  deckNear: '#6c6a66',
+  deckFar: '#8a857c',
+  gridColor: '#fff4d6',
+  railColor: '#e8b04a',
+  cityGlow: '#ffd28a',
+  terrainFill: '#c27a40',
+  terrainStroke: '#f0c080',
+  archColor: '#e8b04a',
+  fogColor: '#efd6b0',
+  musicRootHz: 69.3,
+  tempoBpm: 122,
+};
+export const MOON_WORLD_BIOME = {
+  ...BIOMES.find((b) => b.id === 'void'),
+  id: 'moonworld',
+  name: 'MOON BASE',
+  subtitle: 'LUNAR DECKS · JET BOARD ON',
+  real: 'moon',
+  terrain: 'inverted',
+  weather: 'none',
+  skyTop: '#000000',
+  skyMid: '#02030a',
+  skyHorizon: '#141826',
+  sunTop: '#ffffff',
+  sunBottom: '#cfd8ff',
+  deckNear: '#3a3d44',
+  deckFar: '#55585f',
+  gridColor: '#9fd8ff',
+  railColor: '#4ac8ff',
+  cityGlow: '#4ac8ff',
+  terrainFill: '#5a5c62',
+  terrainStroke: '#9fd8ff',
+  archColor: '#4ac8ff',
+  fogColor: '#10131c',
+  musicRootHz: 51.91,
+  tempoBpm: 120,
+};
+export const OCEAN_WORLD_BIOME = {
+  ...BIOMES.find((b) => b.id === 'ocean'),
+  id: 'oceanworld',
+  name: 'OCEAN WORLD',
+  subtitle: 'OPEN SEA · SURFBOARD ON',
+  real: 'ocean',
+  terrain: 'ocean',
+  weather: 'spray',
+  skyTop: '#1f6fc4',
+  skyMid: '#6fb4ea',
+  skyHorizon: '#d6eefa',
+  sunTop: '#fffaf0',
+  sunBottom: '#fff0c8',
+  deckNear: '#0f6f8a',
+  deckFar: '#2a9ab4',
+  gridColor: '#e8fbff',
+  railColor: '#ff5a3a',
+  cityGlow: '#ffffff',
+  terrainFill: '#126f94',
+  terrainStroke: '#bff4ff',
+  archColor: '#ff5a3a',
+  fogColor: '#cfe8f4',
+  musicRootHz: 77.78,
+  tempoBpm: 116,
+};
 
+export const REAL_WORLDS = [
+  { id: 'snow', name: 'SNOW WORLD', gear: 'snowboard', gearName: 'SNOWBOARD', desc: 'Pine forests, cabins, ski lifts and ice arches.', biome: SNOW_WORLD_BIOME },
+  { id: 'volcano', name: 'VOLCANO WORLD', gear: 'heatboard', gearName: 'HEAT-SHIELD HOVERBOARD', desc: 'Basalt spires, lava rivers along the road, burnt forests, glowing pits.', biome: VOLCANO_WORLD_BIOME },
+  { id: 'autumn', name: 'AUTUMN WORLD', gear: 'longboard', gearName: 'LONGBOARD', desc: 'A country road through red and gold woods, barns, hay bales and pumpkins.', biome: AUTUMN_WORLD_BIOME },
+  { id: 'city', name: 'CITY WORLD', gear: 'skateboard', gearName: 'SKATEBOARD', desc: 'Downtown at dusk: towers with lit windows, street lamps, taxis and buses.', biome: CITY_WORLD_BIOME },
+  { id: 'desert', name: 'DESERT WORLD', gear: 'sandboard', gearName: 'SANDBOARD', desc: 'A noon highway: cacti, mesas, tumbleweeds and an old gas station.', biome: DESERT_WORLD_BIOME },
+  { id: 'moon', name: 'MOON BASE', gear: 'jetboard', gearName: 'JET BOARD', desc: 'Metal decks on the Moon, hab domes, solar arrays and Earth in the sky.', biome: MOON_WORLD_BIOME },
+  { id: 'ocean', name: 'OCEAN WORLD', gear: 'surfboard', gearName: 'SURFBOARD', desc: 'The road turns to sea: buoys, sailboats, sea stacks and a lighthouse.', biome: OCEAN_WORLD_BIOME },
+];
+export const REAL_WORLD_BY_ID = Object.fromEntries(REAL_WORLDS.map((w) => [w.id, w]));
+
+// Each run shuffles the worlds once (from its seed) and goes round that order, so you see every
+// world before one repeats and never the same world twice in a row.
+let worldOrderSeed = -1;
+let worldOrder = REAL_WORLDS;
 function worldPick(seed, k) {
-  let h = (seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0;
-  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
-  h = (h ^ (h >>> 16)) >>> 0;
-  return REAL_WORLDS[h % REAL_WORLDS.length];
+  if (seed !== worldOrderSeed) {
+    worldOrderSeed = seed;
+    const keyed = REAL_WORLDS.map((w, i) => {
+      let h = (Math.imul(seed >>> 0, 0x85ebca6b) + Math.imul(i + 1, 0x9e3779b1)) >>> 0;
+      for (let r = 0; r < 2; r++) {
+        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+        h = (h ^ (h >>> 16)) >>> 0;
+      }
+      return { w, h };
+    });
+    keyed.sort((p, q) => p.h - q.h);
+    worldOrder = keyed.map((x) => x.w);
+  }
+  return worldOrder[((k % worldOrder.length) + worldOrder.length) % worldOrder.length];
 }
 
 /** The real world at (or coming up at) a distance: blend 0..1 for sky and palette, inside = on its ground. */

@@ -1155,12 +1155,12 @@ test('gravity chambers: a run through a chamber replays exactly', async () => {
 });
 
 // ---------------------------------------------------------------- M9: real worlds
-test('real worlds: neon first, the Snow World from 2:30 for ~75 s, no neon-only patterns on its ground, exact replays', async () => {
-  const { getWorldWindow, minutesToMeters } = await import('../src/config.js');
+test('real worlds: neon first, a real world from 2:30 for ~75 s, no neon-only patterns on its ground, exact replays', async () => {
+  const { getWorldWindow, minutesToMeters, REAL_WORLD_BY_ID } = await import('../src/config.js');
   const { simulateReplay } = await import('../src/engine.js');
   assert.equal(getWorldWindow(minutesToMeters(2), 9).inside, false, 'the first minutes are neon');
   const w = getWorldWindow(minutesToMeters(3), 9);
-  assert.ok(w.inside && w.id === 'snow' && w.gear === 'snowboard');
+  assert.ok(w.inside && REAL_WORLD_BY_ID[w.id] && w.gear === REAL_WORLD_BY_ID[w.id].gear);
   assert.ok(w.endM - w.startM > 3000, 'a world lasts a while');
   assert.equal(getWorldWindow(minutesToMeters(4.5), 9).inside, false, 'then back to neon');
   // play through the first world in Zen with random inputs; the replay must match exactly
@@ -1176,15 +1176,39 @@ test('real worlds: neon first, the Snow World from 2:30 for ~75 s, no neon-only 
     for (const ev of e.events) if (ev.type === 'worldEnter') entered = true;
     e.events.length = 0;
     if (e.world && e.world.inside) {
-      assert.equal(e.sector.id, 'snowworld');
+      assert.equal(e.sector.id, e.world.biome.id);
       for (const o of e.obstacles) assert.ok(!o.collapse || e.distance + o.z > e.world.endM, 'no collapsing road in a real world');
     }
     ticks++;
   }
-  assert.ok(entered, 'entered the Snow World');
+  assert.ok(entered, 'entered a real world');
   assert.equal(e.stats.worldsVisited, 1);
   const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
   assert.equal(sim.score, Math.round(e.score));
+});
+
+test('real worlds: seven of them, each run goes round all seven in its own order, never one twice in a row', async () => {
+  const { REAL_WORLDS, getWorldWindow } = await import('../src/config.js');
+  assert.equal(REAL_WORLDS.length, 7);
+  assert.equal(new Set(REAL_WORLDS.map((w) => w.gear)).size, 7, 'each world has its own board');
+  assert.equal(new Set(REAL_WORLDS.map((w) => w.biome.id)).size, 7);
+  const firsts = new Set();
+  for (const seed of [3, 9, 77, 1234, 99991, 4242]) {
+    const seq = [];
+    let d = 1000;
+    while (seq.length < 8) {
+      const w = getWorldWindow(d, seed);
+      if (w.k >= 0 && w.k === seq.length) {
+        seq.push(w.id);
+        d = w.endM + 50;
+      } else d += 400;
+    }
+    firsts.add(seq[0]);
+    assert.equal(new Set(seq.slice(0, 7)).size, 7, `all seven before a repeat (${seq.join(' ')})`);
+    for (let i = 1; i < seq.length; i++) assert.notEqual(seq[i], seq[i - 1]);
+    assert.equal(getWorldWindow(5e4, seed).id, getWorldWindow(5e4, seed).id, 'the same seed, the same worlds');
+  }
+  assert.ok(firsts.size > 2, 'runs start in different worlds');
 });
 
 test('hell crystals: rare red crystals appear in runs and fill the 3 hell slots', async () => {

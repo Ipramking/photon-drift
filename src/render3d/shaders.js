@@ -52,6 +52,7 @@ uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uFog;
 uniform vec3 uSunTop; uniform vec3 uSunBottom; uniform vec3 uCity; uniform vec3 uSil;
 uniform float uTime; uniform float uSilA; uniform float uSilB; uniform float uBlend; uniform float uStars;
 uniform float uInvert; uniform float uMirrorSky; uniform float uFlash; uniform float uBoltAz; uniform float uSkyStream; uniform float uBlackout; uniform float uReal;
+uniform float uWorldKind; // real worlds: 0 snow, 1 volcano, 2 autumn, 3 city, 4 desert, 5 moon, 6 ocean
 varying vec3 vDir;
 ${FRAG_COMMON}
 float silhouette(float kind, float az) {
@@ -133,18 +134,90 @@ void main() {
     col = mix(uFog, refl, uMirrorSky);
   }
   if (uReal > 0.001) {
+    float wk = uWorldKind;
     vec3 real = mix(uHorizon, uMid, smoothstep(0.0, 0.25, e));
     real = mix(real, uTop, smoothstep(0.25, 0.8, e));
+    // clouds (none on the Moon; heavy dark smoke over the volcano)
     vec2 cp = vec2(az * 2.6 + uTime * 0.004, e * 7.0);
-    float cl = smoothstep(0.52, 0.78, fbm(cp * vec2(1.0, 2.4))) * smoothstep(0.03, 0.14, e) * (1.0 - smoothstep(0.4, 0.7, e));
-    real = mix(real, vec3(1.0), cl * 0.75);
-    vec2 s2 = vec2(az - 0.42, e - 0.24);
-    float rs = length(s2);
-    real += vec3(1.0, 0.96, 0.86) * (smoothstep(0.03, 0.025, rs) * 1.6 + exp(-rs * 10.0) * 0.3);
+    float cover = wk > 0.5 && wk < 1.5 ? 0.4 : wk > 3.5 && wk < 4.5 ? 0.66 : 0.52;
+    float cl = smoothstep(cover, cover + 0.26, fbm(cp * vec2(1.0, 2.4))) * smoothstep(0.03, 0.14, e) * (1.0 - smoothstep(0.4, 0.7, e));
+    vec3 cloudCol = wk > 0.5 && wk < 1.5 ? vec3(0.16, 0.1, 0.09) : wk > 2.5 && wk < 3.5 ? vec3(1.0, 0.66, 0.55) : wk > 1.5 && wk < 2.5 ? vec3(1.0, 0.93, 0.82) : vec3(1.0);
+    if (wk < 4.5 || wk > 5.5) real = mix(real, cloudCol, cl * (wk > 0.5 && wk < 1.5 ? 0.9 : 0.75));
+    // the sun: high and white at noon (desert), low and orange at dusk (city), a red disc through smoke
+    vec2 sunAt = wk > 2.5 && wk < 3.5 ? vec2(0.3, 0.05) : wk > 1.5 && wk < 2.5 ? vec2(0.36, 0.12) : wk > 3.5 && wk < 4.5 ? vec2(0.3, 0.42) : vec2(0.42, 0.24);
+    vec3 sunCol = wk > 2.5 && wk < 3.5 ? vec3(1.0, 0.62, 0.34) : wk > 0.5 && wk < 1.5 ? vec3(1.0, 0.36, 0.12) : vec3(1.0, 0.96, 0.86);
+    float rs = length(vec2(az - sunAt.x, e - sunAt.y));
+    float sunR = wk > 3.5 && wk < 4.5 ? 0.04 : wk > 2.5 && wk < 3.5 ? 0.045 : 0.03;
+    real += sunCol * (smoothstep(sunR, sunR - 0.005, rs) * 1.6 + exp(-rs * (wk > 3.5 && wk < 4.5 ? 6.0 : 10.0)) * 0.3);
+    vec3 farCol = vec3(0.62, 0.7, 0.82);
+    vec3 nearCol = vec3(0.42, 0.5, 0.6);
+    vec3 capCol = vec3(0.97, 0.98, 1.0);
     float m1 = 0.025 + 0.085 * abs(sin(az * 4.3 + 1.3)) * (0.55 + 0.45 * noise2(vec2(az * 7.0, 2.0)));
     float m2 = 0.015 + 0.05 * abs(sin(az * 7.1 + 0.4)) * (0.6 + 0.4 * noise2(vec2(az * 11.0, 5.0)));
-    if (e < m1 && e > -0.02) real = mix(vec3(0.62, 0.7, 0.82), vec3(0.97, 0.98, 1.0), smoothstep(m1 - 0.03, m1 - 0.004, e));
-    if (e < m2 && e > -0.02) real = mix(vec3(0.42, 0.5, 0.6), vec3(0.92, 0.95, 1.0), smoothstep(m2 - 0.02, m2 - 0.003, e));
+    if (wk < 0.5) {
+      if (e < m1 && e > -0.02) real = mix(farCol, capCol, smoothstep(m1 - 0.03, m1 - 0.004, e));
+      if (e < m2 && e > -0.02) real = mix(nearCol, vec3(0.92, 0.95, 1.0), smoothstep(m2 - 0.02, m2 - 0.003, e));
+    } else if (wk < 1.5) {
+      // volcano cones with glowing craters, a red glow along the horizon
+      real += vec3(1.0, 0.3, 0.05) * exp(-max(e, 0.0) * 18.0) * 0.5;
+      float c1 = 0.02 + 0.16 * max(0.0, 1.0 - abs(az - 0.62) * 4.2) + 0.01 * noise2(vec2(az * 30.0, 1.0));
+      float c2 = 0.015 + 0.09 * max(0.0, 1.0 - abs(az + 0.5) * 5.5) + 0.05 * max(0.0, 1.0 - abs(az + 0.05) * 7.0);
+      if (e < c1 && e > -0.02) real = mix(vec3(0.07, 0.04, 0.04), vec3(1.0, 0.35, 0.06), smoothstep(c1 - 0.012, c1, e) * step(0.13, c1));
+      if (e < c2 && e > -0.02) real = vec3(0.05, 0.03, 0.03) + vec3(0.8, 0.2, 0.03) * step(abs(az + 0.5), 0.02) * smoothstep(c2 - 0.04, c2, e);
+      // smoke plume rising from the big cone
+      float plume = smoothstep(0.55, 0.75, fbm(vec2((az - 0.62) * 8.0 - e * 2.0, e * 5.0 - uTime * 0.05))) * smoothstep(0.08, 0.0, abs(az - 0.62 - e * 0.25)) * step(c1, e);
+      real = mix(real, vec3(0.1, 0.07, 0.07), plume * 0.85);
+    } else if (wk < 2.5) {
+      // rolling wooded hills in autumn colours
+      float h1 = 0.03 + 0.03 * sin(az * 3.1 + 0.7) + 0.012 * noise2(vec2(az * 40.0, 1.0));
+      float h2 = 0.015 + 0.02 * sin(az * 5.3 + 2.1) + 0.01 * noise2(vec2(az * 60.0, 3.0));
+      if (e < h1 && e > -0.02) real = mix(vec3(0.55, 0.42, 0.36), vec3(0.72, 0.5, 0.36), noise2(vec2(az * 50.0, e * 90.0)));
+      if (e < h2 && e > -0.02) real = mix(vec3(0.45, 0.22, 0.1), vec3(0.62, 0.36, 0.12), noise2(vec2(az * 80.0, e * 120.0)));
+    } else if (wk < 3.5) {
+      // the skyline at dusk, windows coming on
+      float b = floor(az * 60.0);
+      float hgt = (0.02 + hash11(b) * 0.09) * (0.5 + 0.5 * smoothstep(0.0, 0.5, abs(az + 0.1)));
+      float b2 = floor(az * 34.0 + 0.5);
+      float hgt2 = 0.012 + hash11(b2 + 9.0) * 0.045;
+      if (e < hgt && e > -0.02) {
+        vec2 wp = vec2(az * 900.0, e * 700.0);
+        float win = step(0.55, hash21(floor(wp))) * step(0.3, fract(wp.x)) * step(0.35, fract(wp.y));
+        real = vec3(0.1, 0.09, 0.17) + vec3(1.0, 0.78, 0.4) * win * 0.8;
+      }
+      if (e < hgt2 && e > -0.02) real = vec3(0.06, 0.05, 0.1);
+    } else if (wk < 4.5) {
+      // red mesas and buttes, a heat shimmer on the horizon
+      float mesa = 0.012 + 0.07 * smoothstep(0.44, 0.52, noise2(vec2(az * 5.0, 7.0))) + 0.035 * smoothstep(0.5, 0.56, noise2(vec2(az * 11.0, 3.0)));
+      if (e < mesa && e > -0.02) {
+        float strata = 0.5 + 0.5 * sin(e * 420.0);
+        real = mix(vec3(0.62, 0.3, 0.16), vec3(0.8, 0.45, 0.24), strata * 0.5) * (0.85 + 0.15 * sign(sin(az * 40.0)));
+      }
+      real = mix(real, uHorizon, exp(-abs(e) * 90.0) * 0.4);
+    } else if (wk < 5.5) {
+      // black sky, hard stars, the Earth hanging over the horizon
+      vec2 sp = vec2(az * 260.0, e * 260.0);
+      float star = step(0.993, hash21(floor(sp))) * (1.0 - smoothstep(0.05, 0.45, length(fract(sp) - 0.5)));
+      real = mix(vec3(0.0), vec3(0.02, 0.03, 0.07), smoothstep(0.0, 0.5, 1.0 - e)) + star * 1.4;
+      vec2 ep = vec2(az + 0.38, e - 0.27);
+      float er = length(ep);
+      if (er < 0.075) {
+        vec2 q = ep / 0.075;
+        float land = smoothstep(0.5, 0.56, fbm(q * 3.0 + 2.0));
+        float cloud = smoothstep(0.55, 0.7, fbm(q * 4.5 + vec2(uTime * 0.003, 5.0)));
+        vec3 earth = mix(vec3(0.08, 0.28, 0.7), vec3(0.2, 0.45, 0.2), land);
+        earth = mix(earth, vec3(1.0), cloud * 0.85);
+        float lit = smoothstep(-0.4, 0.6, dot(normalize(vec3(q, sqrt(max(0.0, 1.0 - dot(q, q))))), normalize(vec3(0.7, 0.3, 0.6))));
+        real = earth * (0.08 + lit * 1.1);
+      }
+      real += vec3(0.4, 0.6, 1.0) * exp(-abs(er - 0.075) * 140.0) * 0.5;
+      float hills = 0.01 + 0.025 * abs(sin(az * 6.0 + 1.0)) * noise2(vec2(az * 9.0, 4.0));
+      if (e < hills && e > -0.02) real = mix(vec3(0.22, 0.22, 0.24), vec3(0.55, 0.55, 0.58), smoothstep(hills - 0.012, hills, e));
+    } else {
+      // open sea to the horizon, a distant island, the sun's glint
+      float isl = 0.004 + 0.022 * max(0.0, 1.0 - abs(az + 0.62) * 9.0) + 0.012 * max(0.0, 1.0 - abs(az - 0.85) * 14.0);
+      if (e < isl && e > 0.0) real = mix(vec3(0.24, 0.38, 0.3), vec3(0.35, 0.5, 0.38), noise2(vec2(az * 90.0, e * 90.0)));
+      if (e <= 0.0 && e > -0.02) real = mix(uHorizon, vec3(0.1, 0.45, 0.62), 0.6) + vec3(1.0, 0.95, 0.8) * exp(-abs(az - sunAt.x) * 30.0) * 0.6;
+    }
     if (e <= -0.02) real = uFog;
     col = mix(col, real, uReal);
   }
@@ -170,6 +243,7 @@ uniform vec3 uDeckNear; uniform vec3 uDeckFar; uniform vec3 uGrid; uniform vec3 
 uniform float uScroll; uniform float uFar; uniform float uTime; uniform float uHalfWidth; uniform float uLaneWidth;
 uniform float uRailPulse; uniform float uBlackout;
 uniform float uWorldA; uniform float uWorldB; // real world span, metres ahead (M9)
+uniform float uWorldKind; // 0 snow, 1 volcano, 2 autumn, 3 city, 4 desert, 5 moon, 6 ocean
 varying vec3 vEng;
 ${FRAG_COMMON}
 vec3 snowDeck(float x, float zz) {
@@ -182,6 +256,115 @@ vec3 snowDeck(float x, float zz) {
   c = mix(c, vec3(0.99, 1.0, 1.0), bank * 0.7);                          // snow banks at the edges
   c += step(0.996, hash21(floor(vec2(x * 50.0, zz * 50.0)))) * 0.5;     // sparkle
   return c;
+}
+float laneLine(float x) { return abs(abs(x) - uLaneWidth * 0.5); }
+vec3 lin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+vec2 cells(vec2 p) {
+  // distance to the nearest and second-nearest cell centre (basalt columns from above)
+  vec2 i = floor(p); vec2 f = fract(p);
+  float d1 = 8.0; float d2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = vec2(hash21(i + g), hash21(i + g + 17.0)) * 0.8 + 0.1;
+    float d = length(g + o - f);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  return vec2(d1, d2);
+}
+vec3 volcanoDeck(float x, float zz) {
+  // black basalt columns seen from above, hot seams between them, lava creeping in at the edges
+  vec2 cc = cells(vec2(x * 1.1, zz * 0.55));
+  float seam = 1.0 - smoothstep(0.0, 0.07, cc.y - cc.x);
+  vec3 c = mix(vec3(0.13, 0.11, 0.1), vec3(0.24, 0.2, 0.18), fbm(vec2(x * 1.3, zz * 0.4))) * (0.85 + 0.3 * cc.x);
+  float heat = 0.55 + 0.45 * sin(zz * 0.3 + uTime * 2.0 + x);
+  c = mix(c, vec3(0.05, 0.03, 0.02), seam * 0.8);
+  c += vec3(0.9, 0.3, 0.05) * seam * heat * smoothstep(0.35, 0.7, noise2(vec2(x * 0.5, zz * 0.12)));
+  float edge = smoothstep(uHalfWidth - 0.55, uHalfWidth + 0.1, abs(x));
+  c = mix(c, vec3(1.25, 0.6, 0.18) * (0.75 + 0.25 * heat), edge * 0.9);
+  c += vec3(0.8, 0.3, 0.05) * (1.0 - smoothstep(0.0, 0.05, laneLine(x))) * 0.45;
+  return c;
+}
+vec3 autumnDeck(float x, float zz) {
+  // an old country road: worn asphalt, white dashes, fallen leaves drifting across
+  vec3 c = mix(vec3(0.17, 0.17, 0.18), vec3(0.25, 0.24, 0.23), fbm(vec2(x * 2.0, zz * 0.5)));
+  float dash = step(0.5, fract(zz / 6.0)) * (1.0 - smoothstep(0.04, 0.07, laneLine(x)));
+  c = mix(c, vec3(0.92, 0.9, 0.84), dash * 0.85);
+  vec2 lp = vec2(x * 4.0, zz * 4.0);
+  float ang = hash21(floor(lp) + 3.0) * 6.283;
+  vec2 lq = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * (fract(lp) - 0.5);
+  float leaf = step(0.9, hash21(floor(lp))) * (1.0 - smoothstep(0.8, 1.0, length(lq / vec2(0.3, 0.14))));
+  float hue = hash21(floor(lp) + 7.0);
+  vec3 lc = hue < 0.33 ? vec3(0.75, 0.16, 0.08) : hue < 0.66 ? vec3(0.92, 0.48, 0.1) : vec3(0.95, 0.75, 0.15);
+  float verge = smoothstep(uHalfWidth - 0.35, uHalfWidth + 0.1, abs(x));
+  c = mix(c, lc, leaf * (0.75 + verge * 0.25));
+  c = mix(c, mix(vec3(0.5, 0.3, 0.1), vec3(0.75, 0.42, 0.12), noise2(vec2(x * 6.0, zz * 2.0))), verge);
+  return c;
+}
+vec3 cityDeck(float x, float zz) {
+  // asphalt, lane dashes, a zebra crossing every block, manholes, a kerb at the edge
+  vec3 c = mix(vec3(0.13, 0.13, 0.15), vec3(0.2, 0.2, 0.22), fbm(vec2(x * 3.0, zz * 0.8)));
+  c *= 0.92 + 0.08 * step(0.5, hash21(floor(vec2(x * 30.0, zz * 30.0))));
+  float dash = step(0.45, fract(zz / 5.0)) * (1.0 - smoothstep(0.05, 0.08, laneLine(x)));
+  c = mix(c, vec3(0.95), dash * 0.9);
+  float block = fract(zz / 90.0);
+  float zebra = step(block, 0.05) * step(0.5, fract(x * 1.4)) * step(abs(x), uHalfWidth - 0.4);
+  c = mix(c, vec3(0.93), zebra * 0.9);
+  vec2 mh = vec2(abs(x) - uLaneWidth, fract(zz / 37.0) * 37.0 - 18.0);
+  c = mix(c, vec3(0.1, 0.1, 0.11), (1.0 - smoothstep(0.32, 0.36, length(mh))) * step(0.1, length(mh) - 0.0));
+  float kerb = smoothstep(uHalfWidth - 0.32, uHalfWidth - 0.28, abs(x));
+  c = mix(c, vec3(0.55, 0.55, 0.57) * (0.9 + 0.1 * step(0.5, fract(zz * 0.8))), kerb);
+  return c;
+}
+vec3 desertDeck(float x, float zz) {
+  // sun-bleached highway, double yellow line, cracks, sand blown across
+  vec3 c = mix(vec3(0.33, 0.31, 0.29), vec3(0.45, 0.42, 0.38), fbm(vec2(x * 1.5, zz * 0.3)));
+  float crack = 1.0 - smoothstep(0.0, 0.025, abs(noise2(vec2(x * 2.5, zz * 0.9)) - 0.5));
+  c *= 1.0 - crack * 0.35;
+  float centre = (1.0 - smoothstep(0.035, 0.06, abs(abs(x - uLaneWidth * 0.5) - 0.09))) + (1.0 - smoothstep(0.035, 0.06, abs(abs(x + uLaneWidth * 0.5) - 0.09)));
+  c = mix(c, vec3(0.95, 0.75, 0.2), clamp(centre, 0.0, 1.0) * 0.85);
+  float sand = smoothstep(0.45, 0.75, fbm(vec2(x * 0.6 + zz * 0.05, zz * 0.12))) + smoothstep(uHalfWidth - 0.9, uHalfWidth, abs(x));
+  c = mix(c, mix(vec3(0.82, 0.62, 0.38), vec3(0.93, 0.76, 0.5), noise2(vec2(x * 8.0, zz * 3.0))), clamp(sand, 0.0, 1.0));
+  return c;
+}
+vec3 moonDeck(float x, float zz) {
+  // metal deck plates, rivets, blue lane guides, hazard stripes at the edges
+  vec2 q = vec2(x / (uLaneWidth * 0.5), zz / 3.0);
+  vec2 f = fract(q);
+  vec3 c = mix(vec3(0.28, 0.29, 0.32), vec3(0.38, 0.39, 0.42), hash21(floor(q)));
+  c *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.03, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y))));
+  vec2 rv = (abs(f - 0.5) - 0.44) * vec2(uLaneWidth * 0.5, 3.0);
+  c += (1.0 - smoothstep(0.025, 0.045, length(rv))) * 0.25;                // a rivet in each corner
+  float guide = 1.0 - smoothstep(0.02, 0.05, laneLine(x));
+  float run = 0.5 + 0.5 * sin(zz * 0.6 - uTime * 8.0);
+  c += vec3(0.25, 0.75, 1.0) * guide * (0.5 + 1.2 * run * run);
+  float edge = smoothstep(uHalfWidth - 0.45, uHalfWidth - 0.4, abs(x));
+  float stripe = step(0.5, fract((zz + x) * 0.8));
+  c = mix(c, mix(vec3(0.08), vec3(0.95, 0.7, 0.1), stripe), edge);
+  return c;
+}
+vec3 oceanDeck(float x, float zz) {
+  // the road is sea: swell bands rolling towards you, foam, glints, rope lines with floats
+  float sw = sin(zz * 0.35 + uTime * 2.4 + sin(x * 0.7) * 0.8) * 0.5 + 0.5;
+  float n = fbm(vec2(x * 0.8 + uTime * 0.2, zz * 0.25 + uTime * 0.4));
+  vec3 c = mix(vec3(0.02, 0.32, 0.48), vec3(0.1, 0.58, 0.68), sw * 0.6 + n * 0.4);
+  float foam = smoothstep(0.78, 0.95, sw * 0.7 + n * 0.5);
+  c = mix(c, vec3(0.9, 0.97, 1.0), foam * 0.7);
+  c += step(0.985, hash21(floor(vec2(x * 25.0, zz * 8.0 + uTime * 6.0)))) * 0.6 * sw;
+  float rope = 1.0 - smoothstep(0.015, 0.035, laneLine(x));
+  float floats = (1.0 - smoothstep(0.05, 0.1, length(vec2(laneLine(x), (fract(zz / 2.0) - 0.5) * 2.0)))) ;
+  c = mix(c, vec3(0.95, 0.95, 0.9), rope * 0.5);
+  c = mix(c, mix(vec3(0.95, 0.25, 0.15), vec3(0.98), step(0.5, fract(zz / 4.0))), floats);
+  c = mix(c, vec3(0.9, 0.96, 1.0), smoothstep(uHalfWidth - 0.3, uHalfWidth + 0.2, abs(x)) * 0.6);
+  return c;
+}
+vec3 worldDeck(float x, float zz) {
+  if (uWorldKind < 0.5) return snowDeck(x, zz);
+  if (uWorldKind < 1.5) return lin(volcanoDeck(x, zz));
+  if (uWorldKind < 2.5) return lin(autumnDeck(x, zz));
+  if (uWorldKind < 3.5) return lin(cityDeck(x, zz));
+  if (uWorldKind < 4.5) return lin(desertDeck(x, zz));
+  if (uWorldKind < 5.5) return lin(moonDeck(x, zz));
+  return lin(oceanDeck(x, zz));
 }
 void main() {
   float z = vEng.z; float x = vEng.x;
@@ -200,7 +383,7 @@ void main() {
   if (uWorldA < 9000.0) {
     float wn = (noise2(vec2(x * 0.7, (z + uScroll) * 0.15)) - 0.5) * 9.0;
     float inW = smoothstep(-2.5, 2.5, z - uWorldA + wn) * (1.0 - smoothstep(-2.5, 2.5, z - uWorldB + wn));
-    col = mix(col, snowDeck(x, z + uScroll), inW);
+    col = mix(col, worldDeck(x, z + uScroll), inW);
     float seam = exp(-pow((z - uWorldA + wn) / 1.4, 2.0)) + exp(-pow((z - uWorldB + wn) / 1.4, 2.0));
     col += vec3(0.55, 0.95, 1.0) * seam * 1.6;                          // the world materialising
   }
@@ -253,6 +436,7 @@ void main() {
 export const TERRAIN_FRAG = /* glsl */ `
 uniform vec3 uFill; uniform vec3 uStroke; uniform vec3 uFog; uniform vec3 uCap; uniform vec3 uGlow;
 uniform float uScroll; uniform float uFar; uniform float uCapH; uniform float uValleyGlow; uniform float uBlackout; uniform float uReal;
+uniform float uWorldKind; uniform float uTime;
 varying vec3 vEng; varying float vH;
 ${FRAG_COMMON}
 void main() {
@@ -270,10 +454,51 @@ void main() {
     nrm *= sign(nrm.y + 1e-4);
     float lam = 0.5 + 0.5 * clamp(dot(nrm, normalize(vec3(-0.35, 0.8, 0.45))), 0.0, 1.0);
     float steep = smoothstep(0.55, 0.85, 1.0 - nrm.y);
-    vec3 real = mix(vec3(0.94, 0.96, 1.0), vec3(0.4, 0.44, 0.5), steep * 0.85) * lam;
     vec2 wp = vec2(vEng.x, vEng.z + uScroll);
-    float pines = step(0.6, noise2(wp * 0.33)) * smoothstep(0.3, 1.5, vH) * (1.0 - smoothstep(5.0, 9.0, vH));
-    real = mix(real, vec3(0.08, 0.17, 0.13) * (0.7 + 0.3 * lam), pines * 0.85);
+    vec3 real;
+    float wk = uWorldKind;
+    if (wk < 0.5) {
+      real = mix(vec3(0.94, 0.96, 1.0), vec3(0.4, 0.44, 0.5), steep * 0.85) * lam;
+      float pines = step(0.6, noise2(wp * 0.33)) * smoothstep(0.3, 1.5, vH) * (1.0 - smoothstep(5.0, 9.0, vH));
+      real = mix(real, vec3(0.08, 0.17, 0.13) * (0.7 + 0.3 * lam), pines * 0.85);
+    } else if (wk < 1.5) {
+      // black basalt, lava in the valleys and in cracks down the slopes
+      real = mix(vec3(0.14, 0.11, 0.1), vec3(0.24, 0.19, 0.16), noise2(wp * 0.5)) * lam;
+      float crack = 1.0 - smoothstep(0.0, 0.04, abs(noise2(wp * 0.18) - 0.5));
+      float flow = 0.6 + 0.4 * sin(wp.y * 0.2 - uTime * 1.5);
+      real += vec3(1.0, 0.3, 0.04) * (crack * 0.9 * smoothstep(4.0, 0.5, vH) + smoothstep(1.0, -0.2, vH) * 1.6) * flow;
+    } else if (wk < 2.5) {
+      // woods in reds, oranges and golds, with green fields in the low ground
+      float hue = noise2(wp * 0.21);
+      vec3 leaves = hue < 0.4 ? vec3(0.62, 0.15, 0.07) : hue < 0.6 ? vec3(0.85, 0.42, 0.08) : hue < 0.75 ? vec3(0.9, 0.7, 0.15) : vec3(0.35, 0.42, 0.14);
+      leaves *= 0.75 + 0.35 * noise2(wp * 1.7);
+      vec3 field = mix(vec3(0.42, 0.5, 0.18), vec3(0.62, 0.55, 0.25), step(0.5, fract(wp.y * 0.05 + wp.x * 0.01)));
+      real = mix(field, leaves, smoothstep(0.5, 1.6, vH)) * lam;
+    } else if (wk < 3.5) {
+      // city blocks: concrete with rows of lit windows on the steep faces, roofs on top
+      vec3 conc = mix(vec3(0.16, 0.16, 0.2), vec3(0.26, 0.25, 0.3), noise2(floor(wp * 0.12)));
+      vec2 wv = vec2((wp.x + wp.y) * 1.4, vH * 1.6);
+      float win = step(0.45, hash21(floor(wv))) * step(0.25, fract(wv.x)) * step(0.3, fract(wv.y));
+      real = conc * lam + vec3(1.0, 0.78, 0.42) * win * steep * 0.9;
+    } else if (wk < 4.5) {
+      // sand and red rock: ripples on the flats, strata on the cliffs
+      vec3 sand = mix(vec3(0.82, 0.6, 0.36), vec3(0.92, 0.74, 0.48), noise2(wp * 0.4));
+      sand *= 0.94 + 0.06 * sin(wp.y * 3.0 + wp.x * 1.2);
+      vec3 rock = mix(vec3(0.55, 0.25, 0.13), vec3(0.75, 0.4, 0.22), 0.5 + 0.5 * sin(vH * 4.0));
+      real = mix(sand, rock, max(steep, smoothstep(5.0, 8.0, vH))) * lam;
+    } else if (wk < 5.5) {
+      // grey regolith pocked with craters
+      vec2 cell = floor(wp * 0.08);
+      vec2 cf = fract(wp * 0.08) - 0.5 - (vec2(hash21(cell), hash21(cell + 3.0)) - 0.5) * 0.5;
+      float r = length(cf) / (0.15 + 0.25 * hash21(cell + 7.0));
+      float crater = (smoothstep(1.0, 0.7, r) * 0.25) - (smoothstep(1.25, 1.0, r) - smoothstep(1.0, 0.85, r)) * -0.25;
+      real = mix(vec3(0.34, 0.34, 0.36), vec3(0.6, 0.6, 0.62), noise2(wp * 0.7)) * lam * (1.0 - crater * 0.6);
+    } else {
+      // open water: deep blue, whitecaps on the crests
+      real = mix(vec3(0.02, 0.22, 0.38), vec3(0.08, 0.45, 0.6), smoothstep(-0.5, 1.8, vH)) * (0.75 + 0.35 * lam);
+      real = mix(real, vec3(0.92, 0.97, 1.0), smoothstep(1.4, 2.0, vH) * step(0.45, noise2(wp * 0.8)));
+    }
+    if (wk > 0.5) real = pow(max(real, vec3(0.0)), vec3(2.2));
     real *= 0.96 + 0.04 * noise2(wp * 2.0);
     col = mix(col, real, uReal);
   }
@@ -331,19 +556,61 @@ void main() {
   vec2 uv = vec2(vLocal.x, vLocal.y + 0.5);
   float pattern = vData.x;
   if (pattern > 10.5) {
-    // real worlds (M9): 11 ice, 12 timber, 13 painted vehicle (vFill = paint)
+    // real worlds: 11 ice, 12 timber (vFill = wood), 13 painted vehicle (vFill = paint), 14 basalt with
+    // lava seams, 15 concrete, 16 sandstone, 17 metal panel (vFill = paint), 18 hay, 19 banded paint.
+    // vData.y = how much snow lies on top.
     if (uMirror > 0.5) discard;
     float lam = 0.42 + 0.58 * max(dot(normalize(vNormalE), normalize(vec3(0.35, 0.8, -0.45))), 0.0);
-    float top = step(0.5, vNormalE.y);
+    float top = step(0.5, vNormalE.y) * vData.y;
+    float yy0 = vLocal.y + 0.5;
     vec3 c;
+    if (pattern > 13.5) {
+      if (pattern < 14.5) {
+        vec2 q = vec2(vLocal.x * vSize.x + vLocal.z * vSize.z, vLocal.y * vSize.y) * 1.6;
+        vec2 w = q + 0.35 * vec2(sin(q.y * 1.9), sin(q.x * 2.1));
+        vec2 f = abs(fract(w) - 0.5);
+        float seam = 1.0 - smoothstep(0.0, 0.06, 0.5 - max(f.x, f.y));
+        c = mix(vec3(0.006, 0.004, 0.004), vec3(0.03, 0.02, 0.015), noise2(vEng.xy * 2.0 + vEng.z)) * lam;
+        c += vFill * seam * (1.3 + 0.5 * sin(uTime * 3.0 + vEng.z));
+      } else if (pattern < 15.5) {
+        c = mix(vec3(0.21, 0.21, 0.23), vec3(0.43, 0.41, 0.4), noise2(vEng.xy * 3.0 + vEng.z * 2.0)) * lam;
+        c *= 0.9 + 0.1 * smoothstep(0.0, 0.4, yy0);
+        c = mix(c, vFill * lam, step(0.72, yy0) * step(yy0, 0.84) * step(0.5, fract((vLocal.x + vLocal.z) * 4.0)));
+      } else if (pattern < 16.5) {
+        float strata = 0.5 + 0.5 * sin(yy0 * vSize.y * 9.0 + noise2(vEng.xz * 2.0) * 2.0);
+        c = mix(vFill * 0.75, vFill * 1.1, strata * 0.6 + 0.4 * noise2(vEng.xy * 4.0)) * lam;
+      } else if (pattern < 17.5) {
+        vec2 pq = vec2((vLocal.x + vLocal.z) * 2.0, yy0 * vSize.y * 1.2);
+        vec2 pf = fract(pq);
+        c = vFill * lam * (0.85 + 0.15 * hash21(floor(pq)));
+        c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.04, min(min(pf.x, 1.0 - pf.x), min(pf.y, 1.0 - pf.y))));
+        c = mix(c, mix(vec3(0.004), vec3(0.89, 0.46, 0.006), step(0.5, fract((vLocal.x + vLocal.z + yy0) * 5.0))), step(yy0, 0.12));
+        c += vec3(0.3, 0.8, 1.0) * (1.0 - smoothstep(0.0, 0.03, abs(yy0 - 0.86))) * 1.4;
+      } else if (pattern < 18.5) {
+        float strands = 0.5 + 0.5 * sin((vLocal.x + vLocal.z) * 90.0 + noise2(vEng.xy * 9.0) * 6.0);
+        c = mix(vec3(0.49, 0.27, 0.036), vec3(0.85, 0.58, 0.12), strands * 0.6 + 0.4 * noise2(vEng.xz * 7.0)) * lam;
+        c *= 1.0 - 0.45 * (1.0 - smoothstep(0.02, 0.04, abs(fract(yy0 * vSize.y * 0.9) - 0.5) - 0.42));
+      } else {
+        float band = step(0.5, fract(yy0 * max(2.0, vSize.y * 1.4)));
+        c = mix(vFill, vec3(0.96), band) * lam;
+        c += (1.0 - smoothstep(0.02, 0.09, d)) * 0.15;
+      }
+      c = mix(c, vec3(0.97, 0.99, 1.0), top);
+      c = applyFog(c, uFog, vEng.z, uFar);
+      gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      return;
+    }
     if (pattern < 11.5) {
       float cr = 1.0 - smoothstep(0.0, 0.035, abs(noise2(vLocal.xy * vSize.xy * 1.6 + vLocal.z * 3.0) - 0.5));
       c = mix(vec3(0.42, 0.7, 0.9), vec3(0.86, 0.95, 1.0), 0.35 + 0.65 * noise2(vEng.xy * 1.7)) * lam + cr * 0.3;
       c += (1.0 - smoothstep(0.02, 0.09, d)) * 0.4;
       c = mix(c, vec3(0.97, 0.99, 1.0), top * 0.75);
+      if (vData.y < 0.5) c = mix(c, vec3(0.86, 0.95, 1.0) * lam, step(0.5, vNormalE.y) * 0.5);
     } else if (pattern < 12.5) {
       float rings = 0.5 + 0.5 * sin((vLocal.y + 0.5) * vSize.y * 17.0);
-      c = mix(vec3(0.3, 0.19, 0.1), vec3(0.47, 0.31, 0.17), rings * 0.55 + 0.45 * noise2(vEng.xz * 5.0 + vEng.y)) * lam;
+      c = mix(vFill * 0.7, vFill * 1.1, rings * 0.55 + 0.45 * noise2(vEng.xz * 5.0 + vEng.y)) * lam;
       c = mix(c, vec3(0.96, 0.98, 1.0), top);
     } else {
       float yy = vLocal.y + 0.5;
@@ -440,6 +707,7 @@ void main() {
 export const DECAL_FRAG = /* glsl */ `
 uniform vec3 uFog; uniform float uFar; uniform float uTime;
 varying vec2 vUv; varying vec3 vColor; varying float vKind; varying vec3 vEng; varying vec2 vSizeXZ;
+${FRAG_COMMON}
 void main() {
   vec2 c = vUv - 0.5;
   vec2 m = (0.5 - abs(c)) * vSizeXZ; // metres to the edge
@@ -460,6 +728,28 @@ void main() {
     float glow = 1.0 - smoothstep(0.0, 0.5, r);
     col = vColor * (glow * 1.4 + crack * glow * 2.2);
     alpha = glow * 0.9;
+  } else if (vKind > 10.5) {
+    // a whirlpool in the sea (Ocean World): spiralling foam, dark water at the eye
+    vec2 q = c * vSizeXZ / max(vSizeXZ.x, vSizeXZ.y);
+    float r = length(q);
+    float a = atan(q.y, q.x);
+    float spiral = 0.5 + 0.5 * sin(a * 3.0 + r * 30.0 - uTime * 6.0);
+    col = mix(vec3(0.0, 0.05, 0.1), vec3(0.1, 0.45, 0.6), smoothstep(0.0, 0.5, r));
+    col = mix(col, vec3(0.9, 0.97, 1.0), spiral * smoothstep(0.08, 0.4, r) * 0.6);
+    alpha = 1.0;
+  } else if (vKind > 9.5) {
+    // a plain pit (roadworks, a ditch, a crater): the ground's colour at the lip, dark walls
+    float depth = smoothstep(0.0, 1.0, edgeD);
+    col = mix(vColor * 0.7, vec3(0.015), depth);
+    col += vColor * (1.0 - smoothstep(0.02, 0.1, edgeD)) * 0.6;
+    alpha = 1.0;
+  } else if (vKind > 8.5) {
+    // a lava pit (Volcano World): black crust at the lip, molten rock churning below
+    float depth = smoothstep(0.0, 0.8, edgeD);
+    float churn = fbm(vec2(vEng.x * 1.3, vEng.z * 0.6 + uTime * 0.6));
+    vec3 lava = mix(vec3(1.0, 0.25, 0.02), vec3(1.6, 0.85, 0.2), churn) * (0.8 + 0.2 * sin(uTime * 4.0 + vEng.z));
+    col = mix(vec3(0.08, 0.05, 0.04), lava, depth);
+    alpha = 1.0;
   } else if (vKind > 7.5) {
     // crevasse (real snow world, M9): a snowy lip, icy blue walls, darkness below
     float depth = smoothstep(0.0, 1.1, edgeD);

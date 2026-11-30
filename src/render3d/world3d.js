@@ -9,13 +9,13 @@ import { TRACK_HALF_WIDTH } from '../config.js';
  * steadily and costs a handful of draw calls. Plus the snowboard's powder spray.
  */
 
-const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
-function M(x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+export const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+export function M(x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
   return new THREE.Matrix4().compose(v3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), v3(sx, sy, sz));
 }
 
 /** Merges parts into one geometry with vertex colours. */
-function merged(parts) {
+export function merged(parts) {
   const pos = [];
   const nor = [];
   const col = [];
@@ -141,12 +141,12 @@ function archGeo() {
   ]);
 }
 
-function hash(n) {
+export function hash(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return s - Math.floor(s);
 }
 
-class Pool {
+export class Pool {
   constructor(scene, geo, mat, max) {
     this.mesh = new THREE.InstancedMesh(geo, mat, max);
     this.mesh.frustumCulled = false;
@@ -278,12 +278,13 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`;
 const SPRAY_FRAG = /* glsl */ `
+uniform vec3 uColor;
 varying float vA;
 void main() {
   float r = length(gl_PointCoord - 0.5);
   float a = smoothstep(0.5, 0.1, r) * vA;
   if (a < 0.02) discard;
-  gl_FragColor = vec4(vec3(0.97, 0.99, 1.0), a);
+  gl_FragColor = vec4(uColor, a);
 }`;
 
 export class SnowSpray {
@@ -297,12 +298,18 @@ export class SnowSpray {
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1));
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
-    this.mat = new THREE.ShaderMaterial({ uniforms: { uScale: { value: 600 } }, vertexShader: SPRAY_VERT, fragmentShader: SPRAY_FRAG, transparent: true, depthWrite: false });
+    this.mat = new THREE.ShaderMaterial({ uniforms: { uScale: { value: 600 }, uColor: { value: new THREE.Color(0.97, 0.99, 1.0) } }, vertexShader: SPRAY_VERT, fragmentShader: SPRAY_FRAG, transparent: true, depthWrite: false });
     this.points = new THREE.Points(geo, this.mat);
     this.points.frustumCulled = false;
     this.geo = geo;
     scene.add(this.points);
     this.carry = 0;
+  }
+
+  /** Each world's board throws its own stuff: powder, embers, leaves, grit, sand, thruster mist, foam. */
+  setLook(color, rate = 1) {
+    this.mat.uniforms.uColor.value.set(color);
+    this.rate = rate;
   }
 
   /** x, y: where the board's tail is; dir: -1/0/1 sideways push (carving). */
@@ -326,7 +333,7 @@ export class SnowSpray {
   /** Continuous spray while riding (per second), plus the update. */
   update(dt, focal, riding, x, vx) {
     if (riding) {
-      this.carry += dt * (36 + Math.min(80, Math.abs(vx) * 9));
+      this.carry += dt * (36 + Math.min(80, Math.abs(vx) * 9)) * (this.rate ?? 1);
       const n = Math.floor(this.carry);
       this.carry -= n;
       if (n) this.emit(n, x, 0.06, Math.sign(-vx) * Math.min(1, Math.abs(vx) / 6), 0.7 + Math.min(0.8, Math.abs(vx) / 10));

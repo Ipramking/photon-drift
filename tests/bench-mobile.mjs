@@ -30,6 +30,8 @@ async function bench() {
     // BENCH_QUERY='?debug=1&start=2.9' benches inside the Snow World (M9)
     await page.goto(baseUrl + (process.env.BENCH_QUERY || ''), { waitUntil: 'networkidle' });
     await page.waitForFunction(() => window.__PHOTON_STATE__().runnerVisible === true, null, { timeout: 30000 }).catch(() => {});
+    // BENCH_LOBBY_WAIT=6000: let the lobby's shader prewarm finish first (as a player would)
+    await page.waitForTimeout(Number(process.env.BENCH_LOBBY_WAIT || 0));
     await page.tap('#btn-start');
     await page.waitForTimeout(1500);
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BIOMES, SNOW_WORLD_BIOME, LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH, beatSecondsAtDistance, getBiomeStateForDistance, getNextSectorGate, getVertigoState } from '../config.js';
+import { BIOMES, REAL_WORLD_BY_ID, REAL_WORLDS, LANE_WIDTH, PHYSICS, POWERUP_SPECS, QUALITY_PRESETS, TRACK_HALF_WIDTH, beatSecondsAtDistance, getBiomeStateForDistance, getNextSectorGate, getVertigoState } from '../config.js';
 import { BEND, bendMaterial } from './bend.js';
 import { raceGhostState } from '../online.js';
 import {
@@ -30,8 +30,28 @@ import { HAND_GRIP, buildBoard, createRunner } from './runner.js';
 import { LobbyScene } from './lobby.js';
 import { DressingRoomScene } from './dressingroom.js';
 import { HellScene, buildWeapon } from './underworld3d.js';
-import { SnowSpray, SnowWorld } from './world3d.js';
-import { buildSnowboard } from './boards.js';
+import { SnowSpray } from './world3d.js';
+import { buildRealWorld } from './worlds.js';
+import { WORLD_GEAR } from './boards.js';
+
+// real worlds: which look the sky, road and terrain shaders draw
+const WORLD_KIND = { snow: 0, volcano: 1, autumn: 2, city: 3, desert: 4, moon: 5, ocean: 6 };
+
+/**
+ * Obstacle skins per real world: same hitboxes, real materials. Box patterns (shaders.js):
+ * 11 ice, 12 timber, 13 painted vehicle, 14 basalt + lava seams, 15 concrete, 16 sandstone,
+ * 17 metal panel, 18 hay, 19 banded paint. Pits: 8 crevasse, 9 lava, 10 plain pit, 11 whirlpool.
+ * cap = snow lying on top.
+ */
+const WORLD_SKINS = {
+  snow: { cap: 1, pillar: [11, '#bfe6ff'], barrier: [12, '#6b4428'], beam: [11, '#bfe6ff'], post: [12, '#6b4428'], train: ['#c0392b', '#e0661c'], pit: [8, '#bfe6ff'] },
+  volcano: { cap: 0, pillar: [14, '#ff5a1f'], barrier: [14, '#ff7a2a'], beam: [14, '#ff5a1f'], post: [14, '#ff5a1f'], train: ['#3a3f46', '#5a3a2a'], pit: [9, '#ff5a1f'] },
+  autumn: { cap: 0, pillar: [18, '#d9a441'], barrier: [12, '#7a4a2a'], beam: [12, '#8a5a34'], post: [12, '#6a4428'], train: ['#2f7d3a', '#b03a2e'], pit: [10, '#6a4424'] },
+  city: { cap: 0, pillar: [15, '#ffd400'], barrier: [19, '#e8382e'], beam: [19, '#e8382e'], post: [15, '#ffd400'], train: ['#f2c200', '#2a6fd6'], pit: [10, '#8a8f96'] },
+  desert: { cap: 0, pillar: [16, '#d58a4a'], barrier: [12, '#9a6a3c'], beam: [16, '#c87a40'], post: [12, '#8a5a30'], train: ['#c0392b', '#e0a030'], pit: [10, '#d9a066'] },
+  moon: { cap: 0, pillar: [17, '#c9ccd2'], barrier: [17, '#e0a01c'], beam: [17, '#d8dade'], post: [17, '#9a9ea6'], train: ['#e8e8ea', '#d8dade'], pit: [10, '#9a9ca2'] },
+  ocean: { cap: 0, pillar: [19, '#e8382e'], barrier: [12, '#7a5230'], beam: [12, '#7a5a3a'], post: [12, '#5a4028'], train: ['#f4f4f0', '#1f6fb2'], pit: [11, '#1f6fb2'] },
+};
 
 const MAX_BOXES = 320;
 const MAX_GATES = 48;
@@ -50,7 +70,7 @@ const TERRAIN_KIND = {
   neon: 0, snow: 1, desert: 2, ocean: 3, lava: 4, jungle: 5, prism: 6, void: 7,
   market: 8, sakura: 9, canyon: 10, storm: 11, mirror: 12, inverted: 13, kaleido: 14, glitch: 15,
 };
-const WEATHER_KIND = { none: 0, snow: 1, sand: 2, spray: 3, embers: 4, spores: 5, sparks: 6, warp: 7, rain: 8, petals: 9, dust: 10, glitch: 11 };
+const WEATHER_KIND = { none: 0, snow: 1, sand: 2, spray: 3, embers: 4, spores: 5, sparks: 6, warp: 7, rain: 8, petals: 9, dust: 10, glitch: 11, leaves: 9 };
 const WEATHER_COLOR = {
   snow: '#e6fcff',
   sand: '#ffd166',
@@ -61,6 +81,7 @@ const WEATHER_COLOR = {
   warp: '#e6ffff',
   rain: '#9ec5ff',
   petals: '#ffb3d9',
+  leaves: '#ff8a2a',
   dust: '#ffb36b',
   glitch: '#39ff14',
   none: '#ffffff',
@@ -234,6 +255,7 @@ export class Renderer3D {
         uBlend: { value: 0 },
         uStars: { value: 1 },
         uReal: { value: 0 },
+        uWorldKind: { value: 0 },
         uSkyStream: { value: 0 },
         uBlackout: { value: 0 },
         uInvert: { value: 0 },
@@ -272,6 +294,7 @@ export class Renderer3D {
         uRailPulse: { value: 0 },
         uWorldA: { value: 1e5 },
         uWorldB: { value: 1e5 },
+        uWorldKind: { value: 0 },
         uBlackout: { value: 0 },
         uBend: BEND,
       },
@@ -295,6 +318,7 @@ export class Renderer3D {
         uInner: { value: TERRAIN_INNER },
         uFlat: { value: 0 },
         uReal: { value: 0 },
+        uWorldKind: { value: 0 },
         uFill: { value: this.col.terrainFill },
         uStroke: { value: this.col.terrainStroke },
         uFog: { value: this.col.fogColor },
@@ -662,15 +686,13 @@ export class Renderer3D {
       show(this.memoryGate.group);
       // real worlds (M9): the Snow World scenery, the snowboard and the powder spray compile here,
       // so running into the world later never stalls the frame
-      if (!this.snowWorld) this.snowWorld = new SnowWorld(this.scene);
-      if (!this.snowboard) {
-        this.snowboard = buildSnowboard();
-        this.scene.add(this.snowboard.group);
-      }
       if (!this.spray) this.spray = new SnowSpray(this.scene);
-      show(this.snowWorld.group);
-      for (const pool of this.snowWorld.pools) pool.mesh.count = 1;
-      show(this.snowboard.group);
+      for (const w of REAL_WORLDS) {
+        const sc = this._realWorld(w.id);
+        show(sc.group);
+        for (const pool of sc.pools) pool.mesh.count = 1;
+        show(this._worldBoard(w.gear).group);
+      }
       show(this.spray.points);
       this._bendAll();
       const hide = () => {
@@ -1184,8 +1206,13 @@ export class Renderer3D {
     this.terrainMat.uniforms.uValleyGlow.value = glowA + (glowB - glowA) * blendT;
     // real worlds (M9): where the road turns to the world, and how far sky/terrain have turned
     const pw = isTitle && this.previewWorld;
-    const worldNow = engine.world && !isTitle ? engine.world : pw && pw.real === 'snow' ? { id: 'snow', gear: 'snowboard', startM: dist - 400, endM: dist + 1e7, blend: 1, inside: true } : null;
+    const pwWorld = pw && pw.real ? REAL_WORLD_BY_ID[pw.real] : null;
+    const worldNow = engine.world && !isTitle ? engine.world : pwWorld ? { id: pwWorld.id, gear: pwWorld.gear, startM: dist - 400, endM: dist + 1e7, blend: 1, inside: true } : null;
     const worldW = worldNow ? worldNow.blend : 0;
+    const worldKind = worldNow ? WORLD_KIND[worldNow.id] ?? 0 : 0;
+    this.trackMat.uniforms.uWorldKind.value = worldKind;
+    this.terrainMat.uniforms.uWorldKind.value = worldKind;
+    this.skyMat.uniforms.uWorldKind.value = worldKind;
     this.trackMat.uniforms.uWorldA.value = worldNow ? worldNow.startM - dist : 1e5;
     this.trackMat.uniforms.uWorldB.value = worldNow ? worldNow.endM - dist : 1e5;
     this.terrainMat.uniforms.uReal.value = worldW;
@@ -1259,10 +1286,8 @@ export class Renderer3D {
     this.pylons.instanceMatrix.needsUpdate = true;
 
     // --- real-world scenery (M9) ---
-    if (worldNow && worldNow.id === 'snow') {
-      if (!this.snowWorld) this.snowWorld = new SnowWorld(this.scene);
-      this.snowWorld.update(dist, farZ, worldNow, time);
-    } else if (this.snowWorld) this.snowWorld.update(dist, farZ, null, time);
+    if (worldNow) this._realWorld(worldNow.id);
+    for (const id in this.realWorlds || {}) this.realWorlds[id].update(dist, farZ, worldNow && worldNow.id === id ? worldNow : null, time);
 
     // --- obstacles ---
     this._syncObstacles(engine, zShift, farZ, time);
@@ -1332,12 +1357,13 @@ export class Renderer3D {
     let droneIdx = 0;
     const world = engine.world && engine.state !== 'title' ? engine.world : null;
     const roadDist = engine.distance - zShift;
-    const realAt = (zz) => world && world.id === 'snow' && roadDist + zz >= world.startM && roadDist + zz < world.endM;
+    const realAt = (zz) => world && WORLD_SKINS[world.id] && roadDist + zz >= world.startM && roadDist + zz < world.endM;
+    const skin = world ? WORLD_SKINS[world.id] : null;
 
     for (let i = 0; i < engine.obstacles.length; i++) {
       const o = engine.obstacles[i];
       let z = o.z + zShift;
-      if (realAt(z) && this._realObstacle(o, z, bw, dw, fill, edge)) continue;
+      if (realAt(z) && this._realObstacle(o, z, bw, dw, fill, edge, skin)) continue;
       if (o.kind === 'train' || o.kind === 'ramp') {
         // long obstacles: cull by their ends; oncoming trains are drawn further out and close faster
         let near = z - o.depth / 2;
@@ -1822,39 +1848,59 @@ export class Renderer3D {
    * fences, beams icicle bars on timber posts, trains red snowcats, chasms icy crevasses.
    * Returns false for anything that keeps its usual look.
    */
-  _realObstacle(o, z, bw, dw, fill, edge) {
+  _realObstacle(o, z, bw, dw, fill, edge, skin = WORLD_SKINS.snow) {
     const lift = o.yOffset || 0;
+    const cap = skin.cap;
     switch (o.kind) {
       case 'pillar':
         if (o.hologram) return false;
-        bw.push({ iPos: [o.x, lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set('#bfe6ff'), iEdge: edge.set('#ffffff'), iData: [11, 0, 0] });
+        bw.push({ iPos: [o.x, lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set(skin.pillar[1]), iEdge: edge.set('#ffffff'), iData: [skin.pillar[0], cap, 0] });
         return true;
       case 'barrier':
-        bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set('#6b4428'), iEdge: edge.set('#ffffff'), iData: [12, 0, 0] });
+        bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set(skin.barrier[1]), iEdge: edge.set('#ffffff'), iData: [skin.barrier[0], cap, 0] });
         return true;
       case 'beam':
-        bw.push({ iPos: [o.x, o.bottomY + lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set('#bfe6ff'), iEdge: edge.set('#ffffff'), iData: [11, 0, 0] });
+        bw.push({ iPos: [o.x, o.bottomY + lift + o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set(skin.beam[1]), iEdge: edge.set('#ffffff'), iData: [skin.beam[0], cap, 0] });
         for (const s of [-1, 1]) {
-          bw.push({ iPos: [o.x + s * (o.width / 2 - 0.1), (o.bottomY + lift) / 2, z], iSize: [0.18, o.bottomY + lift, 0.18], iFill: fill.set('#6b4428'), iEdge: edge.set('#ffffff'), iData: [12, 0, 0] });
+          bw.push({ iPos: [o.x + s * (o.width / 2 - 0.1), (o.bottomY + lift) / 2, z], iSize: [0.18, o.bottomY + lift, 0.18], iFill: fill.set(skin.post[1]), iEdge: edge.set('#ffffff'), iData: [skin.post[0], cap, 0] });
         }
         return true;
       case 'train':
-        bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set(o.oncoming ? '#e0661c' : '#c0392b'), iEdge: edge.set('#ffffff'), iData: [13, 0, 0] });
+        bw.push({ iPos: [o.x, o.height / 2, z], iSize: [o.width, o.height, o.depth], iFill: fill.set(o.oncoming ? skin.train[1] : skin.train[0]), iEdge: edge.set('#ffffff'), iData: [13, cap, 0] });
         return true;
       case 'gap':
         if (o.collapse) return false;
-        dw.push({ iPos: [o.x, 0.015, z], iSize: [o.width, 1, o.depth], iColor: this._tmpColor.set('#bfe6ff'), iKind: 8 });
+        dw.push({ iPos: [o.x, 0.015, z], iSize: [o.width, 1, o.depth], iColor: this._tmpColor.set(skin.pit[1]), iKind: skin.pit[0] });
         return true;
       default:
         return false;
     }
   }
 
-  /** The biome a hub flythrough shows (a sector, or the Snow World). */
+  /** A real world's scenery, built once. */
+  _realWorld(id) {
+    if (!this.realWorlds) this.realWorlds = {};
+    if (!this.realWorlds[id]) this.realWorlds[id] = buildRealWorld(id, this.scene);
+    return this.realWorlds[id];
+  }
+
+  /** A real world's board, built once. */
+  _worldBoard(gear) {
+    if (!this.worldBoards) this.worldBoards = {};
+    if (!this.worldBoards[gear]) {
+      const b = (WORLD_GEAR[gear] || WORLD_GEAR.snowboard).build();
+      b.group.visible = false;
+      this.scene.add(b.group);
+      this.worldBoards[gear] = b;
+    }
+    return this.worldBoards[gear];
+  }
+
+  /** The biome a hub flythrough shows (a sector, or a real world). */
   _previewBiomeState() {
     const pw = this.previewWorld;
     if (!pw) return null;
-    const b = pw.real === 'snow' ? SNOW_WORLD_BIOME : BIOMES[pw.biomeIndex];
+    const b = pw.real ? REAL_WORLD_BY_ID[pw.real] && REAL_WORLD_BY_ID[pw.real].biome : BIOMES[pw.biomeIndex];
     if (!b) return null;
     const s = this._pvState || (this._pvState = {});
     s.current = b;
@@ -1940,29 +1986,32 @@ export class Renderer3D {
       this.boardSkin = engine.craftId;
       this.scene.add(this.board.group);
     }
-    // World gear (M9): in the Snow World you ride a snowboard, sideways, carving the lanes
-    const snowGear = Boolean(engine.world && engine.world.inside && engine.world.gear === 'snowboard' && engine.state !== 'title' && !engine.hell);
-    if (snowGear && !this.snowboard) {
-      this.snowboard = buildSnowboard();
-      this.scene.add(this.snowboard.group);
-    }
-    if (snowGear !== this._snowboarding) {
+    // World gear (M9 + R4): each real world hands you its own board, ridden side-on, carving the lanes
+    const gearId = engine.world && engine.world.inside && engine.state !== 'title' && !engine.hell ? engine.world.gear : null;
+    const gearSpec = gearId ? WORLD_GEAR[gearId] : null;
+    const snowGear = Boolean(gearSpec);
+    const gearBoard = gearSpec ? this._worldBoard(gearId) : null;
+    if (gearId !== this._gearId) {
+      this._gearId = gearId;
       this._snowboarding = snowGear;
-      if (snowGear) {
-        // gear up: a burst of powder and a white flash as the board appears under you
+      if (gearSpec) {
+        // gear up: a burst of whatever this world is made of and a flash as the board appears under you
         if (!this.spray) this.spray = new SnowSpray(this.scene);
+        this.spray.setLook(gearSpec.spray[0], gearSpec.spray[1]);
         this.spray.emit(90, p.x, 0.15, 0, 1.7);
         this._flashIn = 0.22;
       }
     }
-    if (this.snowboard) {
-      this.snowboard.group.visible = snowGear;
-      if (snowGear) {
-        this.snowboard.group.position.set(p.x, p.y, 0);
-        this.snowboard.group.rotation.set(0, 0, THREE.MathUtils.clamp(-p.vx * 0.035, -0.35, 0.35));
-      }
+    const hoverY = gearSpec && gearSpec.hover ? gearSpec.hover + Math.sin(engine.time * 5) * 0.03 : 0;
+    for (const id in this.worldBoards || {}) {
+      const wb = this.worldBoards[id];
+      wb.group.visible = wb === gearBoard;
     }
-    runner.group.rotation.y = snowGear ? -1.3 : 0;
+    if (gearBoard) {
+      gearBoard.group.position.set(p.x, p.y + hoverY, 0);
+      gearBoard.group.rotation.set(0, 0, THREE.MathUtils.clamp(-p.vx * 0.035, -0.35, 0.35));
+    }
+    runner.group.rotation.y = gearSpec && gearSpec.sideways ? -1.3 : 0;
     if (this.board) {
       this.board.group.visible = boarding && !snowGear;
       if (boarding) {
@@ -1970,7 +2019,7 @@ export class Renderer3D {
         this.board.group.rotation.z = THREE.MathUtils.clamp(-p.vx * 0.03, -0.3, 0.3);
       }
     }
-    this.runnerHolder.position.set(p.x, p.y + (snowGear ? this.snowboard.deckTop : boarding ? 0.2 : 0), 0);
+    this.runnerHolder.position.set(p.x, p.y + (gearBoard ? gearBoard.deckTop + hoverY : boarding ? 0.2 : 0), 0);
     runner.rim.color.value.copy(color).multiplyScalar(0.55); // neon edge, outfit still readable
     runner.update(engine, dt, speedT);
     const blink = p.invulnTimer > 0 && engine.state === 'playing' && Math.floor(engine.time * 18) % 2 === 0;

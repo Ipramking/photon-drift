@@ -805,7 +805,7 @@ export class SynthAudio {
       if (count >= 3) break;
       switch (ev.type) {
         case 'laneShift':
-          if (ev.gear === 'snowboard') {
+          if (ev.gear) {
             // a carve: a hiss of snow off the edge
             this._playNoise(now, 0.18, 0.16, this.sfxGain);
             count++;

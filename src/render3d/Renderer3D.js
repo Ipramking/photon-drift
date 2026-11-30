@@ -1036,8 +1036,13 @@ export class Renderer3D {
   }
 
   /** Lobby emote button. */
-  emote() {
-    if (this.lobby) this.lobby.emote();
+  emote(name) {
+    if (this.lobby) this.lobby.emote(name);
+  }
+
+  setIdleEmotes(ids) {
+    this._idleEmotes = ids;
+    if (this.lobby) this.lobby.setIdleEmotes(ids);
   }
 
   _renderLobby(engine, dt) {
@@ -1055,6 +1060,7 @@ export class Renderer3D {
     }
     if (!this.lobby) {
       this.lobby = new LobbyScene();
+      if (this._idleEmotes) this.lobby.setIdleEmotes(this._idleEmotes);
       if (this._lobbyWeapon) this.lobby.setWeapon(this._lobbyWeapon);
     }
     const pal = engine.getPalette()[engine.player.phase] || engine.getPalette().cyan;

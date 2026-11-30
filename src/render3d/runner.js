@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { RUNNERS, SKIN_TONES, defaultOutfit } from '../config.js';
+import { EMOTES, EMOTE_BY_ID, FACE_PAINTS, RUNNERS, SKIN_TONES, defaultOutfit } from '../config.js';
+
+const LOOPING_EMOTES = new Set(EMOTES.filter((e) => e.loop).map((e) => e.id));
 
 // Human runners (milestone M3 + dressing room): CC0 Quaternius bodies + hair + animations
 // built by scripts/build-runners.mjs into public/runners. Clothing is painted onto the body
@@ -13,6 +15,8 @@ const TARGET_HEIGHT = 1.5; // metres, sized against the 1.2 m hurdles and 0.92 m
 export const HAND_GRIP = { pos: [0, 0.07, 0.03], rot: [Math.PI / 2, 0, 0] };
 const ARM_SPAN = { male: 0.93, female: 0.83 };
 const BODY_HEIGHT = { male: 1.81, female: 1.77 };
+// eye line in bind-pose metres (measured from the eye meshes): face paint is placed from it
+const EYE_Y = { male: 1.699, female: 1.656 };
 
 let loader = null;
 const gltfCache = new Map();
@@ -111,6 +115,9 @@ function makeOutfitUniforms(bodyKind) {
     uAccent: { value: new THREE.Color() },
     uAccentGlow: { value: 1 },
     uInflate: { value: 1 },
+    uPaint: { value: 0 }, // face paint design (0 none), see FACE_PAINTS in config.js
+    uPaintColor: { value: new THREE.Color('#111111') },
+    uEyeY: { value: EYE_Y[bodyKind] || 1.68 },
   };
 }
 
@@ -142,7 +149,22 @@ function patchMaterial(material, rim, outfitUniforms) {
           `#include <common>\n${REGION_GLSL}
 uniform float uPattern; uniform vec3 uTopColor; uniform vec3 uBottomColor; uniform vec3 uShoeColor; uniform vec3 uGloveColor;
 uniform vec3 uAccent; uniform float uAccentGlow;
+uniform float uPaint; uniform vec3 uPaintColor; uniform float uEyeY;
 varying vec3 vBindPos; varying vec3 vBindNormal;
+float pFill(float d) { float w = fwidth(d) + 1e-5; return 1.0 - smoothstep(-w, w, d); }
+float pBox(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+float pStar(vec2 p, float r) {
+  const vec2 k1 = vec2(0.809016994375, -0.587785252292);
+  const vec2 k2 = vec2(-k1.x, k1.y);
+  p.x = abs(p.x);
+  p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+  p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+  p.x = abs(p.x);
+  p.y -= r;
+  vec2 ba = 0.42 * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+  float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+  return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
 float oHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float oLine(float v, float w) { float f = fwidth(v) + 1e-4; return 1.0 - smoothstep(w - f, w + f, abs(v)); }`
         )
@@ -152,6 +174,81 @@ float oLine(float v, float w) { float f = fwidth(v) + 1e-4; return 1.0 - smooths
   float oReg = outfitRegion(vBindPos);
   float oCloth = step(0.5, oReg);
   float oPipe = 0.0;
+  float oPaintGlow = 0.0;
+  if (uPaint > 0.5 && oCloth < 0.5) {
+    // face paint, in metres from the eye line: eyes at x = ±0.033, nose tip y = -0.04, mouth -0.075, chin -0.12
+    vec2 f = vec2(vBindPos.x, vBindPos.y - uEyeY);
+    float ax = abs(f.x);
+    // the face only: stop at the jaw line (it rises towards the ears), not down the neck
+    float front = smoothstep(0.12, 0.4, vBindNormal.z) * step(f.y, 0.085) * smoothstep(-0.118 + ax * 0.55, -0.11 + ax * 0.55, f.y) * (1.0 - smoothstep(0.068, 0.078, ax));
+    float pm = 0.0;
+    float glow = 0.0;
+    vec3 pc = uPaintColor;
+    float P = uPaint;
+    if (P < 1.5) {
+      pm = pFill(pBox(vec2(ax - 0.034, f.y + 0.023), vec2(0.015, 0.005)) - 0.002);                       // eye black
+    } else if (P < 2.5) {
+      float u = ax - 0.042;
+      float v = f.y + 0.028 + u * 0.55;
+      pm = pFill(max(min(abs(v) - 0.003, abs(v + 0.012) - 0.003), abs(u - 0.006) - 0.022));               // war stripes
+    } else if (P < 3.5) {
+      pm = pFill(pBox(vec2(f.x, f.y - 0.004), vec2(0.074, 0.012)) - 0.003);                              // bandit mask
+    } else if (P < 4.5) {
+      for (int k = 0; k < 3; k++) {                                                                      // tiger
+        float fk = float(k);
+        float t = clamp((ax - (0.044 + fk * 0.004)) / 0.028, 0.0, 1.0);
+        float yc = -0.026 - fk * 0.013 + 0.0025 * sin(ax * 260.0 + fk);
+        pm = max(pm, pFill(abs(f.y - yc) - 0.0046 * t) * step(0.02, t));
+      }
+      float ft = clamp(1.0 - ax / 0.024, 0.0, 1.0);
+      pm = max(pm, pFill(abs(f.y - (0.058 - ax * 0.7)) - 0.003 * ft) * step(0.02, ft));
+      pm = max(pm, pFill(abs(f.y - (0.042 - ax * 0.7)) - 0.0024 * ft) * step(0.02, ft) * step(0.006, ax));
+      float nose = pFill(length(vec2(f.x, f.y + 0.041)) - 0.0065);
+      pc = mix(pc, vec3(0.01), nose);
+      pm = max(pm, nose);
+    } else if (P < 5.5) {
+      float d = max(abs(ax - 0.042) - 0.0011, abs(f.y + 0.0465) - 0.0285);                             // neon circuit
+      d = min(d, max(abs(f.y + 0.055) - 0.0011, abs(ax - 0.052) - 0.010));
+      d = min(d, length(vec2(ax - 0.042, f.y + 0.018)) - 0.0026);
+      d = min(d, length(vec2(ax - 0.062, f.y + 0.055)) - 0.0026);
+      d = min(d, length(vec2(ax - 0.042, f.y + 0.075)) - 0.0026);
+      d = min(d, max(abs(f.y - (0.034 + ax * 0.9)) - 0.0011, abs(ax - 0.011) - 0.011));                // a chevron on the brow
+      d = min(d, length(vec2(f.x, f.y - 0.034)) - 0.0026);
+      d = min(d, length(vec2(ax - 0.022, f.y - 0.054)) - 0.0022);
+      pm = pFill(d);
+      glow = 1.0;
+    } else if (P < 6.5) {
+      pm = pFill(pStar(vec2(f.x - 0.046, f.y + 0.038), 0.012));                                          // star
+    } else if (P < 7.5) {
+      vec2 cell = floor(f / 0.0034);                                                                     // glitter
+      vec2 cp = (fract(f / 0.0034) - 0.5) * 0.0034;
+      float hh = oHash(vec3(cell, 3.0));
+      float inR = step(-0.056, f.y) * step(f.y, -0.01) * step(ax, 0.062);
+      vec2 jit = (vec2(oHash(vec3(cell, 5.0)), oHash(vec3(cell, 7.0))) - 0.5) * 0.0016;
+      pm = pFill(length(cp - jit) - 0.0009) * step(0.74, hh) * inR;
+      pc = mix(pc, vec3(1.0), oHash(vec3(cell, 9.0)) * 0.5);
+      glow = 0.7;
+    } else if (P < 8.5) {
+      vec2 q = vec2(ax - 0.046, f.y + 0.038);                                                            // green-white-green
+      float band = floor((q.x + 0.012) / 0.008);
+      pc = abs(band - 1.0) < 0.5 ? vec3(0.9) : vec3(0.0, 0.243, 0.083);
+      pm = pFill(pBox(q, vec2(0.012, 0.008)) - 0.001);
+    } else if (P < 9.5) {
+      pm = smoothstep(-0.0015, 0.0015, f.x);                                                             // half face
+    } else {
+      pm = 1.0;                                                                                          // skull
+      float feat = pFill(length(vec2(ax - 0.033, f.y + 0.001)) - 0.02);
+      feat = max(feat, pFill(pBox(vec2(f.x, f.y + 0.04 - ax * 0.6), vec2(0.008 - (f.y + 0.04) * 0.15, 0.007))));
+      float mouth = pFill(pBox(vec2(f.x, f.y + 0.077), vec2(0.026, 0.0065)));
+      float teeth = mouth * pFill(abs(fract(f.x / 0.0062) - 0.5) * 0.0062 - 0.0008);
+      feat = max(feat, teeth);
+      feat = max(feat, pFill(abs(f.y + 0.077) - 0.0007) * step(ax, 0.03));
+      feat = max(feat, pFill(abs(f.y + 0.05 + (ax - 0.05) * 0.8) - 0.0012) * step(0.042, ax) * step(ax, 0.064));
+      pc = mix(pc, vec3(0.008), feat);
+    }
+    diffuseColor.rgb = mix(diffuseColor.rgb, pc, pm * front);
+    oPaintGlow = glow * pm * front;
+  }
   if (oCloth > 0.5) {
     vec3 p = vBindPos;
     float h = p.y / uBodyH;
@@ -191,7 +288,7 @@ float oLine(float v, float w) { float f = fwidth(v) + 1e-4; return 1.0 - smooths
         `#include <emissivemap_fragment>
   float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), uRimPower);
   totalEmissiveRadiance += uRimColor * rimF;
-  totalEmissiveRadiance += diffuseColor.rgb * uSelfLit; // keeps outfit colours readable in dark sectors${outfitUniforms ? '\n  totalEmissiveRadiance += uAccent * oPipe * uAccentGlow;' : ''}`
+  totalEmissiveRadiance += diffuseColor.rgb * uSelfLit; // keeps outfit colours readable in dark sectors${outfitUniforms ? '\n  totalEmissiveRadiance += uAccent * oPipe * uAccentGlow;\n  totalEmissiveRadiance += uPaintColor * oPaintGlow * 1.6;' : ''}`
       )
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a *= uOpacityMul;');
     shader.vertexShader = vs;
@@ -227,6 +324,7 @@ export function createRunner(runnerId, opts = {}) {
     wasHealth: null,
     idleClock: 0,
     nextEmote: 4,
+    idleEmotes: ['dance', 'yes'], // what the lobby runner does on its own (your emotes)
     body: null,
     skeleton: null,
     bodyMaterial: null,
@@ -254,10 +352,14 @@ export function createRunner(runnerId, opts = {}) {
   }
 
   function emote(name) {
-    const pick = name || (Math.random() < 0.5 ? 'dance' : 'yes');
+    const pool = state.idleEmotes.length ? state.idleEmotes : ['dance', 'yes'];
+    const pick = name || pool[Math.floor(Math.random() * pool.length)];
     const clip = state.actions[pick];
     if (!clip) return;
-    oneShot(pick, pick === 'dance' ? 3.2 : clip.getClip().duration, 0.25);
+    const e = EMOTE_BY_ID[pick];
+    const secs = e && e.loop ? e.seconds : Math.max(clip.getClip().duration, (e && e.seconds) || 0);
+    if (state.current === clip) clip.reset();
+    oneShot(pick, secs, 0.25);
     state.idleClock = 0;
     state.nextEmote = 6 + Math.random() * 6;
   }
@@ -303,6 +405,9 @@ export function createRunner(runnerId, opts = {}) {
     u.uShoeColor.value.set(o.shoes);
     u.uGloveColor.value.set(o.gloveColor);
     u.uAccent.value.set(o.accent);
+    const paint = FACE_PAINTS[o.paint] || FACE_PAINTS.none;
+    u.uPaint.value = paint.code;
+    u.uPaintColor.value.set(paint.fixedColor ? paint.color : o.paintColor || paint.color || '#111111');
     if (!state.loaded) return;
     const tone = SKIN_TONES.find((t) => t.id === o.skin) || SKIN_TONES[0];
     const skinFile = `${spec.body}_${tone.texture}.webp`;
@@ -346,7 +451,7 @@ export function createRunner(runnerId, opts = {}) {
     const mixer = new THREE.AnimationMixer(body);
     for (const [name, clip] of clips) {
       const action = mixer.clipAction(clip);
-      if (!/Loop$|^jog$|^sprint$|^idle|^crouch$|^dance$/.test(name)) {
+      if (!/Loop$|^jog$|^sprint$|^idle|^crouch$|^dance$/.test(name) && !LOOPING_EMOTES.has(name)) {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
       }
@@ -464,6 +569,9 @@ export function createRunner(runnerId, opts = {}) {
       return state.loaded;
     },
     emote: (name) => state.loaded && emote(name),
+    setIdleEmotes: (ids) => {
+      state.idleEmotes = (ids || []).filter((id) => EMOTE_BY_ID[id]);
+    },
     /** Photo mode: hold a pose (looping clips keep moving); null lets it go. */
     hold: (name) => {
       if (!state.loaded) return;

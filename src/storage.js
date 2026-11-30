@@ -13,6 +13,8 @@ import {
   WEAPONS,
   WEAPON_CAPS,
   GEAR_ITEMS,
+  FACE_PAINTS,
+  EMOTE_BY_ID,
   TOWER_REWARDS,
   getTodayKey,
   sanitizeWeaponUps,
@@ -68,6 +70,8 @@ export function createDefaultSave() {
     towerRuns: 0,
     towerTitle: null,
     unlockedGear: [], // runner gear bought (M11)
+    unlockedPaints: [], // face paints bought (free ones are always yours)
+    unlockedEmotes: [], // emotes bought (free ones are always yours)
     unlockedPalettes: ['cyber', 'solar'],
     unlockedThemes: ['auto', 'neon', 'snow', 'desert'],
     unlockedStoryIds: [],
@@ -170,6 +174,8 @@ export function loadSave() {
       unlockedTrails: safeArray(p.unlockedTrails, def.unlockedTrails),
       unlockedWeapons: safeArray(p.unlockedWeapons, def.unlockedWeapons).filter((id) => WEAPON_CATALOG[id]),
       unlockedGear: Array.isArray(p.unlockedGear) ? p.unlockedGear.filter((id) => GEAR_ITEMS[id]) : [],
+      unlockedPaints: Array.isArray(p.unlockedPaints) ? p.unlockedPaints.filter((id) => FACE_PAINTS[id]) : [],
+      unlockedEmotes: Array.isArray(p.unlockedEmotes) ? p.unlockedEmotes.filter((id) => EMOTE_BY_ID[id]) : [],
       towerBest: Number.isFinite(p.towerBest) ? Math.max(0, Math.min(100, Math.floor(p.towerBest))) : 0,
       towerRuns: Number.isFinite(p.towerRuns) ? Math.max(0, Math.floor(p.towerRuns)) : 0,
       towerTitle: typeof p.towerTitle === 'string' ? p.towerTitle.slice(0, 24) : null,
@@ -317,6 +323,30 @@ export function buyGear(save, id) {
   const next = { ...save, shardsWallet: save.shardsWallet - item.cost, unlockedGear: [...(save.unlockedGear || []), id] };
   persistSave(next);
   return { save: next, ok: true, action: 'unlocked' };
+}
+
+/** Face paints and emotes you can use: the free ones plus the ones you bought. */
+export function ownsPaint(save, id) {
+  const p = FACE_PAINTS[id];
+  return Boolean(p) && (!p.cost || (save.unlockedPaints || []).includes(id));
+}
+export function ownsEmote(save, id) {
+  const e = EMOTE_BY_ID[id];
+  return Boolean(e) && (!e.cost || (save.unlockedEmotes || []).includes(id));
+}
+function buyCosmetic(save, item, key, id) {
+  if (!item) return { save, ok: false, reason: 'invalid' };
+  if (!item.cost || (save[key] || []).includes(id)) return { save, ok: true, action: 'owned' };
+  if (save.shardsWallet < item.cost) return { save, ok: false, reason: 'insufficient_shards', cost: item.cost };
+  const next = { ...save, shardsWallet: save.shardsWallet - item.cost, [key]: [...(save[key] || []), id] };
+  persistSave(next);
+  return { save: next, ok: true, action: 'unlocked' };
+}
+export function buyPaint(save, id) {
+  return buyCosmetic(save, FACE_PAINTS[id], 'unlockedPaints', id);
+}
+export function buyEmote(save, id) {
+  return buyCosmetic(save, EMOTE_BY_ID[id], 'unlockedEmotes', id);
 }
 
 export function buyBoardCharge(save) {

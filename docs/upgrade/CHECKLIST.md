@@ -1,4 +1,4 @@
-undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |undefined[x] | [x] | [ ] |# Photon Drift Upgrade: Checklist *(Claude, 2026-11-29: Hardcore → hell too, 2 trips, LUMENS, weapons/places Claude's pick)* *(Claude, 2026-11-29: roadCollapse from 25:00; cracks 2.4 s, drop 0.8 s; fair from any slab (path test))* *(Claude, 2026-11-29: src/underworld.js + render3d/underworld3d.js; imp/brute/wraith with lane-lighting wind-ups)* *(Claude, 2026-11-29: tap/up/left-right/hold-down reuse the replay actions; bot test wins with every weapon; idle player loses)* *(Claude, 2026-11-29: STORE → WEAPONS: fists, bat, katana, Spark-9, spear, cannon (no upgrades yet))* *(Claude, 2026-11-29: tunnel cut, 25 s escape with a light meter, out into a random sector)* *(Claude, 2026-11-29: LUMENS coin shader, SVG icon, coin sound; same balance)* *(Claude, 2026-11-29: from 14:00 every 4 min, 18 s; tests incl. exact replay)* *(Claude, 2026-11-30: falls cost nothing; bounce 4 s, fatal 3 min, then hell again (tests))* *(Claude, 2026-11-30: Android bridge setOrientation; browser fullscreen lock or a turn-your-phone card)* *(Claude, 2026-11-30: joystick / direction buttons, ATTACK (hold = heavy) / JUMP / SLIDE / POWER, ARRANGE editor; PC click/J, Space/K, L, Q, E)* *(Claude, 2026-11-30: round arena with lava moat, pillar layouts by depth, fixed-heading follow camera)* *(Claude, 2026-11-30: CC0 Quaternius monsters (8 models, 9 roles), +1 per 500 m (cap 40, elites), attack tokens, telegraphs, patience)* *(Claude, 2026-11-30: combos, heavy, slam, slide kick, headshots x2, knockdowns, health bars, damage popups; replay decoding test)* *(Claude, 2026-11-30: red crystals in runs + drops; freeze/rage/phantom/nova/medkit/soul magnet)* *(Claude, 2026-11-30: save.embers; weapons cost Embers)* *(Claude, 2026-11-30: RANKS → THE HELL BOARD (local))* *(Claude, 2026-11-30: damage/speed/reach/precision in Embers, caps 5-15, x1.42 per level, specials when maxed; levels in the replay header)* *(Claude, 2026-11-30: weapon plinth in the lobby (equipped or previewed); photo pose WITH WEAPON; grips per weapon type)* *(Claude, 2026-11-30: WARDROBE · GARAGE · ARMORY · WORLDS · MISSIONS · STORY; records + hell board in PROFILE)* *(Claude, 2026-11-30: tap previews (runner, board, trail, colours, weapon, live world flythrough), BUY/EQUIP bar; close restores)* *(Claude, 2026-11-30: GEAR tab: 10 code-built pieces on head/face/back bones, try-on then buy; (face paint, extra emotes/poses not yet))* *(Claude, 2026-11-30: first fall → one-time HELL GROUND UNLOCKED message + the mode appears in the run panel (achievement INTO THE UNDERDRIFT from M10))* *(Claude, 2026-11-30: floors with 1-5 waves, lift between floors, 3 cells per floor, armour + strength growth; tests)* *(Claude, 2026-11-30: pool by floor, boss every 10 (drake / wyrm / maw), hpMult and speed jump after 50)* *(Claude, 2026-11-30: INFERNAL EDGE + ASHEN CROWN at 50, LIGHTBRINGER + HALO + WINGS + title at 100; forged, not for sale)* *(Claude, 2026-11-30: boss weapon drops + power-up drops; lift and floor banners; tower best on the hell board (online with M13))*
+# Photon Drift Upgrade: Checklist
 
 How to use it: each part moves through **Start → Done → Audited**. "Audited" means someone other than the builder checked it against the gate.
 Mark the boxes as `[ ]` not started, `[~]` in progress, `[x]` done. Put your initials or AI name and the date next to anything you tick.
@@ -113,14 +113,14 @@ The milestone column shows when each part is due (see README → Milestones).
 ## Lane U · Underworld (M9, GAME-DESIGN §15)
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| U0 Owner answers §15.7 (Hardcore, chances per run, currency, weapons, places) | M9 | [ ] | [ ] | [ ] | written answers |
-| U1 Collapsing road (neon only) with a solver-checked slab route | M9 | [ ] | [ ] | [ ] | tell ≥ 1 s; a route always exists |
-| U2 Fall → Underworld transition, arena, demons with readable wind-ups | M9 | [ ] | [ ] | [ ] | hull carries over; every attack telegraphed |
-| U3 Touch combat (tap, dodge, heavy, block) + fists | M9 | [ ] | [ ] | [ ] | a new player wins the first fight |
-| U4 Weapons in the store (sword, katana, pistol, rifle) + upgrades | M9 | [ ] | [ ] | [ ] | bought weapons work in the next fall |
-| U5 Escape cutscene + burning track with a fuel meter, portal back | M9 | [ ] | [ ] | [ ] | lose = run over; win = random sector, same distance |
-| U6 New currency (coin model, icon, sound, 1:1 migration) | M9 | [ ] | [ ] | [ ] | balances preserved |
-| U7 Gravity chambers (inverted run; up = slide, down = jump) | M9 | [ ] | [ ] | [ ] | prompt on the first chamber; tells on entry and exit |
+| U0 Owner answers §15.7 (Hardcore, chances per run, currency, weapons, places) | M9 | [x] | [x] | [ ] | written answers *(Claude, 2026-11-29: Hardcore → hell too, 2 trips, LUMENS, weapons/places Claude's pick)* |
+| U1 Collapsing road (neon only) with a solver-checked slab route | M9 | [x] | [x] | [ ] | tell ≥ 1 s; a route always exists *(Claude, 2026-11-29: roadCollapse from 25:00; cracks 2.4 s, drop 0.8 s; fair from any slab (path test))* |
+| U2 Fall → Underworld transition, arena, demons with readable wind-ups | M9 | [x] | [x] | [ ] | hull carries over; every attack telegraphed *(Claude, 2026-11-29: src/underworld.js + render3d/underworld3d.js; imp/brute/wraith with lane-lighting wind-ups)* |
+| U3 Touch combat (tap, dodge, heavy, block) + fists | M9 | [x] | [x] | [ ] | a new player wins the first fight *(Claude, 2026-11-29: tap/up/left-right/hold-down reuse the replay actions; bot test wins with every weapon; idle player loses)* |
+| U4 Weapons in the store (sword, katana, pistol, rifle) + upgrades | M9 | [x] | [x] | [ ] | bought weapons work in the next fall *(Claude, 2026-11-29: STORE → WEAPONS: fists, bat, katana, Spark-9, spear, cannon (no upgrades yet))* |
+| U5 Escape cutscene + burning track with a fuel meter, portal back | M9 | [x] | [x] | [ ] | lose = run over; win = random sector, same distance *(Claude, 2026-11-29: tunnel cut, 25 s escape with a light meter, out into a random sector)* |
+| U6 New currency (coin model, icon, sound, 1:1 migration) | M9 | [x] | [x] | [ ] | balances preserved *(Claude, 2026-11-29: LUMENS coin shader, SVG icon, coin sound; same balance)* |
+| U7 Gravity chambers (inverted run; up = slide, down = jump) | M9 | [x] | [x] | [ ] | prompt on the first chamber; tells on entry and exit *(Claude, 2026-11-29: from 14:00 every 4 min, 18 s; tests incl. exact replay)* |
 
 ## Lane R · Real worlds (M9, GAME-DESIGN §15.6, owner brief 2026-11-29)
 | Part | M | Start | Done | Audited | Gate |
@@ -133,33 +133,33 @@ The milestone column shows when each part is due (see README → Milestones).
 ## Lane V · Hell 2.0 (M10, GAME-DESIGN §16)
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| V1 Falls never cost health; every fall → the Underdrift; leave only when all enemies are dead (Q1 settles repeat falls) | M10 | [ ] | [ ] | [ ] | engine tests |
-| V2 Auto landscape on landing, portrait after (Android bridge, browser fallback) | M10 | [ ] | [ ] | [ ] | works on the owner's phone |
-| V3 Fight controls: joystick or buttons, attack / jump / slide / power, layout editor in Settings | M10 | [ ] | [ ] | [ ] | every button movable; saved |
-| V4 Open arenas (6 layouts) + third-person fight camera | M10 | [ ] | [ ] | [ ] | 60 fps at ~0.7 MP in landscape |
-| V5 Enemies: one more per 500 m, scattered, hunt in range, attack tokens, 7 types + elites (Q2 cap, Q3 models) | M10 | [ ] | [ ] | [ ] | a fair fight with every weapon (bot tests) |
-| V6 Combat: combos, heavy, jump slam, slide kick, headshots, finishers, health bars, damage numbers | M10 | [ ] | [ ] | [ ] | deterministic replay of a fight |
-| V7 Hell power-ups (freeze time, rage, phantom, nova, medkit, soul magnet) from runs and drops | M10 | [ ] | [ ] | [ ] | only usable in the Underdrift |
-| V8 Embers token per kill; weapons priced in Embers (owned ones kept) | M10 | [ ] | [ ] | [ ] | balances migrate cleanly |
-| V9 The hell board (kills, headshots, best fight, bosses) | M10 | [ ] | [ ] | [ ] | local; online with M13 |
+| V1 Falls never cost health; every fall → the Underdrift; leave only when all enemies are dead (Q1 settles repeat falls) | M10 | [x] | [x] | [ ] | engine tests *(Claude, 2026-11-30: falls cost nothing; bounce 4 s, fatal 3 min, then hell again (tests))* |
+| V2 Auto landscape on landing, portrait after (Android bridge, browser fallback) | M10 | [x] | [x] | [ ] | works on the owner's phone *(Claude, 2026-11-30: Android bridge setOrientation; browser fullscreen lock or a turn-your-phone card)* |
+| V3 Fight controls: joystick or buttons, attack / jump / slide / power, layout editor in Settings | M10 | [x] | [x] | [ ] | every button movable; saved *(Claude, 2026-11-30: joystick / direction buttons, ATTACK (hold = heavy) / JUMP / SLIDE / POWER, ARRANGE editor; PC click/J, Space/K, L, Q, E)* |
+| V4 Open arenas (6 layouts) + third-person fight camera | M10 | [x] | [x] | [ ] | 60 fps at ~0.7 MP in landscape *(Claude, 2026-11-30: round arena with lava moat, pillar layouts by depth, fixed-heading follow camera)* |
+| V5 Enemies: one more per 500 m, scattered, hunt in range, attack tokens, 7 types + elites (Q2 cap, Q3 models) | M10 | [x] | [x] | [ ] | a fair fight with every weapon (bot tests) *(Claude, 2026-11-30: CC0 Quaternius monsters (8 models, 9 roles), +1 per 500 m (cap 40, elites), attack tokens, telegraphs, patience)* |
+| V6 Combat: combos, heavy, jump slam, slide kick, headshots, finishers, health bars, damage numbers | M10 | [x] | [x] | [ ] | deterministic replay of a fight *(Claude, 2026-11-30: combos, heavy, slam, slide kick, headshots x2, knockdowns, health bars, damage popups; replay decoding test)* |
+| V7 Hell power-ups (freeze time, rage, phantom, nova, medkit, soul magnet) from runs and drops | M10 | [x] | [x] | [ ] | only usable in the Underdrift *(Claude, 2026-11-30: red crystals in runs + drops; freeze/rage/phantom/nova/medkit/soul magnet)* |
+| V8 Embers token per kill; weapons priced in Embers (owned ones kept) | M10 | [x] | [x] | [ ] | balances migrate cleanly *(Claude, 2026-11-30: save.embers; weapons cost Embers)* |
+| V9 The hell board (kills, headshots, best fight, bosses) | M10 | [x] | [x] | [ ] | local; online with M13 *(Claude, 2026-11-30: RANKS → THE HELL BOARD (local))* |
 
 ## Lane W · Armory & Hub (M11)
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| W1 Weapon upgrades: damage / speed / reach / precision / special; caps per weapon; steep costs | M11 | [ ] | [ ] | [ ] | maxing takes weeks of play |
-| W2 Weapon on show in the lobby + photo mode holding it | M11 | [ ] | [ ] | [ ] | screenshots approved |
-| W3 Hub stations: wardrobe, armory, garage, worlds, modes | M11 | [ ] | [ ] | [ ] | PC + phone, no overflow |
-| W4 Preview first, then BUY or EQUIP for every item and world | M11 | [ ] | [ ] | [ ] | nothing is bought by a single tap |
-| W5 More customisation: hair, tops, trousers, shoes, gloves, headwear, glasses/masks, backpacks/capes, face paint, emotes, poses, skins | M11 | [ ] | [ ] | [ ] | owner review |
+| W1 Weapon upgrades: damage / speed / reach / precision / special; caps per weapon; steep costs | M11 | [x] | [x] | [ ] | maxing takes weeks of play *(Claude, 2026-11-30: damage/speed/reach/precision in Embers, caps 5-15, x1.42 per level, specials when maxed; levels in the replay header)* |
+| W2 Weapon on show in the lobby + photo mode holding it | M11 | [x] | [x] | [ ] | screenshots approved *(Claude, 2026-11-30: weapon plinth in the lobby (equipped or previewed); photo pose WITH WEAPON; grips per weapon type)* |
+| W3 Hub stations: wardrobe, armory, garage, worlds, modes | M11 | [x] | [x] | [ ] | PC + phone, no overflow *(Claude, 2026-11-30: WARDROBE · GARAGE · ARMORY · WORLDS · MISSIONS · STORY; records + hell board in PROFILE)* |
+| W4 Preview first, then BUY or EQUIP for every item and world | M11 | [x] | [x] | [ ] | nothing is bought by a single tap *(Claude, 2026-11-30: tap previews (runner, board, trail, colours, weapon, live world flythrough), BUY/EQUIP bar; close restores)* |
+| W5 More customisation: hair, tops, trousers, shoes, gloves, headwear, glasses/masks, backpacks/capes, face paint, emotes, poses, skins | M11 | [x] | [x] | [ ] | owner review *(Claude, 2026-11-30: GEAR tab: 10 code-built pieces on head/face/back bones, try-on then buy; FACE tab: 10 face paints drawn on the face (colour per design, try-on then buy); 12 new emotes (lobby picker with preview + buy, the lobby runner plays yours, every owned emote is a photo pose))* |
 
 ## Lane T · Hell Ground: the Tower (M12)
 | Part | M | Start | Done | Audited | Gate |
 |---|---|---|---|---|---|
-| T1 Discovery: first-fall cutscene, INTO THE UNDERDRIFT achievement, HELL GROUND unlocked in the lobby | M12 | [ ] | [ ] | [ ] | shown once |
-| T2 100 floors, waves, lift between floors, 3 cells refill per floor, endurance growth | M12 | [ ] | [ ] | [ ] | deterministic per tower seed |
-| T3 Enemy bands, boss every 10 floors, steep curve after 50 | M12 | [ ] | [ ] | [ ] | bot reaches 20; humans tested |
-| T4 Rewards: floor 50 weapon + equipment, floor 100 legendary set + title + achievement | M12 | [ ] | [ ] | [ ] | cannot be upgraded |
-| T5 Drops, cutscenes, the deepest-floor board | M12 | [ ] | [ ] | [ ] | owner review |
+| T1 Discovery: first-fall cutscene, INTO THE UNDERDRIFT achievement, HELL GROUND unlocked in the lobby | M12 | [x] | [x] | [ ] | shown once *(Claude, 2026-11-30: first fall → one-time HELL GROUND UNLOCKED message + the mode appears in the run panel (achievement INTO THE UNDERDRIFT from M10))* |
+| T2 100 floors, waves, lift between floors, 3 cells refill per floor, endurance growth | M12 | [x] | [x] | [ ] | deterministic per tower seed *(Claude, 2026-11-30: floors with 1-5 waves, lift between floors, 3 cells per floor, armour + strength growth; tests)* |
+| T3 Enemy bands, boss every 10 floors, steep curve after 50 | M12 | [x] | [x] | [ ] | bot reaches 20; humans tested *(Claude, 2026-11-30: pool by floor, boss every 10 (drake / wyrm / maw), hpMult and speed jump after 50)* |
+| T4 Rewards: floor 50 weapon + equipment, floor 100 legendary set + title + achievement | M12 | [x] | [x] | [ ] | cannot be upgraded *(Claude, 2026-11-30: INFERNAL EDGE + ASHEN CROWN at 50, LIGHTBRINGER + HALO + WINGS + title at 100; forged, not for sale)* |
+| T5 Drops, cutscenes, the deepest-floor board | M12 | [x] | [x] | [ ] | owner review *(Claude, 2026-11-30: boss weapon drops + power-up drops; lift and floor banners; tower best on the hell board (online with M13))* |
 
 ## Lane N · Multiplayer (M13–M14, needs the deploy OK)
 | Part | M | Start | Done | Audited | Gate |

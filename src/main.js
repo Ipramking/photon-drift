@@ -41,6 +41,10 @@ import {
   TOWER_REWARDS,
   REAL_WORLDS,
   REAL_WORLD_BY_ID,
+  EMOTES,
+  EMOTE_BY_ID,
+  FACE_PAINTS,
+  PAINT_COLORS,
 } from './config.js';
 import { ACHIEVEMENTS, levelFromXp } from './progression.js';
 import { TUTORIAL_STEPS } from './patterns.js';
@@ -79,6 +83,10 @@ import {
   unlockOrEquipItem,
   upgradeWeapon,
   buyGear,
+  buyEmote,
+  buyPaint,
+  ownsEmote,
+  ownsPaint,
 } from './storage.js';
 
 const el = {
@@ -234,6 +242,7 @@ const el = {
 
 let save = loadSave();
 let activeDrawer = null; // null | 'hangar' | 'missions' | 'settings'
+const emoteState = { open: false, previewing: null }; // the lobby emote picker
 let activeSubTab = 'craft';
 
 const engine = new GameEngine();
@@ -417,6 +426,7 @@ function syncHomeUI() {
   el.btnMode.setAttribute('aria-pressed', String(selMode === 'hardcore'));
   el.badgeStory.textContent = `${save.unlockedStoryIds.length}/${STORY_CHAPTERS.length}`;
   if (!preview && renderer.setLobbyWeapon) renderer.setLobbyWeapon(save.selectedWeapon || 'fists');
+  if (renderer.setIdleEmotes) renderer.setIdleEmotes(EMOTES.filter((e) => ownsEmote(save, e.id)).map((e) => e.id));
   const emPill = document.getElementById('home-embers-pill');
   if (emPill) {
     emPill.classList.toggle('hidden', !((save.hellStats && save.hellStats.fights) || save.embers));
@@ -436,6 +446,7 @@ function syncHomeUI() {
 
 function syncScreens() {
   const s = engine.state;
+  if (emoteState.open && (s !== 'title' || activeDrawer || dressingState.open || photoState.open)) setEmotePicker(false);
   el.overlayTitle.classList.toggle('hidden', s !== 'title' || Boolean(firstLaunchStage) || dressingState.open || photoState.open);
   document.getElementById('overlay-photo').classList.toggle('hidden', !photoState.open);
   document.getElementById('overlay-dressing').classList.toggle('hidden', !dressingState.open);
@@ -1958,8 +1969,16 @@ const PHOTO_SKIES = [
   [4.5, 'DEEP SEA'],
 ];
 
+/** Photo poses: the fixed ones, then every emote you own. */
+function photoPoses() {
+  const have = new Set(PHOTO_POSES.map((p) => p[0]));
+  return [...PHOTO_POSES, ...EMOTES.filter((e) => !have.has(e.id) && ownsEmote(save, e.id)).map((e) => [e.id, e.name])];
+}
+
 function syncPhotoLabels() {
-  document.getElementById('photo-pose').textContent = `POSE: ${PHOTO_POSES[photoState.pose][1]}`;
+  const poses = photoPoses();
+  photoState.pose %= poses.length;
+  document.getElementById('photo-pose').textContent = `POSE: ${poses[photoState.pose][1]}`;
   document.getElementById('photo-sky').textContent = `SKY: ${PHOTO_SKIES[photoState.sky][1]}`;
 }
 
@@ -1972,7 +1991,8 @@ function openPhotoMode() {
   closeDrawer();
   photoState.open = true;
   renderer.setPhotoMode(true);
-  renderer.photoPose(PHOTO_POSES[photoState.pose][0]);
+  photoState.pose %= photoPoses().length;
+  renderer.photoPose(photoPoses()[photoState.pose][0]);
   renderer.setSkyHue(PHOTO_SKIES[photoState.sky][0]);
   syncPhotoLabels();
   audio.playUiTap();
@@ -2054,6 +2074,7 @@ const DRESS_TABS = [
   { id: 'colours', label: 'COLOURS' },
   { id: 'hair', label: 'HAIR' },
   { id: 'skin', label: 'SKIN' },
+  { id: 'face', label: 'FACE' },
   { id: 'gear', label: 'GEAR' },
 ];
 
@@ -2163,7 +2184,7 @@ function renderDressingPanel() {
     b.dataset.dressTab = t.id;
     b.addEventListener('click', () => {
       dressingState.tab = t.id;
-      renderer.focusDressing(t.id === 'hair' || t.id === 'skin' || t.id === 'gear' ? 'head' : 'body');
+      renderer.focusDressing(t.id === 'hair' || t.id === 'skin' || t.id === 'gear' || t.id === 'face' ? 'head' : 'body');
       audio.playUiTap();
       renderDressingPanel();
     });
@@ -2192,6 +2213,28 @@ function renderDressingPanel() {
       dressRow('STYLE', dressSeg(HAIR_STYLES.map((h) => ({ id: h.id, name: h.name })), o.hair, (v) => updateOutfit({ hair: v }), 'hair')),
       dressRow('COLOUR', dressSwatches(HAIR_COLORS, o.hairColor, (v) => updateOutfit({ hairColor: v }), 'hairColor'))
     );
+  } else if (dressingState.tab === 'face') {
+    // face paint: tap to try it on; one you have not bought shows a BUY bar and comes off when you leave
+    const opts = Object.values(FACE_PAINTS).map((p) => ({ id: p.id, name: ownsPaint(save, p.id) ? p.name : `${p.name} · ${p.cost}` }));
+    body.append(dressRow('FACE PAINT', dressSeg(opts, o.paint || 'none', (v) => updateOutfit({ paint: v, paintColor: (FACE_PAINTS[v] && FACE_PAINTS[v].color) || o.paintColor }), 'paint')));
+    const design = FACE_PAINTS[o.paint] || FACE_PAINTS.none;
+    if (design.code && !design.fixedColor) body.append(dressRow('PAINT COLOUR', dressSwatches(PAINT_COLORS, o.paintColor, (v) => updateOutfit({ paintColor: v }), 'paintColor')));
+    if (design.code && !ownsPaint(save, design.id)) {
+      const bar = document.createElement('div');
+      bar.className = 'store-bar';
+      bar.innerHTML = `<div class="store-bar-info"><strong>${design.name}</strong><small>Trying it on · costs ${design.cost} Lumens</small></div><button class="btn-primary store-action" type="button" data-buy-paint="${design.id}">BUY · <i class="lm" aria-hidden="true"></i> ${design.cost}</button>`;
+      bar.querySelector('button').addEventListener('click', () => {
+        const res = buyPaint(save, design.id);
+        if (res.ok) {
+          save = res.save;
+          audio.playUnlockChime();
+          haptics.trigger('powerup');
+          syncHomeUI();
+          renderDressingPanel();
+        } else showToast(`Not enough Lumens (needs ${res.cost}).`);
+      });
+      body.append(bar);
+    }
   } else if (dressingState.tab === 'gear') {
     // tap to try it on; anything you have not bought shows a BUY bar and comes off when you leave
     const owned = save.unlockedGear || [];
@@ -2235,6 +2278,10 @@ function stripUnboughtGear() {
         next[s.id] = 'none';
         changed = true;
       }
+    }
+    if (next.paint && next.paint !== 'none' && !ownsPaint(save, next.paint)) {
+      next.paint = 'none';
+      changed = true;
     }
     outfits[rid] = next;
     if (changed) setOutfit(rid, next);
@@ -3271,8 +3318,8 @@ document.getElementById('btn-clip-save').addEventListener('click', () => startCl
 document.getElementById('btn-clip-share').addEventListener('click', () => startClip(true));
 document.getElementById('photo-exit').addEventListener('click', closePhotoMode);
 document.getElementById('photo-pose').addEventListener('click', () => {
-  photoState.pose = (photoState.pose + 1) % PHOTO_POSES.length;
-  renderer.photoPose(PHOTO_POSES[photoState.pose][0]);
+  photoState.pose = (photoState.pose + 1) % photoPoses().length;
+  renderer.photoPose(photoPoses()[photoState.pose][0]);
   syncPhotoLabels();
   audio.playUiTap();
 });
@@ -3344,9 +3391,57 @@ document.getElementById('btn-dress-next').addEventListener('click', () => cycleD
   stage.addEventListener('pointerup', end);
   stage.addEventListener('pointercancel', end);
 }
+// Emotes: the button opens a picker; yours play at once, the rest play as a preview with a BUY bar.
+function renderEmotePicker() {
+  const grid = document.getElementById('emote-grid');
+  grid.innerHTML = '';
+  for (const e of EMOTES) {
+    const owned = ownsEmote(save, e.id);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `emote-chip ${owned ? 'owned' : 'locked'} ${emoteState.previewing === e.id ? 'on' : ''}`;
+    b.dataset.emote = e.id;
+    b.innerHTML = owned ? `<span>${e.name}</span>` : `<span>${e.name}</span><small><i class="lm" aria-hidden="true"></i> ${e.cost}</small>`;
+    b.addEventListener('click', () => {
+      if (renderer.emote) renderer.emote(e.id);
+      emoteState.previewing = e.id;
+      audio.playUiTap();
+      renderEmotePicker();
+    });
+    grid.appendChild(b);
+  }
+  const e = emoteState.previewing ? EMOTE_BY_ID[emoteState.previewing] : null;
+  const foot = document.getElementById('emote-foot');
+  const locked = e && !ownsEmote(save, e.id);
+  foot.classList.toggle('hidden', !locked);
+  if (locked) {
+    document.getElementById('emote-foot-name').textContent = e.name;
+    document.getElementById('emote-buy').innerHTML = `BUY · <i class="lm" aria-hidden="true"></i> ${e.cost}`;
+  }
+}
+function setEmotePicker(open) {
+  emoteState.open = open;
+  if (!open) emoteState.previewing = null;
+  document.getElementById('emote-picker').classList.toggle('hidden', !open);
+  document.getElementById('btn-emote').classList.toggle('on', open);
+  if (open) renderEmotePicker();
+}
 document.getElementById('btn-emote').addEventListener('click', () => {
-  if (renderer.emote) renderer.emote();
+  setEmotePicker(!emoteState.open);
   audio.playUiTap();
+});
+document.getElementById('emote-close').addEventListener('click', () => setEmotePicker(false));
+document.getElementById('emote-buy').addEventListener('click', () => {
+  const id = emoteState.previewing;
+  const res = buyEmote(save, id);
+  if (res.ok) {
+    save = res.save;
+    audio.playUnlockChime();
+    haptics.trigger('powerup');
+    showToast(`${EMOTE_BY_ID[id].name} is yours: it plays in the lobby and in photo mode.`);
+    syncHomeUI();
+    renderEmotePicker();
+  } else showToast(`Not enough Lumens (needs ${res.cost}).`);
 });
 el.btnNextCraft.addEventListener('click', () => cycleUnlockedCraft(1));
 

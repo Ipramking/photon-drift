@@ -518,6 +518,7 @@ export class LobbyScene {
     this.runnerId = runnerId;
     if (!this.runners[runnerId]) {
       const r = createRunner(runnerId, { lobby: true });
+      if (this.idleEmotes) r.setIdleEmotes(this.idleEmotes);
       this.runners[runnerId] = r;
       this.runnerSpot.add(r.group);
       r.ready.catch((err) => console.warn('[photon-drift] lobby runner failed', err));
@@ -614,9 +615,15 @@ export class LobbyScene {
     this.skyMat.uniforms.uHue.value = h;
   }
 
-  emote() {
+  emote(name) {
     const r = this.runners[this.runnerId];
-    if (r && r.emote) r.emote();
+    if (r && r.emote) r.emote(name);
+  }
+
+  /** The emotes the lobby runner picks from when it plays one on its own. */
+  setIdleEmotes(ids) {
+    this.idleEmotes = ids;
+    for (const r of Object.values(this.runners)) if (r.setIdleEmotes) r.setIdleEmotes(ids);
   }
 
   startSwoop() {

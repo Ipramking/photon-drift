@@ -1342,3 +1342,32 @@ test('hell ground: a climb replays exactly from its recorded inputs', async () =
   const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
   assert.equal(sim.score, Math.round(e.score));
 });
+
+// ---------------------------------------------------------------- face paint + emotes (2026-11-30)
+test('cosmetics: face paints and emotes are cleaned, owned, bought with Lumens, and every emote has a clip', async () => {
+  const fs = await import('node:fs');
+  const { FACE_PAINTS, EMOTES, sanitizeOutfit } = await import('../src/config.js');
+  const { buyPaint, buyEmote, ownsPaint, ownsEmote } = await import('../src/storage.js');
+  // outfits: a known paint and a hex colour survive, junk falls back
+  assert.equal(sanitizeOutfit('kai', { paint: 'tiger', paintColor: '#ff2bd6' }).paint, 'tiger');
+  assert.equal(sanitizeOutfit('kai', { paint: 'tiger', paintColor: '#ff2bd6' }).paintColor, '#ff2bd6');
+  assert.equal(sanitizeOutfit('kai', { paint: 'nope', paintColor: 'red' }).paint, 'none');
+  assert.equal(sanitizeOutfit('kai', { paint: 'nope', paintColor: 'red' }).paintColor, '#111111');
+  assert.equal(new Set(Object.values(FACE_PAINTS).map((p) => p.code)).size, Object.keys(FACE_PAINTS).length, 'one shader design each');
+  // free ones are yours; paid ones cost Lumens once
+  let save = { shardsWallet: 300, unlockedPaints: [], unlockedEmotes: [] };
+  assert.ok(ownsPaint(save, 'eyeblack') && ownsEmote(save, 'dance') && ownsEmote(save, 'shout'));
+  assert.ok(!ownsPaint(save, 'skull') && !ownsEmote(save, 'zombie'));
+  let r = buyEmote(save, 'zombie');
+  assert.ok(r.ok);
+  save = r.save;
+  assert.equal(save.shardsWallet, 60);
+  assert.ok(ownsEmote(save, 'zombie'));
+  r = buyPaint(save, 'skull');
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'insufficient_shards');
+  assert.equal(buyEmote(save, 'zombie').save.shardsWallet, 60, 'buying again costs nothing');
+  // every emote's clip ships in the animation file
+  const clips = new Set(JSON.parse(fs.readFileSync(new URL('../public/runners/anims.json', import.meta.url), 'utf8')).map((c) => c.name));
+  for (const e of EMOTES) assert.ok(clips.has(e.id), `clip for ${e.id}`);
+});

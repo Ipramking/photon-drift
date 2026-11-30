@@ -44,6 +44,11 @@ const CLIPS_UAL1 = {
   Sword_Idle: 'swordIdle',
   Pistol_Shoot: 'pistolShoot',
   Pistol_Idle_Loop: 'pistolIdle',
+  // emotes (2026-11-30)
+  Idle_Talking_Loop: 'talk',
+  Spell_Simple_Shoot: 'magic',
+  Pistol_Aim_Up: 'pointUp',
+  Walk_Formal_Loop: 'strut',
 };
 const CLIPS_UAL2 = {
   Slide_Start: 'slideStart',
@@ -57,6 +62,15 @@ const CLIPS_UAL2 = {
   Sword_Regular_B: 'slashB',
   Sword_Regular_C: 'slashC',
   Sword_Block: 'block',
+  // emotes (2026-11-30)
+  Idle_No_Loop: 'no',
+  Idle_TalkingPhone_Loop: 'phone',
+  Zombie_Walk_Fwd_Loop: 'zombie',
+  NinjaJump_Idle_Loop: 'ninja',
+  Consume: 'sip',
+  OverhandThrow: 'throw',
+  Idle_Rail_Call: 'shout',
+  LayToIdle: 'getUp',
 };
 
 function toArrayBuffer(buf) {

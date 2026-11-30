@@ -261,13 +261,48 @@ export const TOWER_REWARDS = {
   50: { weapons: ['infernal'], gear: ['crown'], title: 'ASHBORN' },
   100: { weapons: ['lightbringer'], gear: ['halo', 'wings'], title: 'LIGHTBRINGER' },
 };
+// Face paint (2026-11-30): drawn on the face by the runner shader (code = design number there).
+export const FACE_PAINTS = {
+  none: { id: 'none', name: 'NONE', code: 0, cost: 0 },
+  eyeblack: { id: 'eyeblack', name: 'EYE BLACK', code: 1, cost: 0, color: '#111111' },
+  stripes: { id: 'stripes', name: 'WAR STRIPES', code: 2, cost: 0, color: '#d62828' },
+  mask: { id: 'mask', name: 'BANDIT MASK', code: 3, cost: 120, color: '#111111' },
+  star: { id: 'star', name: 'STAR', code: 6, cost: 140, color: '#ffd23a' },
+  glitter: { id: 'glitter', name: 'GLITTER', code: 7, cost: 160, color: '#ff2bd6' },
+  tiger: { id: 'tiger', name: 'TIGER', code: 4, cost: 180, color: '#111111' },
+  naija: { id: 'naija', name: 'GREEN WHITE GREEN', code: 8, cost: 200, color: '#008751', fixedColor: true },
+  split: { id: 'split', name: 'HALF FACE', code: 9, cost: 220, color: '#d62828' },
+  circuit: { id: 'circuit', name: 'NEON CIRCUIT', code: 5, cost: 260, color: '#00f5ff' },
+  skull: { id: 'skull', name: 'SKULL', code: 10, cost: 300, color: '#f4f4f4' },
+};
+export const PAINT_COLORS = ['#111111', '#f4f4f4', '#d62828', '#ff7a1a', '#ffd23a', '#39ff14', '#00f5ff', '#2a6fd6', '#ff2bd6', '#7a3cff'];
+
+// Emotes (2026-11-30): clips from the CC0 animation packs. loop clips play for seconds, the rest once.
+export const EMOTES = [
+  { id: 'dance', name: 'DANCE', cost: 0, loop: true, seconds: 3.2 },
+  { id: 'yes', name: 'YES!', cost: 0 },
+  { id: 'no', name: 'NO WAY', cost: 0, loop: true, seconds: 2.5 },
+  { id: 'shout', name: 'HEY!', cost: 0 },
+  { id: 'talk', name: 'CHAT', cost: 90, loop: true, seconds: 2.9 },
+  { id: 'phone', name: 'ON THE PHONE', cost: 120, loop: true, seconds: 2.9 },
+  { id: 'sip', name: 'SIP', cost: 120 },
+  { id: 'pointUp', name: 'TO THE SKY', cost: 140, loop: true, seconds: 2.0 },
+  { id: 'throw', name: 'THROW', cost: 150 },
+  { id: 'magic', name: 'MAGIC', cost: 180, seconds: 1.3 },
+  { id: 'strut', name: 'STRUT', cost: 180, loop: true, seconds: 2.7 },
+  { id: 'ninja', name: 'NINJA', cost: 220, loop: true, seconds: 2.4 },
+  { id: 'zombie', name: 'ZOMBIE', cost: 240, loop: true, seconds: 2.7 },
+  { id: 'getUp', name: 'NAP TIME', cost: 260 },
+];
+export const EMOTE_BY_ID = Object.fromEntries(EMOTES.map((e) => [e.id, e]));
+
 export const GEAR_SLOTS = [
   { id: 'head', name: 'HEAD' },
   { id: 'face', name: 'FACE' },
   { id: 'back', name: 'BACK' },
 ];
 const OUTFIT_BASE = {
-  head: 'none', face: 'none', back: 'none', gearColor: '#1b1d24',
+  head: 'none', face: 'none', back: 'none', gearColor: '#1b1d24', paint: 'none', paintColor: '#111111',
   sleeve: 2, pants: 1, gloves: false, boots: false, collar: false, pattern: 1,
   top: '#1b2a4a', bottom: '#14161f', shoes: '#e8eef8', gloveColor: '#14161f', accent: '#00f5ff',
   hair: 'hair_buzzed', hairColor: '#1c1410', skin: 't5',
@@ -288,7 +323,8 @@ export function sanitizeOutfit(runnerId, o = {}) {
   const d = defaultOutfit(runnerId);
   const pick = (v, ok) => (ok(v) ? v : undefined);
   const out = { ...d };
-  for (const k of ['top', 'bottom', 'shoes', 'gloveColor', 'accent', 'hairColor', 'gearColor']) out[k] = pick(o[k], (v) => typeof v === 'string' && HEX.test(v)) ?? d[k];
+  for (const k of ['top', 'bottom', 'shoes', 'gloveColor', 'accent', 'hairColor', 'gearColor', 'paintColor']) out[k] = pick(o[k], (v) => typeof v === 'string' && HEX.test(v)) ?? d[k];
+  out.paint = FACE_PAINTS[o.paint] ? o.paint : 'none';
   for (const slot of ['head', 'face', 'back']) out[slot] = GEAR_ITEMS[o[slot]] && GEAR_ITEMS[o[slot]].slot === slot ? o[slot] : 'none';
   for (const k of ['gloves', 'boots', 'collar']) out[k] = typeof o[k] === 'boolean' ? o[k] : d[k];
   out.sleeve = [0, 1, 2].includes(o.sleeve) ? o.sleeve : d.sleeve;

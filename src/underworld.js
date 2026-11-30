@@ -5,12 +5,12 @@
 // then for 3 minutes a fall is fatal, after that falls send you down again (no limit).
 // Deterministic like the rest of the engine: its own RNG streams, fixed-step timers, and every
 // fight input recorded per tick (stick + buttons), so replays and the leaderboard stay exact.
-import { BIOMES, HELL, UNDERDRIFT_BIOME, UNDERWORLD, getBiomeStateForDistance, laneToX, nominalSpeedAtDistance } from './config.js';
+import { BIOMES, ENEMY_TYPES, HELL, TOWER, UNDERDRIFT_BIOME, UNDERWORLD, getBiomeStateForDistance, laneToX, nominalSpeedAtDistance, towerFloorSpec } from './config.js';
 import { arenaButton, arenaDone, arenaStick, arenaTick, createArena, spawnFromQueue } from './arena.js';
 import { createRng } from './rng.js';
 
 const HELL_SALT = 0x48454c4c;
-const FIGHT_PHASES = new Set(['intro', 'fight', 'won']);
+const FIGHT_PHASES = new Set(['intro', 'fight', 'won']); // 'lift' (Hell Ground) is a ride, not a fight
 
 export function canEnterUnderworld(e) {
   const m = e.getModeSpec();
@@ -82,6 +82,39 @@ function setPhase(h, phase) {
   h.t = 0;
 }
 
+/** Hell Ground (M12): a climb starts on floor 1, straight into the arena. */
+export function startTower(e) {
+  const p = e.player;
+  e.tower = { floor: 1, cleared: 0, kills: 0, weapon: null };
+  p.maxHealth = 3; // owner rule: only 3 cells, refilled every floor
+  p.health = 3;
+  e.nextWaveAbs = Infinity;
+  e.obstacles.length = 0;
+  e.collectibles.length = 0;
+  e.hellTrips = 1;
+  const arena = createArena(e, 1, towerFloorSpec(1));
+  e.hell = { phase: 'fall', t: 0, trip: 1, tower: true, rng: createRng((e.seed ^ HELL_SALT) >>> 0), arena, weapon: arena.weapon, total: arena.total, fallDistance: 0, savedSpeed: 0, escapeEmbers: 0, nextFuelAbs: 0 };
+  e._emit('underworldFall', { trip: 1, tower: true });
+}
+
+function nextFloor(e) {
+  const h = e.hell;
+  const t = e.tower;
+  t.floor += 1;
+  const spec = towerFloorSpec(t.floor);
+  h.trip = t.floor;
+  h.arena = createArena(e, t.floor, spec);
+  h.weapon = h.arena.weapon;
+  h.total = h.arena.total;
+  e._lastStickKey = undefined;
+  e.player.health = e.player.maxHealth; // a fresh floor, a full hull
+  startArena(e);
+  const bossName = spec.boss ? ENEMY_TYPES[spec.boss].name : null;
+  e.bannerOverride = { name: `FLOOR ${t.floor}`, subtitle: bossName ? `BOSS · ${bossName}` : spec.floor > 50 ? 'THE AIR BURNS HOTTER UP HERE' : `${h.arena.total} DEMONS · ${spec.waves} WAVE${spec.waves > 1 ? 'S' : ''}` };
+  e.actBannerTimer = 2.6;
+  e._emit('towerFloor', { floor: t.floor, boss: spec.boss });
+}
+
 function startArena(e) {
   const h = e.hell;
   const a = h.arena;
@@ -100,7 +133,7 @@ function startArena(e) {
   // the first wave rises around the arena while you land
   const first = Math.min(HELL.onField, a.queue.length);
   for (let i = 0; i < first; i++) spawnFromQueue(e, a, 9);
-  e.bannerOverride = { name: 'THE UNDERDRIFT', subtitle: `DEFEAT ALL ${a.total} TO LEAVE` };
+  e.bannerOverride = h.tower ? { name: `HELL GROUND · FLOOR ${e.tower.floor}`, subtitle: 'CLEAR THE FLOOR TO CLIMB' } : { name: 'THE UNDERDRIFT', subtitle: `DEFEAT ALL ${a.total} TO LEAVE` };
   e.actBannerTimer = 2.6;
   e.shakeIntensity = 0.7;
   e.flashColor = '#ff3a00';
@@ -144,6 +177,20 @@ export function tickUnderworld(e, dt) {
       break;
     case 'won':
       arenaTick(e, h.arena, dt, 'won');
+      if (h.tower) {
+        // the lift up opens: walk into it (or it takes you after a moment)
+        if (arenaDone(h.arena) || h.t > 6) {
+          e.tower.cleared = e.tower.floor;
+          e.stats.towerCleared = e.tower.cleared;
+          e.stats.hellWins = (e.stats.hellWins || 0) + 1;
+          setPhase(h, 'lift');
+          e._emit('towerLift', { cleared: e.tower.cleared });
+          if (e.tower.cleared === 50 || e.tower.cleared === 100) {
+            e._spawnPopup(e.tower.cleared === 100 ? 'THE TOP OF THE TOWER' : 'HALFWAY TO THE LIGHT · REWARDS WAITING', h.arena.p.x, 3, '#ffd166', h.arena.p.z);
+          }
+        }
+        break;
+      }
       // walk into the portal (or it pulls you in after a while)
       if (arenaDone(h.arena) || h.t > 14) {
         setPhase(h, 'cut');
@@ -154,6 +201,19 @@ export function tickUnderworld(e, dt) {
       break;
     case 'cut':
       if (h.t >= UNDERWORLD.cutSeconds) startEscape(e);
+      break;
+    case 'lift':
+      if (h.t >= TOWER.liftSeconds) {
+        if (e.tower.floor >= TOWER.floors) {
+          // the summit: the climb is complete
+          e.towerComplete = true;
+          e.state = 'gameover';
+          e.lastCrashKind = 'summit';
+          e.flashColor = '#fff2c4';
+          e.flashAlpha = 0.8;
+          e._emit('towerComplete');
+        } else nextFloor(e);
+      }
       break;
     default:
       break;

@@ -13,6 +13,7 @@ import {
   WEAPONS,
   WEAPON_CAPS,
   GEAR_ITEMS,
+  TOWER_REWARDS,
   getTodayKey,
   sanitizeWeaponUps,
   weaponUpgradeCost,
@@ -63,6 +64,9 @@ export function createDefaultSave() {
     unlockedWeapons: ['fists'],
     selectedWeapon: 'fists',
     weaponUps: {}, // Armory levels per weapon (M11)
+    towerBest: 0, // Hell Ground: highest floor cleared (M12)
+    towerRuns: 0,
+    towerTitle: null,
     unlockedGear: [], // runner gear bought (M11)
     unlockedPalettes: ['cyber', 'solar'],
     unlockedThemes: ['auto', 'neon', 'snow', 'desert'],
@@ -166,6 +170,9 @@ export function loadSave() {
       unlockedTrails: safeArray(p.unlockedTrails, def.unlockedTrails),
       unlockedWeapons: safeArray(p.unlockedWeapons, def.unlockedWeapons).filter((id) => WEAPON_CATALOG[id]),
       unlockedGear: Array.isArray(p.unlockedGear) ? p.unlockedGear.filter((id) => GEAR_ITEMS[id]) : [],
+      towerBest: Number.isFinite(p.towerBest) ? Math.max(0, Math.min(100, Math.floor(p.towerBest))) : 0,
+      towerRuns: Number.isFinite(p.towerRuns) ? Math.max(0, Math.floor(p.towerRuns)) : 0,
+      towerTitle: typeof p.towerTitle === 'string' ? p.towerTitle.slice(0, 24) : null,
       weaponUps: Object.fromEntries(WEAPONS.map((w) => [w.id, sanitizeWeaponUps(w.id, p.weaponUps && p.weaponUps[w.id])])),
       selectedWeapon:
         WEAPON_CATALOG[p.selectedWeapon] && (Array.isArray(p.unlockedWeapons) ? p.unlockedWeapons : []).includes(p.selectedWeapon) ? p.selectedWeapon : 'fists',
@@ -272,6 +279,7 @@ export function unlockOrEquipItem(save, category, itemId) {
   }
 
   if (item.storyUnlock) return { save, ok: false, reason: 'story_locked' };
+  if (item.reward || item.cost === null || item.cost === undefined) return { save, ok: false, reason: 'reward_locked' };
   const cur = cfg.currency || 'shardsWallet';
   if ((save[cur] || 0) < item.cost) {
     return { save, ok: false, reason: cur === 'embers' ? 'insufficient_embers' : 'insufficient_shards', cost: item.cost };
@@ -304,6 +312,7 @@ export function buyGear(save, id) {
   const item = GEAR_ITEMS[id];
   if (!item) return { save, ok: false, reason: 'invalid' };
   if ((save.unlockedGear || []).includes(id)) return { save, ok: true, action: 'owned' };
+  if (item.reward) return { save, ok: false, reason: 'reward_locked' };
   if (save.shardsWallet < item.cost) return { save, ok: false, reason: 'insufficient_shards', cost: item.cost };
   const next = { ...save, shardsWallet: save.shardsWallet - item.cost, unlockedGear: [...(save.unlockedGear || []), id] };
   persistSave(next);
@@ -399,6 +408,23 @@ export function recordRunResult(save, snap) {
     shardsWallet: save.shardsWallet + totalShardsEarned,
     // Hell 2.0: Embers and the hell board
     embers: (save.embers || 0) + (snap.stats.embers || 0),
+    // Hell Ground (M12): best floor, and the rewards at 50 and 100
+    ...(() => {
+      if (snap.mode !== 'tower') return {};
+      const cleared = snap.towerCleared || 0;
+      const out = { towerBest: Math.max(save.towerBest || 0, cleared), towerRuns: (save.towerRuns || 0) + 1 };
+      const weapons = new Set(save.unlockedWeapons || ['fists']);
+      const gear = new Set(save.unlockedGear || []);
+      for (const [floor, rw] of Object.entries(TOWER_REWARDS)) {
+        if (cleared < Number(floor)) continue;
+        rw.weapons.forEach((w) => weapons.add(w));
+        rw.gear.forEach((g) => gear.add(g));
+        out.towerTitle = rw.title;
+      }
+      out.unlockedWeapons = [...weapons];
+      out.unlockedGear = [...gear];
+      return out;
+    })(),
     hellStats: (() => {
       const h = { ...(save.hellStats || {}) };
       const st = snap.stats;

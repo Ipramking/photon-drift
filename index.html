@@ -60,7 +60,9 @@
         <div class="hell-hint hidden" id="hell-hint">
           <span><b>STICK</b> move</span><span><b>ATTACK</b> combo · hold = heavy</span><span><b>JUMP + ATTACK</b> slam</span><span><b>SLIDE</b> dodge · + ATTACK = kick</span>
         </div>
+        <div class="boss-bar hidden" id="boss-bar"><span id="boss-name">BOSS</span><div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div></div>
         <div class="hell-side hidden" id="hell-side">
+          <div class="tower-armor hidden" id="tower-armor"></div>
           <div class="hell-embers"><i class="em" aria-hidden="true"></i><b id="hell-embers">0</b></div>
           <div class="hell-buffs" id="hell-buffs"></div>
         </div>
@@ -197,6 +199,7 @@
               <button class="mode-pill" data-mode="daily" type="button" role="radio">DAILY</button>
               <button class="mode-pill" data-mode="zen" type="button" role="radio">ZEN</button>
               <button class="mode-pill hidden" data-mode="overdrive" type="button" role="radio">OVERDRIVE</button>
+              <button class="mode-pill hidden hell-pill" data-mode="tower" type="button" role="radio">HELL GROUND</button>
             </div>
             <div class="mode-line">
               <span class="mode-desc" id="mode-chip-name">3 hull cells</span>

@@ -3787,3 +3787,66 @@ body {
 .up-special.on em {
   color: #39ff14;
 }
+
+/* ---------------- Hell Ground (M12) ---------------- */
+.mode-seg .mode-pill.hell-pill {
+  color: #ffb08a;
+}
+.mode-seg .mode-pill.hell-pill.active {
+  background: linear-gradient(180deg, rgba(255, 90, 30, 0.35), rgba(255, 60, 10, 0.15));
+  box-shadow: inset 0 0 0 1px rgba(255, 110, 50, 0.75);
+}
+.boss-bar {
+  position: absolute;
+  top: calc(var(--pad-t, 0px) + 74px);
+  left: 50%;
+  z-index: 6;
+  width: min(60vw, 420px);
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.boss-bar span {
+  color: #ffb08a;
+  font: 900 11px var(--font-display, sans-serif);
+  letter-spacing: 0.2em;
+  text-shadow: 0 0 10px rgba(255, 60, 10, 0.8);
+}
+.boss-track {
+  height: 10px;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 140, 80, 0.6);
+  border-radius: 999px;
+  background: rgba(30, 4, 2, 0.8);
+}
+.boss-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ff2b00, #ff8a3a);
+  transform-origin: left center;
+  transition: transform 0.15s;
+}
+.tower-armor {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(2, 16, 24, 0.75);
+  color: #9ff7ff;
+  font: 800 10px var(--font-mono);
+  letter-spacing: 0.1em;
+}
+.tower-armor.hidden {
+  display: none;
+}
+.tower-armor i {
+  width: 10px;
+  height: 12px;
+  border: 1px solid #9ff7ff;
+  clip-path: polygon(50% 0, 100% 20%, 90% 75%, 50% 100%, 10% 75%, 0 20%);
+  background: transparent;
+}
+.tower-armor i.on {
+  background: #9ff7ff;
+}

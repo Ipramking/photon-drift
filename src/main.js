@@ -38,6 +38,7 @@ import {
   sanitizeWeaponUps,
   GEAR_ITEMS,
   GEAR_SLOTS,
+  TOWER_REWARDS,
 } from './config.js';
 import { ACHIEVEMENTS, levelFromXp } from './progression.js';
 import { TUTORIAL_STEPS } from './patterns.js';
@@ -405,6 +406,7 @@ function syncHomeUI() {
     daily: 'The same track for everyone today',
     zen: 'No damage · explore and read the story',
     overdrive: 'Starts deep · harder · shifted colours',
+    tower: `100 floors of demons · 3 cells a floor · your best: floor ${save.towerBest || 0}`,
   };
   el.modeChipName.textContent = TAGLINES[selMode] || GAME_MODES[selMode].desc;
   const endlessLike = selMode === 'endless' || selMode === 'hardcore';
@@ -425,7 +427,8 @@ function syncHomeUI() {
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-checked', String(on));
     const need = GAME_MODES[m] && GAME_MODES[m].requiresStory;
-    btn.classList.toggle('hidden', Boolean(need) && !(save.unlockedStoryIds || []).includes(need));
+    const hellGround = m === 'tower' && !hellGroundOpen();
+    btn.classList.toggle('hidden', (Boolean(need) && !(save.unlockedStoryIds || []).includes(need)) || hellGround);
   }
 }
 
@@ -784,6 +787,8 @@ function renderRanksPanel() {
       ['MOST IN ONE FIGHT', hs.bestKills],
       ['EMBERS EARNED', hs.embersEarned],
       ['EMBERS NOW', save.embers || 0],
+      ['TOWER BEST FLOOR', save.towerBest || 0],
+      ['TOWER CLIMBS', save.towerRuns || 0],
     ];
     card(`<div class="mission-title hell-board-title">THE HELL BOARD</div>
       <div class="hell-board">${cells.map(([k, v]) => `<div><span>${k}</span><strong>${formatInt(v || 0)}</strong></div>`).join('')}</div>`);
@@ -950,8 +955,10 @@ function renderStoreBar() {
   const price = kind === 'weapon' ? item.price : item.cost;
   document.getElementById('store-bar-name').textContent = item.name;
   document.getElementById('store-bar-sub').textContent = equipped ? 'Equipped' : owned ? 'Yours: tap EQUIP to use it' : item.storyUnlock ? 'Unlocked by the story' : `Previewing · costs ${formatInt(price)} ${cat.currency === 'em' ? 'Embers' : 'Lumens'}`;
-  btn.disabled = equipped || (!owned && Boolean(item.storyUnlock));
-  btn.innerHTML = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : item.storyUnlock ? 'STORY' : `BUY · <i class="${cat.currency}" aria-hidden="true"></i> ${formatInt(price)}`;
+  const reward = item.reward ? (item.reward === 'tower100' ? 'FLOOR 100' : 'FLOOR 50') : null;
+  btn.disabled = equipped || (!owned && (Boolean(item.storyUnlock) || Boolean(reward)));
+  btn.innerHTML = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : item.storyUnlock ? 'STORY' : reward ? `HELL GROUND ${reward}` : `BUY · <i class="${cat.currency}" aria-hidden="true"></i> ${formatInt(price)}`;
+  if (reward && !owned) document.getElementById('store-bar-sub').textContent = `A Hell Ground reward: clear ${reward.toLowerCase()} of the tower.`;
 }
 
 function storeAction() {
@@ -982,6 +989,14 @@ function renderArmory() {
   renderHangarGrid('weapon');
   const id = preview && preview.kind === 'weapon' ? preview.id : save.selectedWeapon || 'fists';
   if (!(save.unlockedWeapons || []).includes(id)) return;
+  if (!WEAPON_CAPS[id]) {
+    // the Hell Ground weapons come forged: they are never upgraded
+    const forged = document.createElement('div');
+    forged.className = 'mission-card armory-panel';
+    forged.innerHTML = `<div class="mission-title">${WEAPON_BY_ID[id].name} · FORGED IN HELL GROUND</div><div class="mission-desc">A tower reward. It comes at full strength and can't be upgraded.</div>`;
+    el.drawerBody.appendChild(forged);
+    return;
+  }
   const ups = sanitizeWeaponUps(id, (save.weaponUps || {})[id]);
   const w = upgradedWeapon(id, ups);
   const cost = weaponUpgradeCost(id, ups);
@@ -1066,6 +1081,7 @@ function renderHangarGrid(category) {
     const lvl = category === 'weapon' && isUnlocked ? upgradedWeapon(item.id, (save.weaponUps || {})[item.id]).level : 0;
     if (isEquipped) badgeHtml = `<span class="badge-chip equipped">${category === 'weapon' ? `LV ${lvl}/${weaponMaxLevel(item.id)} · ` : ''}EQUIPPED</span>`;
     else if (isUnlocked) badgeHtml = `<span class="badge-chip owned">${category === 'weapon' ? `LV ${lvl}/${weaponMaxLevel(item.id)}` : 'OWNED'}</span>`;
+    else if (item.reward) badgeHtml = `<span class="badge-chip cost ember">${item.reward === 'tower100' ? 'FLOOR 100' : 'FLOOR 50'}</span>`;
     else badgeHtml = `<span class="badge-chip cost${category === 'weapon' ? ' ember' : ''}"><i class="${category === 'weapon' ? 'em' : 'lm'}" aria-hidden="true"></i> ${item.cost}</span>`;
 
     let extraHtml = '';
@@ -2172,7 +2188,7 @@ function renderDressingPanel() {
     // tap to try it on; anything you have not bought shows a BUY bar and comes off when you leave
     const owned = save.unlockedGear || [];
     for (const slot of GEAR_SLOTS) {
-      const opts = [{ id: 'none', name: 'NONE' }, ...Object.values(GEAR_ITEMS).filter((g) => g.slot === slot.id).map((g) => ({ id: g.id, name: owned.includes(g.id) ? g.name : `${g.name} · ${g.cost}` }))];
+      const opts = [{ id: 'none', name: 'NONE' }, ...Object.values(GEAR_ITEMS).filter((g) => g.slot === slot.id && (!g.reward || owned.includes(g.id))).map((g) => ({ id: g.id, name: owned.includes(g.id) ? g.name : `${g.name} · ${g.cost}` }))];
       body.append(dressRow(slot.name, dressSeg(opts, o[slot.id], (v) => updateOutfit({ [slot.id]: v }), slot.id)));
     }
     body.append(dressRow('GEAR COLOUR', dressSwatches(OUTFIT_COLORS, o.gearColor, (v) => updateOutfit({ gearColor: v }), 'gearColor')));
@@ -2611,7 +2627,8 @@ function handleCrashOverlay(snap) {
     if (course) memoryTitle = course.name;
   }
   const goTitle = document.getElementById('gameover-title');
-  const hellTitle = engine.lastCrashKind === 'demon' ? 'LOST IN THE UNDERDRIFT' : engine.lastCrashKind === 'fuel' ? 'YOUR LIGHT RAN OUT' : null;
+  const towerTitle = snap.mode === 'tower' ? (snap.towerComplete ? 'TOP OF THE TOWER' : `HELL GROUND · FLOOR ${snap.towerFloor}`) : null;
+  const hellTitle = towerTitle || (engine.lastCrashKind === 'demon' ? 'LOST IN THE UNDERDRIFT' : engine.lastCrashKind === 'fuel' ? 'YOUR LIGHT RAN OUT' : null);
   if (goTitle) goTitle.textContent = memoryTitle || hellTitle || 'RUN COMPLETE';
   if ((engine.hellTrips || 0) > 0) {
     save = { ...save, hellFights: (save.hellFights || 0) + engine.hellTrips };
@@ -2640,7 +2657,19 @@ function handleCrashOverlay(snap) {
 
   el.goScore.textContent = formatInt(snap.score);
   el.goBest.textContent = formatInt(save.bestScore);
-  el.goDistance.textContent = formatDistance(snap.runDistance ?? snap.distance);
+  el.goDistance.textContent = snap.mode === 'tower' ? `FLOOR ${snap.towerCleared}` : formatDistance(snap.runDistance ?? snap.distance);
+  el.goDistance.parentElement.querySelector('span').textContent = snap.mode === 'tower' ? 'CLEARED' : 'DISTANCE';
+  // the first fall opens Hell Ground (once)
+  if ((engine.hellTrips || 0) > 0 && snap.mode !== 'tower' && !(save.flags && save.flags.hellGround)) {
+    save = { ...save, flags: { ...(save.flags || {}), hellGround: true } };
+    persistSave(save);
+    setTimeout(() => showToast('HELL GROUND UNLOCKED: pick it in the run panel and climb the 100-floor tower.'), 900);
+  }
+  if (snap.mode === 'tower') {
+    for (const [floor, rw] of Object.entries(TOWER_REWARDS)) {
+      if ((snap.towerCleared || 0) >= Number(floor)) setTimeout(() => showToast(`FLOOR ${floor} REWARD: ${rw.weapons.map((w) => WEAPON_BY_ID[w].name).join(', ')} + ${rw.gear.map((g) => GEAR_ITEMS[g].name).join(', ')}`), 1400);
+    }
+  }
   el.goCombo.textContent = `${snap.maxCombo} (x${snap.multiplier})`;
   el.goShards.textContent = formatInt(snap.stats.shards);
   el.goBreaks.textContent = formatInt(snap.stats.phaseBreaks);
@@ -2717,6 +2746,8 @@ function resetHudCache() {
   hudCache.hell = null;
   hudCache.fighting = null;
   hudCache.crystals = -1;
+  hudCache.armor = null;
+  hudCache.boss = null;
   hudCache.hellEmbers = -1;
   hudCache.hellBuffs = null;
   hudCache.fatal = -1;
@@ -2729,6 +2760,11 @@ function resetHudCache() {
 }
 
 /** The Underdrift (M9): fight and escape HUD (the run HUD steps back while you fight). */
+/** Hell Ground opens once you have found the Underdrift (owner: discover it first). */
+function hellGroundOpen() {
+  return Boolean((save.flags && save.flags.hellGround) || (save.hellStats && save.hellStats.fights > 0));
+}
+
 function syncHellHud(snap) {
   const phase = snap.state === 'playing' ? snap.hellPhase : null;
   const scene = Boolean(phase) && phase !== 'escape';
@@ -2750,7 +2786,16 @@ function syncHellHud(snap) {
       setOrientation(scene ? 'landscape' : 'portrait');
     }
     el.escapeHud.classList.toggle('hidden', phase !== 'escape');
-    el.hellCount.textContent = phase === 'won' ? 'THE WAY OUT IS OPEN' : `DEMONS LEFT ${snap.hellLeft} / ${snap.hellTotal}`;
+    el.hellCount.textContent = snap.towerFloor
+      ? phase === 'won'
+        ? 'THE LIFT IS OPEN · WALK IN'
+        : phase === 'lift'
+          ? `RISING TO FLOOR ${snap.towerFloor + 1}`
+          : `FLOOR ${snap.towerFloor} · WAVE ${snap.towerWave} · ${snap.hellLeft} LEFT`
+      : phase === 'won'
+        ? 'THE WAY OUT IS OPEN'
+        : `DEMONS LEFT ${snap.hellLeft} / ${snap.hellTotal}`;
+    document.querySelector('#hell-hud .hell-title').textContent = snap.towerFloor ? 'HELL GROUND' : 'THE UNDERDRIFT';
     const w = WEAPON_BY_ID[snap.weaponId] || WEAPON_BY_ID.fists;
     if (scene) {
       el.phaseLabel.textContent = w.name;
@@ -2780,6 +2825,24 @@ function syncHellHud(snap) {
       document.getElementById('fp-power-name').textContent = items.length ? HELL_POWERS[items[0]].name : 'POWER';
       document.getElementById('fp-power').classList.toggle('empty', !items.length);
       document.getElementById('fp-power').style.setProperty('--pc', items.length ? HELL_POWERS[items[0]].color : '#666');
+    }
+  }
+  // Hell Ground: armour pips and the boss bar
+  const armorKey = snap.towerFloor ? `${snap.towerArmor}/${snap.towerArmorMax}` : '';
+  if (armorKey !== hudCache.armor) {
+    hudCache.armor = armorKey;
+    const box = document.getElementById('tower-armor');
+    box.classList.toggle('hidden', !snap.towerArmorMax);
+    box.innerHTML = snap.towerArmorMax ? `ARMOUR ${Array.from({ length: snap.towerArmorMax }, (_, i) => `<i class="${i < snap.towerArmor ? 'on' : ''}"></i>`).join('')}` : '';
+  }
+  const boss = snap.state === 'playing' ? snap.hellBoss : null;
+  const bossKey = boss ? `${boss.name}|${Math.ceil(boss.hp)}` : '';
+  if (bossKey !== hudCache.boss) {
+    hudCache.boss = bossKey;
+    document.getElementById('boss-bar').classList.toggle('hidden', !boss);
+    if (boss) {
+      document.getElementById('boss-name').textContent = boss.name;
+      document.getElementById('boss-fill').style.transform = `scaleX(${Math.max(0, boss.hp / boss.max).toFixed(3)})`;
     }
   }
   const fatal = snap.state === 'playing' && snap.fatalFallsLeft > 0 ? Math.ceil(snap.fatalFallsLeft) : 0;

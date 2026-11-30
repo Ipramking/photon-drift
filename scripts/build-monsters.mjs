@@ -22,6 +22,10 @@ const MODELS = {
   Skeleton: { fbx: path.join(PACK, 'Skeleton.fbx') },
   Slime: { fbx: path.join(PACK, 'Slime.fbx') },
   Bat: { fbx: path.join(PACK, 'Bat.fbx') },
+  // Hell Ground bosses (M12)
+  Dragon: { fbx: path.join(PACK, 'Dragon.fbx') },
+  YellowDragon: { fbx: path.join(CUTE, 'FBX/YellowDragon.fbx'), tex: path.join(CUTE, 'Textures/YellowDragon_Texture.png') },
+  Cthulhu: { fbx: path.join(CUTE, 'FBX/Cthulhu.fbx'), tex: path.join(CUTE, 'Textures/Cthulhu_Texture.png') },
 };
 
 fs.mkdirSync(OUT, { recursive: true });

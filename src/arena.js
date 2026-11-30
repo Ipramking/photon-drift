@@ -6,7 +6,7 @@
 //
 // Arena space: centre (0, 0), x right, z forward (away from the camera), y up. The camera
 // never turns (it looks along +z), so the stick is screen-relative and replays stay exact.
-import { ENEMY_TYPES, HELL, HELL_POWERS, HELL_SLOTS, hellEnemyCount, minutesToMeters, upgradedWeapon } from './config.js';
+import { ENEMY_TYPES, HELL, HELL_POWERS, HELL_SLOTS, TOWER, WEAPONS, WEAPON_CAPS, hellEnemyCount, minutesToMeters, towerStrength, upgradedWeapon } from './config.js';
 import { createRng } from './rng.js';
 
 const P = HELL.player;
@@ -27,19 +27,36 @@ function angDiff(a, b) {
 }
 
 /** The fight for a fall at this distance: who comes, where you stand, which arena. */
-export function createArena(e, trip) {
-  const rng = createRng((e.seed ^ 0x41524e41 ^ Math.imul(trip, 0x85ebca6b)) >>> 0);
-  const d = e.distance;
-  const { count, eliteShare } = hellEnemyCount(d);
-  const minutes = d / Math.max(1, minutesToMeters(1));
-  const pool = Object.values(ENEMY_TYPES).filter((t) => minutes >= t.fromMin);
-  const queue = [];
-  for (let i = 0; i < count; i++) {
-    // the first two are always the basics, so a short fall is a gentle introduction
-    const type = i < 2 ? (i === 0 ? 'imp' : 'skeleton') : rng.pick(pool).id;
-    queue.push({ type, elite: i >= 2 && rng.chance(eliteShare) });
+export function createArena(e, trip, spec = null) {
+  const rng = createRng((e.seed ^ (spec ? 0x544f5752 : 0x41524e41) ^ Math.imul(trip, 0x85ebca6b)) >>> 0);
+  let queue = [];
+  const waves = [];
+  let layout;
+  if (spec) {
+    // a Hell Ground floor: waves of what lives at this height, a boss every 10 floors
+    const pool = Object.values(ENEMY_TYPES).filter((t) => !t.boss && spec.floor >= t.fromMin);
+    for (let w = 0; w < spec.waves; w++) {
+      const wave = [];
+      const n = spec.boss ? Math.ceil(spec.perWave / 2) : spec.perWave;
+      for (let i = 0; i < n; i++) wave.push({ type: rng.pick(pool).id, elite: rng.chance(spec.eliteShare) });
+      if (w === 0 && spec.boss) wave.unshift({ type: spec.boss, elite: false });
+      waves.push(wave);
+    }
+    queue = waves.shift();
+    layout = PILLAR_SETS[Math.min(PILLAR_SETS.length - 1, 1 + Math.floor(spec.floor / 34))];
+  } else {
+    const d = e.distance;
+    const { count, eliteShare } = hellEnemyCount(d);
+    const minutes = d / Math.max(1, minutesToMeters(1));
+    const pool = Object.values(ENEMY_TYPES).filter((t) => !t.boss && minutes >= t.fromMin);
+    for (let i = 0; i < count; i++) {
+      // the first two are always the basics, so a short fall is a gentle introduction
+      const type = i < 2 ? (i === 0 ? 'imp' : 'skeleton') : rng.pick(pool).id;
+      queue.push({ type, elite: i >= 2 && rng.chance(eliteShare) });
+    }
+    layout = PILLAR_SETS[Math.min(PILLAR_SETS.length - 1, Math.floor(minutes / 6))];
   }
-  const layout = PILLAR_SETS[Math.min(PILLAR_SETS.length - 1, Math.floor(minutes / 6))];
+  const total = queue.length + waves.reduce((s, w) => s + w.length, 0);
   return {
     rng,
     t: 0,
@@ -54,10 +71,18 @@ export function createArena(e, trip) {
       combo: 0, comboT: 0, cd: 0, held: false, holdT: 0, airAttack: false,
       swing: null, swingSeq: 0, target: 0,
     },
-    weapon: upgradedWeapon(e.weapon, e.weaponUps),
+    weapon: e.tower && e.tower.weapon ? upgradedWeapon(e.tower.weapon, WEAPON_CAPS[e.tower.weapon]) : upgradedWeapon(e.weapon, e.weaponUps),
     enemies: [],
     queue,
-    total: count,
+    waves, // more waves after this one (Hell Ground)
+    waveIndex: 0,
+    waveBreak: 0,
+    hpMult: spec ? spec.hpMult : 1,
+    speedMult: spec ? spec.speedMult : 1,
+    armor: spec ? spec.armor : 0,
+    armorMax: spec ? spec.armor : 0,
+    floor: spec ? spec.floor : 0,
+    total,
     kills: 0,
     headshots: 0,
     embers: 0,
@@ -179,7 +204,7 @@ function attack(e, a, heavy) {
   if (target) p.face = angleOf(target.x - p.x, target.z - p.z);
   p.target = target ? target.id : 0;
   startSwing(a, heavy ? 'heavy' : 'light');
-  const rage = a.rageT > 0 ? 2 : 1;
+  const rage = (a.rageT > 0 ? 2 : 1) * (e.tower ? towerStrength(e.tower.kills) : 1);
   let dmg = (heavy ? w.heavyDamage : w.damage) * rage;
   const finisher = !heavy && p.combo === 2;
   if (finisher) dmg *= w.special && w.id === 'katana' ? 2 : 1.5; // the combo finisher (MOONCUT doubles it)
@@ -237,7 +262,7 @@ function slam(e, a) {
   // landing from a jump attack: hits all around you, and the target you came down on in the head
   const p = a.p;
   const w = a.weapon;
-  const rage = a.rageT > 0 ? 2 : 1;
+  const rage = (a.rageT > 0 ? 2 : 1) * (e.tower ? towerStrength(e.tower.kills) : 1);
   let hits = 0;
   for (const en of a.enemies) {
     if (!alive(en)) continue;
@@ -312,8 +337,10 @@ function hitEnemy(e, a, en, dmg, { heavy, headshot, fromX, fromZ, knock = false 
     killEnemy(e, a, en, headshot);
     return;
   }
-  if (knock && !t.heavy) setState(en, 'knock', 1.2);
-  else if (!t.heavy || heavy) setState(en, 'stagger', heavy ? 0.6 : 0.38);
+  if (knock && !t.heavy && !t.boss) setState(en, 'knock', 1.2);
+  else if (t.boss) {
+    if (heavy && en.state !== 'windup') setState(en, 'stagger', 0.35);
+  } else if (!t.heavy || heavy) setState(en, 'stagger', heavy ? 0.6 : 0.38);
   en.aggro = true;
   e._emit('arenaHit', { type: t.id, headshot, heavy });
 }
@@ -323,6 +350,7 @@ function killEnemy(e, a, en, headshot) {
   setState(en, 'dead', 1.3);
   en.hp = 0;
   a.kills++;
+  if (e.tower) e.tower.kills++;
   e.stats.demonsDefeated = (e.stats.demonsDefeated || 0) + 1;
   e.stats.bestFightKills = Math.max(e.stats.bestFightKills || 0, a.kills);
   const embers = Math.round((t.embers * (en.elite ? 2 : 1) + (headshot ? 1 : 0)) * a.emberMult);
@@ -334,6 +362,11 @@ function killEnemy(e, a, en, headshot) {
   e._spawnBurst(en.x, 1.0, en.z, en.elite ? '#ffd166' : '#ff3b1f', 26, 9);
   e._spawnPopup(`+${embers} EMBERS`, en.x, 2.8, '#ff9e00', en.z);
   // drops: a hell power-up now and then, a hull cell when you are hurt
+  if (t.boss && e.tower) {
+    const options = WEAPONS.filter((w) => w.price && w.id !== 'fists');
+    a.drops.push({ id: a.nextId++, kind: 'weapon', weapon: a.rng.pick(options).id, x: en.x, z: en.z, t: 0 });
+    e._emit('bossDown', { type: t.id });
+  }
   const r = a.rng.next();
   if (r < (en.elite ? 0.25 : 0.09)) a.drops.push({ id: a.nextId++, kind: 'power', power: a.rng.pick(Object.keys(HELL_POWERS)), x: en.x, z: en.z, t: 0 });
   else if (r > 0.95 && e.player.health < e.player.maxHealth) a.drops.push({ id: a.nextId++, kind: 'cell', x: en.x, z: en.z, t: 0 });
@@ -390,13 +423,14 @@ export function spawnFromQueue(e, a, minFromPlayer = 10) {
   const next = a.queue.shift();
   if (!next) return null;
   const type = ENEMY_TYPES[next.type];
-  const { x, z } = spawnPoint(a, minFromPlayer);
-  const hp = Math.round(type.hp * (next.elite ? 1.8 : 1));
+  const { x, z } = type.boss ? { x: a.exit.x, z: a.exit.z - 4 } : spawnPoint(a, minFromPlayer);
+  const hp = Math.round(type.hp * (next.elite ? 1.8 : 1) * (a.hpMult || 1));
   const en = {
     id: a.nextId++,
     type,
     elite: next.elite,
-    x, z, y: type.flying ? 1.7 : 0,
+    x, z, y: type.flying ? (type.boss ? 1.4 : 1.7) : 0,
+    spd: a.speedMult || 1,
     homeX: x, homeZ: z,
     face: angleOf(a.p.x - x, a.p.z - z),
     hp, maxHp: hp,
@@ -420,6 +454,15 @@ function tokensInUse(a) {
 function hurtPlayer(e, a, fromX, fromZ, what) {
   const p = a.p;
   if (p.iframe > 0) return false;
+  if (a.armor > 0) {
+    a.armor--;
+    p.iframe = P.hurtIframes * 0.7;
+    e.shakeIntensity = 0.3;
+    e._spawnRing(p.x, 1.0, p.z, '#9ff7ff');
+    e._spawnPopup(`ARMOUR SOAKED IT (${a.armor} LEFT)`, p.x, 2.4, '#9ff7ff', p.z);
+    e._emit('hellBlock', { by: what });
+    return true;
+  }
   e.player.health -= 1;
   e.stats.hullHits += 1;
   p.iframe = P.hurtIframes;
@@ -456,11 +499,13 @@ function stepEnemy(e, a, en, dt) {
   const turn = (target, rate) => {
     en.face += angDiff(target, en.face) * Math.min(1, dt * rate);
   };
+  const spd = en.spd || 1;
   const move = (ax, az, speed) => {
     const l = Math.hypot(ax, az) || 1;
-    en.x += (ax / l) * speed * dt;
-    en.z += (az / l) * speed * dt;
+    en.x += (ax / l) * speed * spd * dt;
+    en.z += (az / l) * speed * spd * dt;
   };
+  if (t.boss && stepBoss(e, a, en, dt, dx, dz, dist, toP, turn, move)) return;
   switch (en.state) {
     case 'rise':
       if (en.t >= en.dur) setState(en, 'idle');
@@ -699,7 +744,12 @@ export function arenaTick(e, a, dt, phase) {
     const d = a.drops[i];
     d.t += dt;
     if (Math.hypot(d.x - p.x, d.z - p.z) > 1.3) continue;
-    if (d.kind === 'cell') {
+    if (d.kind === 'weapon') {
+      // a boss's weapon, fully upgraded, yours until the end of this climb
+      if (e.tower) e.tower.weapon = d.weapon;
+      a.weapon = upgradedWeapon(d.weapon, WEAPON_CAPS[d.weapon]);
+      e._spawnPopup(`${a.weapon.name} (MAXED) FOR THIS CLIMB`, p.x, 2.4, a.weapon.color, p.z);
+    } else if (d.kind === 'cell') {
       e.player.health = Math.min(e.player.maxHealth, e.player.health + 1);
       e._spawnPopup('+1 HULL', p.x, 2.4, '#39ff14', p.z);
     } else {
@@ -712,10 +762,67 @@ export function arenaTick(e, a, dt, phase) {
     a.drops.splice(i, 1);
   }
 
-  if (!a.exitOpen && a.kills >= a.total && !a.queue.length) {
+  if (a.waves && a.waves.length && !a.queue.length && !a.enemies.some((en) => en.state !== 'dead')) {
+    a.waveBreak += dt;
+    if (a.waveBreak >= TOWER.breatherSeconds) {
+      a.waveBreak = 0;
+      a.queue = a.waves.shift();
+      a.waveIndex++;
+      e._emit('towerWave', { wave: a.waveIndex + 1 });
+    }
+  }
+  if (!a.exitOpen && a.kills >= a.total && !a.queue.length && !(a.waves && a.waves.length)) {
     a.exitOpen = true;
     e._emit('underworldWin', { kills: a.kills });
   }
+}
+
+/** Bosses: a ground slam (jump it), a fire volley, and the Maw calls imps up. Returns true when it handled the tick. */
+function stepBoss(e, a, en, dt, dx, dz, dist, toP, turn, move) {
+  const t = en.type;
+  const p = a.p;
+  if (en.state === 'chase') {
+    turn(toP, 3);
+    if (dist > 4.5) move(dx, dz, t.speed);
+    else if (dist < 2.6) move(-dx, -dz, t.speed * 0.5);
+    if (en.cd <= 0) {
+      en.pattern = dist < 5.5 ? 'slam' : a.rng.chance(0.65) ? 'volley' : 'slam';
+      en.attacks = (en.attacks || 0) + 1;
+      setState(en, 'windup', t.windup / Math.sqrt(en.spd || 1));
+      e._emit('bossWindup', { type: t.id, pattern: en.pattern });
+    }
+    return true;
+  }
+  if (en.state === 'windup') {
+    turn(toP, 4);
+    if (en.t >= en.dur) {
+      en.cd = 1.2 + a.rng.next() * 0.8;
+      en.struck = 0.4;
+      if (en.pattern === 'slam') {
+        e._spawnRing(en.x, 0.2, en.z, '#ff3a00');
+        e.shakeIntensity = Math.max(e.shakeIntensity, 0.6);
+        if (dist < 4.4 + P.radius && p.y < 0.6) hurtPlayer(e, a, en.x, en.z, t.id);
+        e._emit('arenaSlam', { boss: true });
+      } else {
+        const n = t.id === 'maw' ? 7 : 5;
+        for (let i = 0; i < n; i++) {
+          const ang = toP + (i - (n - 1) / 2) * 0.18;
+          a.projectiles.push({ x: en.x + Math.sin(ang), z: en.z + Math.cos(ang), y: 1.2, vx: Math.sin(ang) * 11, vz: Math.cos(ang) * 11, ttl: 2.6, from: en.id });
+        }
+        e._emit('arenaCast');
+      }
+      if (t.id === 'maw' && en.attacks % 3 === 0) {
+        // the Maw calls two imps up from the floor
+        for (let i = 0; i < 2; i++) {
+          a.queue.push({ type: 'imp', elite: true });
+          a.total++;
+        }
+      }
+      setState(en, 'recover', t.recover);
+    }
+    return true;
+  }
+  return false;
 }
 
 export function arenaDone(a) {

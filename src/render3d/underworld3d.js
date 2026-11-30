@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { DEMON_TYPES, ENEMY_TYPES, HELL, HELL_POWERS, UNDERWORLD } from '../config.js';
+import { DEMON_TYPES, ENEMY_TYPES, HELL, HELL_POWERS, TOWER, UNDERWORLD } from '../config.js';
 
 /**
  * The Underdrift scene (M9, GAME-DESIGN §15.2), everything built in code:
@@ -459,6 +459,17 @@ export function buildWeapon(id) {
     add(new THREE.TorusGeometry(0.08, 0.014, 8, 18), std('#ffe066', 3.2), 0, 0.12, 0.33);
     add(new THREE.TorusGeometry(0.084, 0.01, 8, 18), std('#ffe066', 2.4), 0, 0.12, 0.05);
     add(new THREE.CircleGeometry(0.06, 14), std('#fff2c4', 4), 0, 0.12, 0.351);
+  } else if (id === 'infernal') {
+    add(new THREE.CylinderGeometry(0.02, 0.02, 0.26, 8), std('#140a08', 0, 0.3, 0.8), 0, 0.02);
+    add(new THREE.BoxGeometry(0.16, 0.025, 0.05), std('#3a1208', 0, 0.8, 0.3), 0, 0.16);
+    add(new THREE.BoxGeometry(0.05, 0.86, 0.012), std('#120806', 0.2, 0.7, 0.3), 0, 0.6);
+    add(new THREE.BoxGeometry(0.012, 0.86, 0.016), std('#ff5a1f', 3.6), 0.028, 0.6);
+    add(new THREE.BoxGeometry(0.012, 0.86, 0.016), std('#ff5a1f', 3.6), -0.028, 0.6);
+  } else if (id === 'lightbringer') {
+    add(new THREE.CylinderGeometry(0.022, 0.022, 0.28, 8), std('#e8e0c8', 0, 0.9, 0.2), 0, 0.02);
+    add(new THREE.TorusGeometry(0.08, 0.014, 8, 20), std('#ffd166', 2.4), 0, 0.17, 0, Math.PI / 2);
+    add(new THREE.BoxGeometry(0.06, 1.05, 0.014), std('#fff8e6', 1.2, 0.95, 0.1), 0, 0.72);
+    add(new THREE.OctahedronGeometry(0.05, 0), std('#fff2c4', 4), 0, 1.28);
   } else {
     return null; // fists: no model
   }
@@ -471,7 +482,7 @@ export function buildWeapon(id) {
 const MONSTER_BASE = './monsters/';
 const monsterCache = new Map();
 // on-screen height (m) per enemy kind
-const MONSTER_HEIGHT = { imp: 1.35, skeleton: 1.85, slime: 0.75, caster: 1.3, ghost: 1.6, charger: 1.55, brute: 2.9, shield: 1.95, bat: 1.0 };
+const MONSTER_HEIGHT = { imp: 1.35, skeleton: 1.85, slime: 0.75, caster: 1.3, ghost: 1.6, charger: 1.55, brute: 2.9, shield: 1.95, bat: 1.0, drake: 3.0, wyrm: 4.0, maw: 4.6 };
 const ROLE = [
   ['spawn', /spawn/i],
   ['death', /death/i],
@@ -863,6 +874,10 @@ export class HellScene {
     this.emberMat.uniforms.uScale.value = height * 0.9;
     for (const m of [this.floorMat, this.rockMat, this.tunnelMat, this.portalMat]) m.uniforms.uTime.value = time;
 
+    // Hell Ground: the higher you climb, the warmer and brighter the air (towards the light)
+    const climb = h.tower && engine.tower ? Math.min(1, engine.tower.floor / 100) : 0;
+    this.fogColor.setRGB(0.1 + climb * 0.16, 0.008 + climb * 0.09, 0.008 + climb * 0.03);
+    this.hemi.intensity = 1.35 + climb * 0.6;
     if (tunnel) {
       const k = Math.min(1, t / UNDERWORLD.cutSeconds);
       this.tunnelMat.uniforms.uScroll.value = -t * 22;
@@ -980,13 +995,24 @@ export class HellScene {
     // camera: fixed heading, behind and above the runner (the stick is screen-relative)
     const landscape = aspect >= 1;
     let runnerY = ap.y;
-    if (h.phase === 'fall') {
+    if (h.phase === 'lift') {
+      // riding up to the next floor: the arena drops away under you, embers rush past downwards
+      const k = Math.min(1, t / TOWER.liftSeconds);
+      this.arena.position.y = -k * k * 30;
+      this.emberMat.uniforms.uRise.value = -4;
+      runnerY = 0;
+      cam.position.set(ap.x, 3.2 + k * 2, -ap.z + 6.5);
+      cam.lookAt(ap.x, 1.4, -ap.z - 1);
+      cam.fov = 60;
+    } else if (h.phase === 'fall') {
+      this.arena.position.y = 0;
       const k = Math.min(1, t / UNDERWORLD.fallSeconds);
       runnerY = 26 * Math.pow(1 - k, 1.6);
       cam.position.set(ap.x + Math.sin(time * 9) * 0.08 * (1 - k), runnerY + 5.5, -ap.z + 6);
       cam.lookAt(ap.x, runnerY - 3, -ap.z - 2);
       cam.fov = 70;
     } else {
+      this.arena.position.y = 0;
       const back = landscape ? 8.6 : 12;
       const up = landscape ? 7.4 : 11;
       this._v.set(ap.x * 0.92, up, -ap.z + back);

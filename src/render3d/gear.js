@@ -122,6 +122,36 @@ const BUILDERS = {
   },
 };
 
+// Hell Ground rewards (M12)
+BUILDERS.crown = (c, a) => {
+  const g = new THREE.Group();
+  const gold = mat('#2a2420', { metal: 0.9, rough: 0.35 });
+  add(g, new THREE.CylinderGeometry(0.1, 0.104, 0.05, 20, 1, true), gold, 0, HEAD_TOP + 0.03, -0.005);
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    add(g, new THREE.ConeGeometry(0.018, 0.07, 5), gold, Math.sin(ang) * 0.1, HEAD_TOP + 0.085, Math.cos(ang) * 0.1 - 0.005);
+    add(g, new THREE.SphereGeometry(0.009, 6, 5), glow('#ff5a1f', 2.6), Math.sin(ang) * 0.103, HEAD_TOP + 0.03, Math.cos(ang) * 0.103 - 0.005);
+  }
+  return g;
+};
+BUILDERS.halo = (c, a) => {
+  const g = new THREE.Group();
+  add(g, new THREE.TorusGeometry(0.1, 0.012, 10, 36), glow('#fff2c4', 2.8), 0, HEAD_TOP + 0.16, -0.02, Math.PI / 2 - 0.15, 0, 0);
+  return g;
+};
+BUILDERS.wings = (c, a) => {
+  const g = new THREE.Group();
+  const feather = new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff2c4').multiplyScalar(1.6), transparent: true, opacity: 0.8, side: THREE.DoubleSide, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending });
+  for (const s of [-1, 1]) {
+    const wing = new THREE.Group();
+    wing.position.set(s * 0.08, 0.02, -0.16);
+    wing.rotation.set(0, s * 0.5, s * -0.25);
+    for (let i = 0; i < 5; i++) add(wing, new THREE.PlaneGeometry(0.1, 0.55 - i * 0.07), feather, s * (0.07 + i * 0.09), 0.1 - i * 0.05, -i * 0.02, 0, 0, s * (0.5 + i * 0.18));
+    g.add(wing);
+  }
+  return g;
+};
+
 export const GEAR_SLOT_BONE = { head: 'Head', face: 'Head', back: 'spine_03' };
 
 /** A piece of gear in its own frame (or null for 'none' / unknown ids). */

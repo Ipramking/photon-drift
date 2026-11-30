@@ -252,6 +252,14 @@ export const GEAR_ITEMS = {
   backpack: { id: 'backpack', slot: 'back', name: 'BACKPACK', cost: 110 },
   jetpack: { id: 'jetpack', slot: 'back', name: 'JETPACK', cost: 320 },
   cape: { id: 'cape', slot: 'back', name: 'CAPE', cost: 260 },
+  // Hell Ground rewards (M12): not for sale
+  crown: { id: 'crown', slot: 'head', name: 'ASHEN CROWN', cost: null, reward: 'tower50' },
+  halo: { id: 'halo', slot: 'head', name: 'HALO OF THE SUMMIT', cost: null, reward: 'tower100' },
+  wings: { id: 'wings', slot: 'back', name: 'WINGS OF LIGHT', cost: null, reward: 'tower100' },
+};
+export const TOWER_REWARDS = {
+  50: { weapons: ['infernal'], gear: ['crown'], title: 'ASHBORN' },
+  100: { weapons: ['lightbringer'], gear: ['halo', 'wings'], title: 'LIGHTBRINGER' },
 };
 export const GEAR_SLOTS = [
   { id: 'head', name: 'HEAD' },
@@ -752,6 +760,23 @@ export const GAME_MODES = {
     noCrash: false,
     allowRepair: true,
     maxHealth: 2,
+  },
+  // Hell Ground (M12): the Tower. Unlocked by your first fall; no track, only floors of demons.
+  tower: {
+    id: 'tower',
+    name: 'HELL GROUND',
+    badge: '100 FLOORS',
+    desc: 'Climb the tower floor by floor · 3 cells a floor · how high can you get?',
+    startSpeedBonus: 0,
+    scoreMult: 1,
+    shardMult: 0,
+    allowRepair: false,
+    maxHealth: 3,
+    noStory: true,
+    noEncounters: true,
+    noRecords: true,
+    hidden: true,
+    tower: true,
   },
   zen: {
     id: 'zen',
@@ -1514,6 +1539,8 @@ export const WEAPONS = [
   { id: 'pistol', name: 'SPARK-9', price: 220, kind: 'ranged', damage: 1, heavyDamage: 2, range: 26, arc: 60, precision: 0.25, cooldown: 0.28, color: '#00f5ff', desc: 'Hits the first demon in your lane at any range.' },
   { id: 'spear', name: 'ARC SPEAR', price: 320, kind: 'melee', damage: 3, heavyDamage: 5, range: 3.8, arc: 40, precision: 0.15, cooldown: 0.55, pierce: true, color: '#7cf7ff', desc: 'Long reach; pierces two demons in a row.' },
   { id: 'cannon', name: 'PHOTON CANNON', price: 500, kind: 'ranged', damage: 4, heavyDamage: 6, range: 26, arc: 60, precision: 0.1, cooldown: 0.85, splash: true, color: '#ffe066', desc: 'Heavy shot that splashes the lanes beside the target.' },
+  { id: 'infernal', name: 'INFERNAL EDGE', price: null, reward: 'tower50', kind: 'melee', damage: 4, heavyDamage: 7, range: 3.0, arc: 110, precision: 0.2, cooldown: 0.3, wide: true, color: '#ff5a1f', desc: 'Floor 50 of Hell Ground. Wide burning cuts.' },
+  { id: 'lightbringer', name: 'LIGHTBRINGER', price: null, reward: 'tower100', kind: 'melee', damage: 6, heavyDamage: 10, range: 3.6, arc: 130, precision: 0.3, cooldown: 0.26, wide: true, pierce: true, color: '#fff2c4', desc: 'The top of Hell Ground. The light you climbed for.' },
 ];
 export const WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
 
@@ -1790,4 +1817,40 @@ export function upgradedWeapon(id, ups) {
     level: Object.values(u).reduce((s, v) => s + v, 0),
     special,
   };
+}
+
+// ---------------------------------------------------------------- M12: Hell Ground (the Tower)
+// 100 floors climbed from the pit towards the light. Every attempt starts at floor 1; what counts is
+// the highest floor reached. Health refills to 3 cells on every floor; endurance grows (armour that
+// soaks hits) and you get stronger with every demon you defeat. A boss every 10 floors, and a much
+// steeper climb after floor 50. Floor 50 and floor 100 hand out special weapons and gear.
+export const TOWER = { floors: 100, liftSeconds: 2.6, breatherSeconds: 1.6 };
+
+// bosses (CC0 models): a drake, the burning wyrm, and the Maw at the very top
+Object.assign(ENEMY_TYPES, {
+  drake: { id: 'drake', name: 'EMBER DRAKE', model: 'YellowDragon', hp: 26, speed: 4.2, aggro: 40, reach: 2.6, windup: 0.9, recover: 1.0, radius: 1.1, scale: 1.6, embers: 20, points: 4000, fromMin: 999, boss: true, flying: true },
+  wyrm: { id: 'wyrm', name: 'THE BURNING WYRM', model: 'Dragon', hp: 44, speed: 3.6, aggro: 40, reach: 3.0, windup: 1.0, recover: 1.1, radius: 1.5, scale: 2.2, embers: 40, points: 9000, fromMin: 999, boss: true, flying: true },
+  maw: { id: 'maw', name: "THE ARCHITECT'S MAW", model: 'Cthulhu', hp: 90, speed: 3.2, aggro: 40, reach: 3.4, windup: 1.0, recover: 1.0, radius: 1.8, scale: 2.6, embers: 120, points: 30000, fromMin: 999, boss: true, flying: true },
+});
+
+/** What a floor holds: waves, how strong and fast its demons are, and its boss. */
+export function towerFloorSpec(floor) {
+  const f = Math.max(1, Math.min(TOWER.floors, floor));
+  const steep = Math.max(0, f - 50); // the curve bends hard after 50
+  const boss = f % 10 === 0 ? (f === 100 ? 'maw' : f === 50 || f % 20 === 0 ? 'wyrm' : 'drake') : null;
+  return {
+    floor: f,
+    boss,
+    waves: boss ? 1 : 1 + Math.floor(f / 20),
+    perWave: Math.min(12, 3 + Math.floor(f / 5) + Math.floor(steep / 8)),
+    eliteShare: Math.min(0.9, f / 140 + steep / 45),
+    hpMult: 1 + f * 0.025 + steep * 0.06,
+    speedMult: 1 + Math.min(0.55, f * 0.004 + steep * 0.007),
+    armor: Math.min(5, (f >= 5 ? 1 : 0) + Math.floor(f / 15)), // endurance: hits soaked before your hull
+  };
+}
+
+/** Strength from demons defeated on this climb: +1% damage per kill, up to x2.5. */
+export function towerStrength(kills) {
+  return 1 + Math.min(1.5, kills * 0.01);
 }

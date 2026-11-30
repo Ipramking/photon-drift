@@ -430,7 +430,7 @@ test('levels: XP curve, level-up rewards and achievement payouts', () => {
   // achievements never pay twice
   const again = applyProgression(res.save, run, '2026-11-26', 0);
   assert.equal(again.newAchievements.length, 0);
-  assert.equal(ACHIEVEMENTS.length, 21); // +3 Underdrift achievements (M10)
+  assert.equal(ACHIEVEMENTS.length, 24); // +3 Underdrift (M10), +3 Hell Ground (M12)
 });
 
 test('daily streak: consecutive UTC days count up, a gap resets, same day pays once', () => {
@@ -1230,4 +1230,91 @@ test('armory: upgrades cost Embers, respect caps, make the weapon stronger, trav
   e.debugRun = false;
   e._handleObstacleContact({ kind: 'gap', lane: 0, x: 0, z: 0 });
   assert.ok(Math.abs(e.hell.arena.weapon.damage - 2 * 1.24) < 1e-9);
+});
+
+// ---------------------------------------------------------------- M12: Hell Ground
+async function towerRun(seed, weapon = 'katana', weaponUps = undefined) {
+  const { GameEngine: E } = await import('../src/engine.js');
+  const e = new E(seed);
+  e.startRun({ seed, mode: 'tower', weapon, weaponUps });
+  return e;
+}
+
+function climb(e, maxSec, bot = arenaBot, stopAtFloor = Infinity) {
+  let tick = 0;
+  while (e.state === 'playing' && tick < 120 * maxSec && e.tower.floor < stopAtFloor) {
+    if (e.hell && (e.hell.phase === 'fight' || e.hell.phase === 'won')) bot(e, tick);
+    e._tick(PHYSICS.fixedDt);
+    tick++;
+  }
+  return tick;
+}
+
+test('hell ground: a climb starts on floor 1, refills 3 cells per floor and goes up floor by floor', async () => {
+  const e = await towerRun(11, 'katana', { damage: 4, speed: 3, reach: 2, precision: 3 });
+  assert.equal(e.hell.tower, true);
+  assert.equal(e.player.maxHealth, 3);
+  assert.equal(e.tower.floor, 1);
+  let refills = 0;
+  let last = 1;
+  let tick = 0;
+  while (e.state === 'playing' && tick < 120 * 400 && e.tower.floor < 4) {
+    if (e.hell && (e.hell.phase === 'fight' || e.hell.phase === 'won')) arenaBot(e, tick);
+    e._tick(PHYSICS.fixedDt);
+    if (e.tower.floor !== last) {
+      last = e.tower.floor;
+      if (e.player.health === 3) refills++;
+    }
+    tick++;
+  }
+  assert.equal(e.state, 'playing', 'the bot climbs');
+  assert.ok(e.tower.floor >= 4, `reached floor ${e.tower.floor}`);
+  assert.equal(refills, e.tower.floor - 1, 'a full hull on every new floor');
+  assert.equal(e.distance, 0, 'no track in Hell Ground');
+});
+
+test('hell ground: floor 10 has a boss that drops a weapon; dying ends the climb', async () => {
+  const { towerFloorSpec } = await import('../src/config.js');
+  assert.equal(towerFloorSpec(10).boss, 'drake');
+  assert.equal(towerFloorSpec(50).boss, 'wyrm');
+  assert.equal(towerFloorSpec(100).boss, 'maw');
+  assert.ok(towerFloorSpec(75).hpMult > towerFloorSpec(25).hpMult * 2.5, 'much steeper after 50');
+  const e = await towerRun(12, 'cannon', { damage: 5, speed: 3, reach: 3, precision: 4 });
+  // jump straight to floor 10 the way the game would get there
+  e.tower.floor = 9;
+  e.hell.phase = 'lift';
+  e.hell.t = 99;
+  e._tick(PHYSICS.fixedDt);
+  assert.equal(e.tower.floor, 10);
+  const boss = () => e.hell.arena.enemies.find((en) => en.type.boss) || e.hell.arena.queue.find((q) => q.type === 'drake');
+  assert.ok(boss(), 'the boss is on the floor');
+  let gotWeapon = false;
+  let tick = 0;
+  while (e.state === 'playing' && tick < 120 * 240 && e.tower.floor === 10) {
+    if (e.hell.phase === 'fight' || e.hell.phase === 'won') {
+      e.hell.arena.p.iframe = 1; // this test is about the boss and its drop
+      arenaBot(e, tick);
+      for (const d of e.hell.arena.drops) if (d.kind === 'weapon') {
+        d.x = e.hell.arena.p.x;
+        d.z = e.hell.arena.p.z;
+      }
+    }
+    e._tick(PHYSICS.fixedDt);
+    if (e.tower && e.tower.weapon) gotWeapon = true;
+    tick++;
+  }
+  assert.ok(gotWeapon, 'the boss dropped a weapon for the climb');
+  // and a climber who stands still dies
+  const d = await towerRun(13, 'fists');
+  climb(d, 200, () => {});
+  assert.equal(d.state, 'gameover');
+  assert.equal(d.lastCrashKind, 'demon');
+});
+
+test('hell ground: a climb replays exactly from its recorded inputs', async () => {
+  const { simulateReplay } = await import('../src/engine.js');
+  const e = await towerRun(21, 'katana', { damage: 2 });
+  climb(e, 150, arenaBot, 3);
+  const sim = simulateReplay(JSON.parse(JSON.stringify(e.replay)), { endTick: e.runTicks });
+  assert.equal(sim.score, Math.round(e.score));
 });

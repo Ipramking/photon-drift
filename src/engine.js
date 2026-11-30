@@ -41,6 +41,7 @@ import {
   collectFuel,
   enterUnderworld,
   fallOutcome,
+  startTower,
   hellButton,
   hellStick,
   sinceHellExit,
@@ -301,6 +302,8 @@ export class GameEngine {
     this.lastHellExitAt = null; // run seconds when you last came out (repeat-fall rule)
     this._lastStickKey = undefined;
     this.lastCrashKind = null;
+    this.tower = null; // Hell Ground climb (M12)
+    this.towerComplete = false;
     this.hellItems = []; // hell power-ups carried (only work in the Underdrift)
     this.sectorOverride = null;
     this.cleanSeconds = 0;
@@ -423,7 +426,8 @@ export class GameEngine {
       this.sectorIndex = this.biomeState.index;
       this.act = getActForDistance(m);
     }
-    this._fillUpcomingWaves();
+    if (this.getModeSpec().tower) startTower(this); // Hell Ground: no track, straight to floor 1
+    else this._fillUpcomingWaves();
     this._emit('runStart', { sector: this.sector, mode: this.mode });
   }
 
@@ -2135,6 +2139,14 @@ export class GameEngine {
     const since = sinceHellExit(this);
     s.fatalFallsLeft = since >= HELL.bounceAfterExit && since < HELL.fatalAfterExit && !h ? HELL.fatalAfterExit - since : 0;
     s.hellTrips = this.hellTrips || 0;
+    s.towerFloor = this.tower ? this.tower.floor : 0;
+    s.towerCleared = this.tower ? this.tower.cleared : 0;
+    s.towerComplete = Boolean(this.towerComplete);
+    s.towerArmor = ar ? ar.armor : 0;
+    s.towerArmorMax = ar ? ar.armorMax : 0;
+    s.towerWave = ar && ar.floor ? `${ar.waveIndex + 1}/${ar.waveIndex + 1 + (ar.waves ? ar.waves.length : 0)}` : '';
+    const boss = ar ? ar.enemies.find((en) => en.type.boss && en.state !== 'dead') : null;
+    s.hellBoss = boss ? { name: boss.type.name, hp: boss.hp, max: boss.maxHp } : null;
     s.hellT = h ? h.t : 0;
     s.weaponId = this.weapon;
     s.gravityFlipped = this.gravityFlipped;

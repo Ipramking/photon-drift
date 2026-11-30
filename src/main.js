@@ -3705,6 +3705,7 @@ function handleFrameError(err) {
     engine.returnToTitle();
     audio.setMusicState({ active: false });
     applyAllPreferences();
+    syncHellHud(engine.getSnapshot()); // out of a fight: back to portrait, fight pad and hell HUD off
     syncHomeUI();
     syncScreens();
   } catch (recoveryError) {

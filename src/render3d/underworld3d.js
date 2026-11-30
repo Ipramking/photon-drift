@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { DEMON_TYPES, ENEMY_TYPES, HELL, HELL_POWERS, TOWER, UNDERWORLD } from '../config.js';
+import { DEMON_TYPES, ENEMY_TYPES, HELL, HELL_POWERS, TOWER, UNDERWORLD, WEAPON_BY_ID } from '../config.js';
 
 /**
  * The Underdrift scene (M9, GAME-DESIGN §15.2), everything built in code:
@@ -822,6 +822,7 @@ export class HellScene {
     });
     this.dropGeo = new THREE.OctahedronGeometry(0.32, 0);
     this.dropMeshes = [];
+    this.weaponDrops = new Map(); // a boss's weapon (Hell Ground) floats over its glow: weapon id -> model
 
     this.views = new Map(); // enemy id -> MonsterView
     this._camPos = new THREE.Vector3(0, 8, 24);
@@ -934,14 +935,37 @@ export class HellScene {
       this.arena.add(m);
       this.dropMeshes.push(m);
     }
+    for (const w of this.weaponDrops.values()) w.visible = false;
     for (let i = 0; i < this.dropMeshes.length; i++) {
       const d = a.drops[i];
       const m = this.dropMeshes[i];
       m.visible = Boolean(d);
       if (!d) continue;
-      m.material.color.set(d.kind === 'cell' ? '#39ff14' : HELL_POWERS[d.power].color).multiplyScalar(2);
-      m.position.set(d.x, 0.7 + Math.sin(time * 4 + d.id) * 0.12, -d.z);
+      // cells are green, power-ups wear their colour, a boss's weapon glows gold with the weapon over it
+      const weapon = d.kind === 'weapon' ? WEAPON_BY_ID[d.weapon] : null;
+      const power = d.kind === 'power' ? HELL_POWERS[d.power] : null;
+      const color = d.kind === 'cell' ? '#39ff14' : weapon ? '#ffd166' : power ? power.color : '#ffffff';
+      m.material.color.set(color).multiplyScalar(2);
+      const bob = Math.sin(time * 4 + d.id) * 0.12;
+      m.position.set(d.x, (weapon ? 0.35 : 0.7) + bob, -d.z);
       m.rotation.y = time * 2.5;
+      m.scale.setScalar(weapon ? 1.5 : 1);
+      if (weapon) {
+        let model = this.weaponDrops.get(weapon.id);
+        if (model === undefined) {
+          model = buildWeapon(weapon.id);
+          if (model) {
+            model.scale.setScalar(1.6);
+            this.arena.add(model);
+          }
+          this.weaponDrops.set(weapon.id, model);
+        }
+        if (model) {
+          model.visible = true;
+          model.position.set(d.x, 1.1 + bob, -d.z);
+          model.rotation.set(0.35, time * 1.8, 0);
+        }
+      }
     }
 
     // the exit
